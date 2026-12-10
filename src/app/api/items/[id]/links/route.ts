@@ -1,11 +1,15 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/items/[id]/links — return related items (both directions)
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const [linksFrom, linksTo] = await Promise.all([
     db.link.findMany({ where: { fromId: id }, include: { to: { include: { domain: true, project: { select: { id: true, name: true, color: true } } } } } }),
@@ -19,6 +23,9 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 
 // POST /api/items/[id]/links — create a link from this item to another
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const body = await parseBody(req);
   if (!body.toId) return bad("toId is required");
@@ -32,6 +39,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
 // DELETE /api/items/[id]/links — remove a link
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const sp = req.nextUrl.searchParams;
   const toId = sp.get("toId");

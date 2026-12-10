@@ -1,10 +1,14 @@
 import { db } from "@/lib/db";
-import { ok } from "@/lib/api";
+import { ok, bad } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/insights — aggregated data for the Insights view
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const now = new Date();
   const thirtyDaysAgo = new Date(now);
   thirtyDaysAgo.setDate(now.getDate() - 30);
@@ -91,29 +95,54 @@ export async function GET() {
     });
   }
 
-  // project health
-  const projectHealth = await Promise.all(
-    projects.map(async (p) => {
-      const pItems = await db.item.findMany({
-        where: { projectId: p.id, type: "task" },
-        select: { status: true, dueDate: true },
-      });
-      const done = pItems.filter((i) => i.status === "done").length;
-      const total = pItems.length;
-      const overdue = pItems.filter((i) => i.dueDate && new Date(i.dueDate) < now && i.status !== "done").length;
-      return {
-        id: p.id,
-        name: p.name,
-        color: p.color,
-        icon: p.icon,
-        progress: total > 0 ? Math.round((done / total) * 100) : p.progress,
-        done,
-        total,
-        overdue,
-        targetDate: p.targetDate,
-      };
-    }),
-  );
+  // project health (batched groupBy — zero N+1)
+  const projectIds = projects.map((p) => p.id);
+  const [taskStatusGroups, overdueGroups] = projectIds.length
+    ? await Promise.all([
+        db.item.groupBy({
+          by: ["projectId", "status"],
+          where: { projectId: { in: projectIds }, type: "task" },
+          _count: true,
+        }),
+        db.item.groupBy({
+          by: ["projectId"],
+          where: { projectId: { in: projectIds }, type: "task", status: { not: "done" }, dueDate: { lt: now } },
+          _count: true,
+        }),
+      ])
+    : [[], []];
+
+  const taskStatsByProject = new Map<string, { total: number; done: number; overdue: number }>();
+  for (const id of projectIds) {
+    taskStatsByProject.set(id, { total: 0, done: 0, overdue: 0 });
+  }
+  for (const row of taskStatusGroups) {
+    if (!row.projectId) continue;
+    const entry = taskStatsByProject.get(row.projectId);
+    if (!entry) continue;
+    entry.total += row._count;
+    if (row.status === "done") entry.done += row._count;
+  }
+  for (const row of overdueGroups) {
+    if (!row.projectId) continue;
+    const entry = taskStatsByProject.get(row.projectId);
+    if (entry) entry.overdue = row._count;
+  }
+
+  const projectHealth = projects.map((p) => {
+    const stats = taskStatsByProject.get(p.id) ?? { total: 0, done: 0, overdue: 0 };
+    return {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      icon: p.icon,
+      progress: stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : p.progress,
+      done: stats.done,
+      total: stats.total,
+      overdue: stats.overdue,
+      targetDate: p.targetDate,
+    };
+  });
 
   return ok({
     moodTrend,

@@ -6,6 +6,17 @@ import crypto from "crypto";
 // RFC 6238 TOTP implementation — generates 6-digit codes from a shared secret
 
 const BASE32_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+export const DEV_SESSION_SECRET = "lifeos-dev-secret-change-in-production";
+
+export function getSessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (process.env.NODE_ENV === "production") {
+    if (!secret || secret === DEV_SESSION_SECRET) {
+      throw new Error("SESSION_SECRET must be set to a strong secret in production");
+    }
+  }
+  return secret || DEV_SESSION_SECRET;
+}
 
 export function generateTOTPSecret(): string {
   const bytes = crypto.randomBytes(20);
@@ -39,6 +50,9 @@ export function generateTOTPCode(secret: string, timeStep: number = 30): string 
 }
 
 export function verifyTOTP(token: string, secret: string, window: number = 1): boolean {
+  if (!/^\d{6}$/.test(token)) return false;
+  const tokenBuf = Buffer.from(token, "utf8");
+
   // Check current time step plus/minus window
   for (let offset = -window; offset <= window; offset++) {
     const timeStep = 30;
@@ -59,7 +73,10 @@ export function verifyTOTP(token: string, secret: string, window: number = 1): b
       (digest[idx + 3] & 0xff);
 
     const expected = (code % 1000000).toString().padStart(6, "0");
-    if (token === expected) return true;
+    const expectedBuf = Buffer.from(expected, "utf8");
+    if (tokenBuf.length === expectedBuf.length && crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
+      return true;
+    }
   }
   return false;
 }
@@ -101,14 +118,31 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 // ─── Session management (signed cookie) ───────────────────────────────────
-const SESSION_SECRET = process.env.SESSION_SECRET || "lifeos-dev-secret-change-in-production";
-
 export interface SessionData {
   userId: string;
   email: string;
   twoFactorVerified: boolean;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface AuthContext {
+  userId: string;
+  email?: string;
+  tokenId?: string;
+  twoFactorVerified: boolean;
+  via: "session" | "api-token";
+}
+
+export function buildSessionCookie(token: string, maxAgeSeconds: number = 604800): string {
+  const isSecure = process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true";
+  return `lifeos-session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${isSecure ? "; Secure" : ""}`;
+}
+
+export function extractSessionCookie(req: Request): string | null {
+  const cookie = req.headers.get("cookie") || "";
+  const match = cookie.match(/(?:^|;\s*)lifeos-session=([^;]+)/);
+  return match ? match[1] : null;
 }
 
 export function createSession(userId: string, email: string, twoFactorVerified: boolean): string {
@@ -120,24 +154,28 @@ export function createSession(userId: string, email: string, twoFactorVerified: 
     expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
   };
   const payload = JSON.stringify(data);
-  const signature = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("hex");
+  const signature = crypto.createHmac("sha256", getSessionSecret()).update(payload).digest("hex");
   return Buffer.from(`${payload}.${signature}`).toString("base64url");
 }
 
 export function verifySession(token: string): SessionData | null {
   try {
-    const decoded = Buffer.from(token, "base64url").toString();
+    const decoded = Buffer.from(token, "base64url").toString("utf8");
     const lastDot = decoded.lastIndexOf(".");
     if (lastDot === -1) return null;
 
     const payload = decoded.substring(0, lastDot);
     const signature = decoded.substring(lastDot + 1);
+    if (!/^[0-9a-f]{64}$/i.test(signature)) return null;
 
-    const expectedSig = crypto.createHmac("sha256", SESSION_SECRET).update(payload).digest("hex");
-    if (signature !== expectedSig) return null;
+    const expectedBuf = crypto.createHmac("sha256", getSessionSecret()).update(payload).digest();
+    const sigBuf = Buffer.from(signature, "hex");
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
 
     const data: SessionData = JSON.parse(payload);
-    if (Date.now() > data.expiresAt) return null;
+    if (typeof data.expiresAt !== "number" || Date.now() > data.expiresAt) return null;
 
     return data;
   } catch {
@@ -147,8 +185,52 @@ export function verifySession(token: string): SessionData | null {
 
 // ─── Helper to get current user from request ──────────────────────────────
 export async function getUserFromRequest(req: Request): Promise<SessionData | null> {
-  const cookie = req.headers.get("cookie") || "";
-  const match = cookie.match(/lifeos-session=([^;]+)/);
-  if (!match) return null;
-  return verifySession(match[1]);
+  const token = extractSessionCookie(req);
+  if (!token) return null;
+  return verifySession(token);
+}
+
+export async function requireAuth(
+  req: Request,
+  opts?: { allowApiToken?: boolean; allowPending2FA?: boolean },
+): Promise<AuthContext | null> {
+  const session = await getUserFromRequest(req);
+  if (session && (session.twoFactorVerified === true || opts?.allowPending2FA === true)) {
+    return {
+      userId: session.userId,
+      email: session.email,
+      twoFactorVerified: session.twoFactorVerified,
+      via: "session",
+    };
+  }
+
+  if (opts?.allowApiToken) {
+    const authHeader = req.headers.get("authorization") || "";
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (match) {
+      const rawToken = match[1].trim();
+      if (!rawToken) return null;
+      const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+      const apiToken = await db.apiToken.findFirst({
+        where: { tokenHash, revokedAt: null },
+      });
+      if (!apiToken || apiToken.revokedAt !== null) return null;
+
+      await db.apiToken
+        .update({
+          where: { id: apiToken.id },
+          data: { lastUsedAt: new Date() },
+        })
+        .catch(() => {});
+
+      return {
+        userId: "api-token",
+        tokenId: apiToken.id,
+        twoFactorVerified: true,
+        via: "api-token",
+      };
+    }
+  }
+
+  return null;
 }

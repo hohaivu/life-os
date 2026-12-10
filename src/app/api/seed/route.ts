@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { ok, bad } from "@/lib/auth-utils";
+import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 import { DOMAINS } from "@/lib/constants";
 
@@ -13,7 +14,10 @@ function daysFromNow(n: number, h = 9, m = 0) {
 }
 
 // POST /api/seed — seeds demo data for testing and hosted demos
-export async function POST(_req: NextRequest) {
+export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   // Check if data already exists
   const existingDomains = await db.domain.count();
   if (existingDomains > 0) {
