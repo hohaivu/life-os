@@ -1,29 +1,37 @@
-# Life OS Dockerfile
-FROM oven/bun:1 AS base
+# Life OS Multi-Stage Dockerfile (PostgreSQL + Next.js Standalone + Bun)
 
-# Install dependencies
+FROM oven/bun:1 AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
-# Copy source
+FROM oven/bun:1 AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-
-# Set environment
 ENV NODE_ENV=production
-ENV DATABASE_URL=file:../db/custom.db
+ENV NEXT_TELEMETRY_DISABLED=1
+ARG DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/life_os
+ENV DATABASE_URL=$DATABASE_URL
+RUN bunx prisma generate && bun run build
 
-# Create db directory
-RUN mkdir -p /app/db && touch /app/db/custom.db
+# Shared runtime layer for web and Phase 2 worker targets
+FROM oven/bun:1 AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates openssl \
+  && rm -rf /var/lib/apt/lists/*
 
-# Generate Prisma client
-RUN bun run db:generate
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/next.config.ts ./next.config.ts
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/node_modules ./node_modules
 
-# Build the Next.js app
-RUN bun run build
+FROM runtime AS web
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next ./.next
 
-# Expose port
 EXPOSE 3000
-
-# Start
-CMD ["sh", "-c", "bun run db:push && bun run start"]
+CMD ["sh", "-c", "bunx prisma migrate deploy && bun run start"]

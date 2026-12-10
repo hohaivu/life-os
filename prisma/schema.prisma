@@ -23,8 +23,7 @@ model User {
 }
 
 // ─── Life Domains ────────────────────────────────────────────────────────────
-// Eight domains: Mind & Soul, Time & Action, Health & Body, Wealth & Career,
-// Network, Growth, Creativity & Joy, Admin
+// Four domains: Life, Work, Growth, Finance
 model Domain {
   id          String   @id @default(cuid())
   key         String   @unique
@@ -62,6 +61,16 @@ model Item {
   scheduledAt DateTime?
   completedAt DateTime?
 
+  durationMinutes    Int?
+  timeBlockStart     DateTime?
+  timeBlockEnd       DateTime?
+  rescheduleCount    Int       @default(0)
+  lastSlipReason     String?
+  recurrenceRule     String?
+  externalEventId    String?   @unique
+  externalCalendarId String?
+  externalEtag       String?
+
   metadata    String?  // JSON string for type-specific fields
 
   createdAt   DateTime @default(now())
@@ -80,6 +89,8 @@ model Item {
   @@index([projectId])
   @@index([dueDate])
   @@index([scheduledAt])
+  @@index([timeBlockStart])
+  @@index([externalEventId])
 }
 
 // ─── Project / Thread ────────────────────────────────────────────────────────
@@ -194,20 +205,155 @@ model ReviewItem {
 
 // ─── Reminders ───────────────────────────────────────────────────────────────
 model Reminder {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   itemId    String
   remindAt  DateTime
-  type      String   @default("notification")
-  sent      Boolean  @default(false)
-  createdAt DateTime @default(now())
+  type      String    @default("notification")
+  channel   String    @default("slack")
+  sent      Boolean   @default(false)
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
 
-  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  item      Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
   @@index([remindAt])
+  @@index([sent, remindAt])
 }
 
 // ─── Settings (key-value) ────────────────────────────────────────────────────
 model Setting {
   id    String @id
   value String
+}
+
+// ─── Proactive Assistant & HITL Pending Actions ──────────────────────────────
+model PendingAction {
+  id         String    @id @default(cuid())
+  source     String
+  channelRef Json?
+  actionType String
+  summary    String
+  payload    Json
+  status     String    @default("pending")
+  expiresAt  DateTime?
+  resolvedAt DateTime?
+  resolvedBy String?
+  error      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, createdAt])
+}
+
+// ─── Agent Conversation History ──────────────────────────────────────────────
+model AgentMessage {
+  id        String   @id @default(cuid())
+  channel   String
+  threadId  String
+  role      String
+  content   String
+  toolCalls Json?
+  createdAt DateTime @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+// ─── Agent Long-Term User Memory ─────────────────────────────────────────────
+model UserMemory {
+  id         String   @id @default(cuid())
+  category   String
+  key        String   @unique
+  value      String
+  confidence Float    @default(1.0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// ─── Finance ─────────────────────────────────────────────────────────────────
+model FinanceAccount {
+  id           String               @id @default(cuid())
+  name         String
+  type         String
+  balance      Decimal              @default(0) @db.Decimal(14, 2)
+  currency     String               @default("VND")
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  transactions FinanceTransaction[]
+}
+
+model FinanceBudget {
+  id          String   @id @default(cuid())
+  month       String
+  category    String
+  limitAmount Decimal  @db.Decimal(14, 2)
+  currency    String   @default("VND")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([month, category])
+}
+
+model FinanceTransaction {
+  id            String          @id @default(cuid())
+  kind          String
+  amount        Decimal         @db.Decimal(14, 2)
+  currency      String          @default("VND")
+  category      String
+  note          String?
+  occurredAt    DateTime
+  accountId     String?
+  account       FinanceAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  projectId     String?
+  recurringRule String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([occurredAt])
+  @@index([category])
+}
+
+// ─── Google Calendar Two-Way Sync State ──────────────────────────────────────
+model CalendarSyncState {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  calendarId      String    @default("primary")
+  accessTokenEnc  String
+  refreshTokenEnc String
+  tokenExpiry     DateTime?
+  syncToken       String?
+  lastSyncedAt    DateTime?
+  enabled         Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+// ─── API Bearer Tokens ───────────────────────────────────────────────────────
+model ApiToken {
+  id         String    @id @default(cuid())
+  name       String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+// ─── Notification Idempotency Log ────────────────────────────────────────────
+model NotificationLog {
+  id      String   @id @default(cuid())
+  jobKey  String
+  dateKey String
+  channel String
+  sentAt  DateTime @default(now())
+
+  @@unique([jobKey, dateKey])
+}
+
+// ─── QR Login Ephemeral Tokens ───────────────────────────────────────────────
+model QrLoginToken {
+  token     String   @id
+  userId    String
+  email     String
+  confirmed Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 }

@@ -20,21 +20,29 @@ export async function POST(_req: NextRequest) {
     return bad("Data already exists. Reset the database first.", 409);
   }
 
-  // Seed domains
+  // Seed canonical 4 domains
   const domainMap: Record<string, string> = {};
   for (const dom of DOMAINS) {
     const d = await db.domain.create({
-      data: { key: dom.key, name: dom.name, description: dom.description, icon: dom.icon, color: dom.color, order: dom.order },
+      data: {
+        key: dom.key,
+        name: dom.name,
+        description: dom.description,
+        icon: dom.icon,
+        color: dom.color,
+        accent: dom.accent,
+        order: dom.order,
+      },
     });
     domainMap[dom.key] = d.id;
   }
 
   // Seed projects
   const projects = await Promise.all([
-    db.project.create({ data: { name: "Japan Trip 2025", description: "Two-week adventure across Tokyo, Kyoto, and Osaka.", color: "#ec4899", icon: "Plane", domainId: domainMap.creativity, status: "active", progress: 35, targetDate: daysFromNow(120) } }),
-    db.project.create({ data: { name: "Health Transformation", description: "Build strength, improve sleep, and run a half-marathon.", color: "#f43f5e", icon: "HeartPulse", domainId: domainMap.health, status: "active", progress: 55, targetDate: daysFromNow(200) } }),
-    db.project.create({ data: { name: "Launch Startup", description: "Ship the MVP and get first 100 paying customers.", color: "#10b981", icon: "Rocket", domainId: domainMap.wealth, status: "active", progress: 20, targetDate: daysFromNow(90) } }),
-    db.project.create({ data: { name: "Get out of Debt", description: "Pay off credit card and student loans.", color: "#71717a", icon: "TrendingDown", domainId: domainMap.wealth, status: "active", progress: 40, targetDate: daysFromNow(300) } }),
+    db.project.create({ data: { name: "Japan Trip 2025", description: "Two-week adventure across Tokyo, Kyoto, and Osaka.", color: "#f43f5e", icon: "Plane", domainId: domainMap.life, status: "active", progress: 35, targetDate: daysFromNow(120) } }),
+    db.project.create({ data: { name: "Health Transformation", description: "Build strength, improve sleep, and run a half-marathon.", color: "#f43f5e", icon: "HeartPulse", domainId: domainMap.life, status: "active", progress: 55, targetDate: daysFromNow(200) } }),
+    db.project.create({ data: { name: "Launch Startup", description: "Ship the MVP and get first 100 paying customers.", color: "#f59e0b", icon: "Rocket", domainId: domainMap.work, status: "active", progress: 20, targetDate: daysFromNow(90) } }),
+    db.project.create({ data: { name: "Get out of Debt", description: "Pay off credit card and student loans.", color: "#10b981", icon: "TrendingDown", domainId: domainMap.finance, status: "active", progress: 40, targetDate: daysFromNow(300) } }),
     db.project.create({ data: { name: "Read 24 Books", description: "Two books a month for a year.", color: "#3b82f6", icon: "BookOpen", domainId: domainMap.growth, status: "active", progress: 50, targetDate: daysFromNow(180) } }),
   ]);
   const pmap: Record<string, string> = {};
@@ -47,21 +55,21 @@ export async function POST(_req: NextRequest) {
   }
 
   // Tasks
-  await item({ type: "task", title: "Book flights to Tokyo", domainId: domainMap.time_action, projectId: pmap["Japan Trip 2025"], status: "active", priority: 3, dueDate: daysFromNow(7), metadata: { estimate: "2h" } });
-  await item({ type: "task", title: "Research JR Pass options", domainId: domainMap.time_action, projectId: pmap["Japan Trip 2025"], status: "active", priority: 2, dueDate: daysFromNow(10) });
-  await item({ type: "task", title: "Morning run 5km", domainId: domainMap.time_action, projectId: pmap["Health Transformation"], status: "active", priority: 2, dueDate: daysFromNow(1) });
-  await item({ type: "task", title: "Finish landing page copy", domainId: domainMap.time_action, projectId: pmap["Launch Startup"], status: "active", priority: 4, dueDate: daysFromNow(2) });
-  await item({ type: "task", title: "Set up Stripe billing", domainId: domainMap.time_action, projectId: pmap["Launch Startup"], status: "active", priority: 3, dueDate: daysFromNow(5) });
-  await item({ type: "task", title: "Pay credit card bill", domainId: domainMap.time_action, projectId: pmap["Get out of Debt"], status: "active", priority: 4, dueDate: daysFromNow(3), metadata: { amount: 850 } });
-  await item({ type: "task", title: "Grocery: oats, eggs, spinach, bananas", domainId: domainMap.admin, status: "active", priority: 2, dueDate: daysFromNow(1), content: "Weekly grocery run" });
-  await item({ type: "task", title: "Replace HVAC filter", domainId: domainMap.admin, status: "active", priority: 1, dueDate: daysFromNow(6) });
+  await item({ type: "task", title: "Book flights to Tokyo", domainId: domainMap.life, projectId: pmap["Japan Trip 2025"], status: "active", priority: 3, dueDate: daysFromNow(7), metadata: { estimate: "2h" } });
+  await item({ type: "task", title: "Research JR Pass options", domainId: domainMap.life, projectId: pmap["Japan Trip 2025"], status: "active", priority: 2, dueDate: daysFromNow(10) });
+  await item({ type: "task", title: "Morning run 5km", domainId: domainMap.life, projectId: pmap["Health Transformation"], status: "active", priority: 2, dueDate: daysFromNow(1) });
+  await item({ type: "task", title: "Finish landing page copy", domainId: domainMap.work, projectId: pmap["Launch Startup"], status: "active", priority: 4, dueDate: daysFromNow(2) });
+  await item({ type: "task", title: "Set up Stripe billing", domainId: domainMap.work, projectId: pmap["Launch Startup"], status: "active", priority: 3, dueDate: daysFromNow(5) });
+  await item({ type: "task", title: "Pay credit card bill", domainId: domainMap.finance, projectId: pmap["Get out of Debt"], status: "active", priority: 4, dueDate: daysFromNow(3), metadata: { amount: 850 } });
+  await item({ type: "task", title: "Grocery: oats, eggs, spinach, bananas", domainId: domainMap.life, status: "active", priority: 2, dueDate: daysFromNow(1), content: "Weekly grocery run" });
+  await item({ type: "task", title: "Replace HVAC filter", domainId: domainMap.life, status: "active", priority: 1, dueDate: daysFromNow(6) });
 
   // Habits
-  const medHabit = await item({ type: "habit", title: "Meditate 10 minutes", domainId: domainMap.mind_soul, status: "active", metadata: { cadence: "daily", target: 10, unit: "min", streak: 4 } });
-  const runHabit = await item({ type: "habit", title: "Run / Walk 5km", domainId: domainMap.health, status: "active", metadata: { cadence: "daily", target: 5, unit: "km", streak: 2 } });
+  const medHabit = await item({ type: "habit", title: "Meditate 10 minutes", domainId: domainMap.life, status: "active", metadata: { cadence: "daily", target: 10, unit: "min", streak: 4 } });
+  const runHabit = await item({ type: "habit", title: "Run / Walk 5km", domainId: domainMap.life, status: "active", metadata: { cadence: "daily", target: 5, unit: "km", streak: 2 } });
   const readHabit = await item({ type: "habit", title: "Read 20 pages", domainId: domainMap.growth, status: "active", projectId: pmap["Read 24 Books"], metadata: { cadence: "daily", target: 20, unit: "pages", streak: 6 } });
-  const waterHabit = await item({ type: "habit", title: "Drink 2L water", domainId: domainMap.health, status: "active", metadata: { cadence: "daily", target: 2, unit: "L", streak: 9 } });
-  const writeHabit = await item({ type: "habit", title: "Morning pages", domainId: domainMap.mind_soul, status: "active", metadata: { cadence: "daily", target: 1, unit: "entry", streak: 3 } });
+  const waterHabit = await item({ type: "habit", title: "Drink 2L water", domainId: domainMap.life, status: "active", metadata: { cadence: "daily", target: 2, unit: "L", streak: 9 } });
+  const writeHabit = await item({ type: "habit", title: "Morning pages", domainId: domainMap.life, status: "active", metadata: { cadence: "daily", target: 1, unit: "entry", streak: 3 } });
 
   // Habit logs
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -76,24 +84,24 @@ export async function POST(_req: NextRequest) {
   }
 
   // Journals
-  await item({ type: "journal", title: "Stress about money", domainId: domainMap.mind_soul, projectId: pmap["Get out of Debt"], status: "active", scheduledAt: daysFromNow(-2, 21), content: "Feeling the weight of debt again today. Need to sit down and make a real plan." });
-  await item({ type: "journal", title: "Great workout session", domainId: domainMap.mind_soul, projectId: pmap["Health Transformation"], status: "active", scheduledAt: daysFromNow(-1, 8), content: "Hit a new PR on squats today. Energy is finally coming back." });
+  await item({ type: "journal", title: "Stress about money", domainId: domainMap.life, projectId: pmap["Get out of Debt"], status: "active", scheduledAt: daysFromNow(-2, 21), content: "Feeling the weight of debt again today. Need to sit down and make a real plan." });
+  await item({ type: "journal", title: "Great workout session", domainId: domainMap.life, projectId: pmap["Health Transformation"], status: "active", scheduledAt: daysFromNow(-1, 8), content: "Hit a new PR on squats today. Energy is finally coming back." });
 
   // Notes
-  await item({ type: "note", title: "Tokyo neighborhood research", domainId: domainMap.creativity, projectId: pmap["Japan Trip 2025"], status: "active", content: "## Areas to stay\n- **Shinjuku** — lively, great transit\n- **Shibuya** — young, energetic\n- **Asakusa** — quieter, traditional" });
-  await item({ type: "note", title: "Startup pricing ideas", domainId: domainMap.wealth, projectId: pmap["Launch Startup"], status: "active", content: "Freemium → $9/mo → $29/mo → custom. Annual gets 2 months free." });
+  await item({ type: "note", title: "Tokyo neighborhood research", domainId: domainMap.life, projectId: pmap["Japan Trip 2025"], status: "active", content: "## Areas to stay\n- **Shinjuku** — lively, great transit\n- **Shibuya** — young, energetic\n- **Asakusa** — quieter, traditional" });
+  await item({ type: "note", title: "Startup pricing ideas", domainId: domainMap.work, projectId: pmap["Launch Startup"], status: "active", content: "Freemium → $9/mo → $29/mo → custom. Annual gets 2 months free." });
 
   // Finance
-  await item({ type: "finance", title: "Salary", domainId: domainMap.wealth, status: "active", dueDate: daysFromNow(5), metadata: { kind: "income", amount: 4200, recurring: "monthly" } });
-  await item({ type: "finance", title: "Rent", domainId: domainMap.wealth, status: "active", dueDate: daysFromNow(2), metadata: { kind: "expense", amount: 1450, recurring: "monthly" } });
-  await item({ type: "finance", title: "Netflix", domainId: domainMap.wealth, status: "active", dueDate: daysFromNow(8), metadata: { kind: "expense", amount: 15.99, recurring: "monthly", subscription: true } });
-  await item({ type: "finance", title: "Spotify", domainId: domainMap.wealth, status: "active", dueDate: daysFromNow(12), metadata: { kind: "expense", amount: 11.99, recurring: "monthly", subscription: true } });
-  await item({ type: "finance", title: "Emergency fund goal", domainId: domainMap.wealth, status: "active", metadata: { kind: "goal", amount: 10000, current: 3200 } });
+  await item({ type: "finance", title: "Salary", domainId: domainMap.finance, status: "active", dueDate: daysFromNow(5), metadata: { kind: "income", amount: 4200, recurring: "monthly" } });
+  await item({ type: "finance", title: "Rent", domainId: domainMap.finance, status: "active", dueDate: daysFromNow(2), metadata: { kind: "expense", amount: 1450, recurring: "monthly" } });
+  await item({ type: "finance", title: "Netflix", domainId: domainMap.finance, status: "active", dueDate: daysFromNow(8), metadata: { kind: "expense", amount: 15.99, recurring: "monthly", subscription: true } });
+  await item({ type: "finance", title: "Spotify", domainId: domainMap.finance, status: "active", dueDate: daysFromNow(12), metadata: { kind: "expense", amount: 11.99, recurring: "monthly", subscription: true } });
+  await item({ type: "finance", title: "Emergency fund goal", domainId: domainMap.finance, status: "active", metadata: { kind: "goal", amount: 10000, current: 3200 } });
 
   // Contacts
-  await item({ type: "contact", title: "Sarah Chen", domainId: domainMap.network, status: "active", metadata: { relationship: "close friend", birthday: "1992-04-18", lastContact: daysFromNow(-12).toISOString() } });
-  await item({ type: "contact", title: "Marcus Rivera", domainId: domainMap.network, status: "active", metadata: { relationship: "mentor", lastContact: daysFromNow(-30).toISOString() } });
-  await item({ type: "contact", title: "Priya Patel", domainId: domainMap.network, status: "active", metadata: { relationship: "colleague", lastContact: daysFromNow(-3).toISOString() } });
+  await item({ type: "contact", title: "Sarah Chen", domainId: domainMap.life, status: "active", metadata: { relationship: "close friend", birthday: "1992-04-18", lastContact: daysFromNow(-12).toISOString() } });
+  await item({ type: "contact", title: "Marcus Rivera", domainId: domainMap.life, status: "active", metadata: { relationship: "mentor", lastContact: daysFromNow(-30).toISOString() } });
+  await item({ type: "contact", title: "Priya Patel", domainId: domainMap.life, status: "active", metadata: { relationship: "colleague", lastContact: daysFromNow(-3).toISOString() } });
 
   // Books & media
   await item({ type: "bookmark", title: "Atomic Habits", domainId: domainMap.growth, projectId: pmap["Read 24 Books"], status: "active", metadata: { author: "James Clear", medium: "book", status: "reading", rating: 5, currentPage: 180, totalPages: 320 }, content: "Tiny changes, remarkable results. Focus on systems over goals." });
@@ -101,22 +109,22 @@ export async function POST(_req: NextRequest) {
   await item({ type: "bookmark", title: "The Almanack of Naval Ravikant", domainId: domainMap.growth, status: "active", metadata: { author: "Eric Jorgenson", medium: "book", status: "queued" } });
 
   // Movies
-  await item({ type: "bookmark", title: "Everything Everywhere All at Once", domainId: domainMap.creativity, status: "active", metadata: { medium: "movie", status: "queued", author: "Daniels" } });
-  await item({ type: "bookmark", title: "Dune: Part Two", domainId: domainMap.creativity, status: "active", metadata: { medium: "movie", status: "queued", author: "Denis Villeneuve" } });
-  await item({ type: "bookmark", title: "Spirited Away", domainId: domainMap.creativity, status: "done", metadata: { medium: "movie", status: "finished", rating: 5, author: "Hayao Miyazaki" }, completedAt: daysFromNow(-8) });
+  await item({ type: "bookmark", title: "Everything Everywhere All at Once", domainId: domainMap.life, status: "active", metadata: { medium: "movie", status: "queued", author: "Daniels" } });
+  await item({ type: "bookmark", title: "Dune: Part Two", domainId: domainMap.life, status: "active", metadata: { medium: "movie", status: "queued", author: "Denis Villeneuve" } });
+  await item({ type: "bookmark", title: "Spirited Away", domainId: domainMap.life, status: "done", metadata: { medium: "movie", status: "finished", rating: 5, author: "Hayao Miyazaki" }, completedAt: daysFromNow(-8) });
 
-  // Mind & Soul
-  await item({ type: "vision", title: "Live with intention", domainId: domainMap.mind_soul, status: "active", content: "I want every day to be a deliberate choice, not a reaction." });
-  await item({ type: "affirmation", title: "I am capable of hard things", domainId: domainMap.mind_soul, status: "active" });
-  await item({ type: "goal", title: "Run a half-marathon", domainId: domainMap.health, projectId: pmap["Health Transformation"], status: "active", dueDate: daysFromNow(90), metadata: { measure: "21km race" } });
+  // Life & Mind
+  await item({ type: "vision", title: "Live with intention", domainId: domainMap.life, status: "active", content: "I want every day to be a deliberate choice, not a reaction." });
+  await item({ type: "affirmation", title: "I am capable of hard things", domainId: domainMap.life, status: "active" });
+  await item({ type: "goal", title: "Run a half-marathon", domainId: domainMap.life, projectId: pmap["Health Transformation"], status: "active", dueDate: daysFromNow(90), metadata: { measure: "21km race" } });
 
   // Ideas
-  await item({ type: "idea", title: "App for tracking plant care", domainId: domainMap.creativity, status: "inbox", content: "Notification + watering schedule with plant ID." });
-  await item({ type: "idea", title: "Weekend podcast about local food", domainId: domainMap.creativity, status: "inbox" });
+  await item({ type: "idea", title: "App for tracking plant care", domainId: domainMap.life, status: "inbox", content: "Notification + watering schedule with plant ID." });
+  await item({ type: "idea", title: "Weekend podcast about local food", domainId: domainMap.life, status: "inbox" });
 
   // Inbox items
-  await item({ type: "note", title: "Look into tax-advantaged accounts", domainId: domainMap.wealth, status: "inbox" });
-  await item({ type: "task", title: "Reply to landlord about lease renewal", domainId: domainMap.admin, status: "inbox" });
+  await item({ type: "note", title: "Look into tax-advantaged accounts", domainId: domainMap.finance, status: "inbox" });
+  await item({ type: "task", title: "Reply to landlord about lease renewal", domainId: domainMap.life, status: "inbox" });
 
   // Reviews
   await db.review.create({ data: { type: "daily", date: daysFromNow(-1, 21), status: "completed", wins: "Shipped the landing page hero section.", challenges: "Got distracted by notifications.", learnings: "Deep work blocks need to be phone-free.", gratitude: "Grateful for my supportive partner.", mood: 4, energy: 3 } });
