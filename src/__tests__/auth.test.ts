@@ -1,0 +1,274 @@
+import crypto from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const mockDb = {
+  apiToken: {
+    findFirst: vi.fn(),
+    update: vi.fn(),
+  },
+  user: {
+    findUnique: vi.fn(),
+  },
+  qrLoginToken: {
+    deleteMany: vi.fn(),
+    findUnique: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+};
+
+vi.mock("@/lib/db", () => ({
+  db: mockDb,
+}));
+
+describe("auth & crypto hardening", () => {
+  const origEnv = { ...process.env };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env = { ...origEnv };
+    delete process.env.SESSION_SECRET;
+    delete process.env.APP_ENCRYPTION_KEY;
+    delete process.env.COOKIE_SECURE;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "test";
+  });
+
+  afterEach(() => {
+    process.env = { ...origEnv };
+  });
+
+  it("encrypts and decrypts secrets with AES-256-GCM (hex & base64 keys) and falls back on legacy plaintext", async () => {
+    const { encryptSecret, decryptSecret } = await import("@/lib/crypto");
+
+    // 64-char hex key
+    process.env.APP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const enc1 = encryptSecret("JBSWY3DPEHPK3PXP");
+    const enc2 = encryptSecret("JBSWY3DPEHPK3PXP");
+    expect(enc1).toMatch(/^enc:v1:/);
+    expect(enc1).not.toBe(enc2); // random IV
+    expect(decryptSecret(enc1)).toBe("JBSWY3DPEHPK3PXP");
+
+    // 32-byte base64 key
+    process.env.APP_ENCRYPTION_KEY = crypto.randomBytes(32).toString("base64");
+    const encB64 = encryptSecret("sk-test-12345");
+    expect(decryptSecret(encB64)).toBe("sk-test-12345");
+
+    // Legacy plaintext fallback
+    expect(decryptSecret("LEGACY_PLAINTEXT_SECRET")).toBe("LEGACY_PLAINTEXT_SECRET");
+  });
+
+  it("throws in production when APP_ENCRYPTION_KEY or SESSION_SECRET is missing or default", async () => {
+    const { encryptSecret } = await import("@/lib/crypto");
+    const { createSession, DEV_SESSION_SECRET } = await import("@/lib/auth");
+
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    expect(() => encryptSecret("secret")).toThrow();
+
+    expect(() => createSession("u1", "a@b.com", true)).toThrow();
+    process.env.SESSION_SECRET = DEV_SESSION_SECRET;
+    expect(() => createSession("u1", "a@b.com", true)).toThrow();
+  });
+
+  it("verifies valid signed sessions and rejects forged or expired cookies using timingSafeEqual", async () => {
+    const { createSession, verifySession, buildSessionCookie } = await import("@/lib/auth");
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+
+    const spyTimingSafe = vi.spyOn(crypto, "timingSafeEqual");
+    const token = createSession("user-1", "user@example.com", true);
+    const verified = verifySession(token);
+
+    expect(verified).not.toBeNull();
+    expect(verified?.userId).toBe("user-1");
+    expect(verified?.twoFactorVerified).toBe(true);
+    expect(spyTimingSafe).toHaveBeenCalled();
+
+    // Forged signature
+    const decoded = Buffer.from(token, "base64url").toString("utf8");
+    const lastDot = decoded.lastIndexOf(".");
+    const tamperedPayload = decoded.slice(0, lastDot).replace("user-1", "admin-1");
+    const forgedToken = Buffer.from(`${tamperedPayload}.${decoded.slice(lastDot + 1)}`).toString("base64url");
+    expect(verifySession(forgedToken)).toBeNull();
+    expect(verifySession("lifeos-session=fake")).toBeNull();
+
+    // Expired token
+    const expiredPayload = JSON.stringify({
+      userId: "user-1",
+      email: "user@example.com",
+      twoFactorVerified: true,
+      createdAt: Date.now() - 10000,
+      expiresAt: Date.now() - 1000,
+    });
+    const sig = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(expiredPayload).digest("hex");
+    const expiredToken = Buffer.from(`${expiredPayload}.${sig}`).toString("base64url");
+    expect(verifySession(expiredToken)).toBeNull();
+
+    // Cookie flags
+    expect(buildSessionCookie("abc", 600)).toBe("lifeos-session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=600");
+    process.env.COOKIE_SECURE = "true";
+    expect(buildSessionCookie("abc", 600)).toContain("; Secure");
+  });
+
+  it("requireAuth rejects unverified 2FA unless allowPending2FA and validates Bearer tokens via SHA-256", async () => {
+    const { createSession, requireAuth } = await import("@/lib/auth");
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+
+    const pendingToken = createSession("user-1", "user@example.com", false);
+    const pendingReq = new Request("http://localhost/api/items", {
+      headers: { cookie: `lifeos-session=${pendingToken}` },
+    });
+
+    expect(await requireAuth(pendingReq)).toBeNull();
+    const pendingAllowed = await requireAuth(pendingReq, { allowPending2FA: true });
+    expect(pendingAllowed?.userId).toBe("user-1");
+    expect(pendingAllowed?.twoFactorVerified).toBe(false);
+
+    // Valid Bearer API token
+    const rawBearer = "los_live_secret_token_xyz";
+    const expectedHash = crypto.createHash("sha256").update(rawBearer).digest("hex");
+    mockDb.apiToken.findFirst.mockResolvedValueOnce({
+      id: "tok-1",
+      name: "Shortcuts",
+      tokenHash: expectedHash,
+      revokedAt: null,
+    });
+    mockDb.apiToken.update.mockResolvedValueOnce({});
+
+    const bearerReq = new Request("http://localhost/api/items", {
+      headers: { authorization: `Bearer ${rawBearer}` },
+    });
+    const bearerAuth = await requireAuth(bearerReq, { allowApiToken: true });
+    expect(mockDb.apiToken.findFirst).toHaveBeenCalledWith({
+      where: { tokenHash: expectedHash, revokedAt: null },
+    });
+    expect(bearerAuth).toEqual({
+      userId: "api-token",
+      tokenId: "tok-1",
+      twoFactorVerified: true,
+      via: "api-token",
+    });
+
+    // Revoked or unknown Bearer token
+    mockDb.apiToken.findFirst.mockResolvedValueOnce(null);
+    const badBearerReq = new Request("http://localhost/api/items", {
+      headers: { authorization: "Bearer wrong-token" },
+    });
+    expect(await requireAuth(badBearerReq, { allowApiToken: true })).toBeNull();
+  });
+
+  it("middleware verifies session via Web Crypto, blocks pending 2FA on /app and /api/items, and passes Bearer requests", async () => {
+    const { createSession } = await import("@/lib/auth");
+    const { middleware } = await import("@/middleware");
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+
+    // Unauthenticated API request -> 401
+    const unauthApi = new NextRequest("http://localhost:3000/api/items");
+    const resUnauth = await middleware(unauthApi);
+    expect(resUnauth.status).toBe(401);
+
+    // Forged cookie -> 401
+    const forgedApi = new NextRequest("http://localhost:3000/api/items", {
+      headers: { cookie: "lifeos-session=fake" },
+    });
+    const resForged = await middleware(forgedApi);
+    expect(resForged.status).toBe(401);
+
+    // Pending 2FA cookie blocked on /api/items and /app, allowed on /api/auth/verify
+    const pendingToken = createSession("u1", "a@b.com", false);
+    const pendingItems = new NextRequest("http://localhost:3000/api/items", {
+      headers: { cookie: `lifeos-session=${pendingToken}` },
+    });
+    expect((await middleware(pendingItems)).status).toBe(401);
+
+    const pendingApp = new NextRequest("http://localhost:3000/app", {
+      headers: { cookie: `lifeos-session=${pendingToken}` },
+    });
+    const resPendingApp = await middleware(pendingApp);
+    expect(resPendingApp.status).toBe(307);
+    expect(resPendingApp.headers.get("location")).toContain("/login");
+
+    const pendingVerify = new NextRequest("http://localhost:3000/api/auth/verify", {
+      headers: { cookie: `lifeos-session=${pendingToken}` },
+    });
+    expect((await middleware(pendingVerify)).status).toBe(200);
+
+    // Verified cookie allowed on /api/items
+    const verifiedToken = createSession("u1", "a@b.com", true);
+    const verifiedItems = new NextRequest("http://localhost:3000/api/items", {
+      headers: { cookie: `lifeos-session=${verifiedToken}` },
+    });
+    expect((await middleware(verifiedItems)).status).toBe(200);
+
+    // Bearer token passes through middleware to route handler
+    const bearerItems = new NextRequest("http://localhost:3000/api/items", {
+      headers: { authorization: "Bearer some-token" },
+    });
+    expect((await middleware(bearerItems)).status).toBe(200);
+  });
+
+  it("QR login confirm unconditionally enforces email + password credentials", async () => {
+    const { POST } = await import("@/app/api/auth/qr-login/route");
+    const { hashPassword } = await import("@/lib/auth");
+
+    mockDb.qrLoginToken.deleteMany.mockResolvedValue({ count: 0 });
+
+    // Missing credentials -> 401
+    const noCredsReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+      method: "POST",
+      body: JSON.stringify({ action: "confirm", token: "tok123" }),
+      headers: { "content-type": "application/json" },
+    });
+    const noCredsRes = await POST(noCredsReq);
+    expect(noCredsRes.status).toBe(401);
+
+    // Wrong password -> 401
+    const realHash = await hashPassword("CorrectPass123");
+    mockDb.user.findUnique.mockResolvedValueOnce({
+      id: "u1",
+      email: "user@example.com",
+      passwordHash: realHash,
+    });
+    const badPassReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "confirm",
+        token: "tok123",
+        email: "user@example.com",
+        password: "WrongPassword",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    const badPassRes = await POST(badPassReq);
+    expect(badPassRes.status).toBe(401);
+
+    // Valid credentials + valid DB token -> 200 & sets cookie
+    mockDb.user.findUnique.mockResolvedValueOnce({
+      id: "u1",
+      email: "user@example.com",
+      passwordHash: realHash,
+    });
+    mockDb.qrLoginToken.findUnique.mockResolvedValueOnce({
+      token: "tok123",
+      userId: "u1",
+      email: "user@example.com",
+      confirmed: false,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    mockDb.qrLoginToken.update.mockResolvedValueOnce({});
+
+    const okReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "confirm",
+        token: "tok123",
+        email: "user@example.com",
+        password: "CorrectPass123",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    const okRes = await POST(okReq);
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get("set-cookie")).toContain("lifeos-session=");
+  });
+});

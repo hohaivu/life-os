@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { ok, bad } from "@/lib/api";
+import { bad } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,9 @@ function toCSV(rows: (string | number)[][], headers: string[]): string {
 
 // GET /api/export?type=finance|reviews|items
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const sp = req.nextUrl.searchParams;
   const type = sp.get("type") || "finance";
 

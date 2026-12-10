@@ -1,10 +1,14 @@
 import { db } from "@/lib/db";
-import { ok } from "@/lib/api";
+import { ok, bad } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/stats — dashboard overview
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const now = new Date();
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
@@ -45,7 +49,6 @@ export async function GET() {
     }),
   ]);
 
-  // habit streaks this week
   const habitStats = habits.map((h) => {
     const meta = h.metadata ? safeParse(h.metadata) : {};
     return {

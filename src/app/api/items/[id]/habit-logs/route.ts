@@ -1,11 +1,15 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/items/[id]/habit-logs
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const logs = await db.habitLog.findMany({ where: { itemId: id }, orderBy: { date: "desc" } });
   return ok({ logs });
@@ -13,6 +17,9 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 
 // POST /api/items/[id]/habit-logs — toggle log for a given date
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const body = await parseBody(req);
   const dateStr = body.date || new Date().toISOString().slice(0, 10);

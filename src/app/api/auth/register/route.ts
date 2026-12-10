@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody, hashPassword, createSession } from "@/lib/auth-utils";
+import { buildSessionCookie } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -10,16 +11,17 @@ export async function POST(req: NextRequest) {
   const { email, password, name } = body;
 
   if (!email || !password) return bad("Email and password are required");
-  if (password.length < 8) return bad("Password must be at least 8 characters");
+  if (String(password).length < 8) return bad("Password must be at least 8 characters");
 
-  const existing = await db.user.findUnique({ where: { email: email.toLowerCase() } });
+  const normalizedEmail = String(email).toLowerCase();
+  const existing = await db.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) return bad("An account with this email already exists", 409);
 
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await hashPassword(String(password));
   const user = await db.user.create({
     data: {
-      email: email.toLowerCase(),
-      name: name || null,
+      email: normalizedEmail,
+      name: name ? String(name) : null,
       passwordHash,
       totpVerified: false,
     },
@@ -28,6 +30,6 @@ export async function POST(req: NextRequest) {
   // No 2FA required by default — fully authenticated
   const session = createSession(user.id, user.email, true);
   const res = ok({ authenticated: true, email: user.email, name: user.name });
-  res.headers.set("Set-Cookie", `lifeos-session=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`);
+  res.headers.set("Set-Cookie", buildSessionCookie(session, 604800));
   return res;
 }
