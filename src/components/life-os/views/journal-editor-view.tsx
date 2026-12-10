@@ -67,7 +67,7 @@ export function JournalEditorView() {
 
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [domainId, setDomainId] = useState("");
+  const [domainId, setDomainId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState("");
   const [mood, setMood] = useState(3);
   const [showPreview, setShowPreview] = useState(false);
@@ -103,28 +103,23 @@ export function JournalEditorView() {
     } else if (!journalEditId) {
       setTitle("");
       setContent("");
-      setDomainId(lifeDomain?.id || "");
+      setDomainId(null);
       setProjectId("");
       setMood(3);
     }
   }
 
-  // Default domain to Life once domains load for new entries
-  useEffect(() => {
-    if (!journalEditId && !domainId && lifeDomain?.id) {
-      setDomainId(lifeDomain.id);
-    }
-  }, [journalEditId, domainId, lifeDomain?.id]);
+  const resolvedDomainId = domainId !== null ? domainId : (!journalEditId ? lifeDomain?.id || "" : "");
 
   // Auto-save draft to localStorage
   useEffect(() => {
     if (!journalEditId && (title || content)) {
       const timer = setTimeout(() => {
-        localStorage.setItem("lifeos-journal-draft", JSON.stringify({ title, content, domainId, projectId, mood }));
+        localStorage.setItem("lifeos-journal-draft", JSON.stringify({ title, content, domainId: resolvedDomainId, projectId, mood }));
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [title, content, domainId, projectId, mood, journalEditId]);
+  }, [title, content, resolvedDomainId, projectId, mood, journalEditId]);
 
   // Load draft on mount for new entries (render-time state adjustment)
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -158,7 +153,7 @@ export function JournalEditorView() {
           id: journalEditId,
           title: title.trim(),
           content,
-          domainId: domainId || null,
+          domainId: resolvedDomainId || null,
           projectId: projectId || null,
           metadata: { ...(existingItem?.metadata || {}), mood },
         });
@@ -169,7 +164,7 @@ export function JournalEditorView() {
           title: title.trim(),
           content,
           status: "active",
-          domainId: domainId || null,
+          domainId: resolvedDomainId || null,
           projectId: projectId || null,
           scheduledAt: new Date().toISOString(),
           metadata: { mood },
@@ -368,7 +363,7 @@ export function JournalEditorView() {
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Domain</span>
-              <Select value={domainId || "none"} onValueChange={(v) => setDomainId(v === "none" ? "" : v)}>
+              <Select value={resolvedDomainId || "none"} onValueChange={(v) => setDomainId(v === "none" ? "" : v)}>
                 <SelectTrigger className="h-7 w-36 text-xs"><SelectValue placeholder="None" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>

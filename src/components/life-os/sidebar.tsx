@@ -14,7 +14,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 const PRIMARY_NAV: readonly { key: ViewKey; name: string; icon: string }[] = [
   { key: "dashboard", name: "Today", icon: "LayoutDashboard" },
@@ -35,6 +35,24 @@ const MORE_NAV: readonly { key: ViewKey; name: string; icon: string }[] = [
 ];
 
 const MORE_STORAGE_KEY = "lifeos-sidebar-more-open";
+const MORE_PREF_EVENT = "lifeos-sidebar-more-pref";
+
+function subscribeMorePref(cb: () => void) {
+  window.addEventListener(MORE_PREF_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(MORE_PREF_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+function getMorePrefSnapshot(): boolean {
+  try {
+    return localStorage.getItem(MORE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { view, setView } = useLifeOS();
@@ -42,33 +60,18 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { data: inbox } = useInbox();
   const inboxCount = stats?.inboxCount ?? inbox?.items?.length ?? 0;
 
-  const [moreOpen, setMoreOpen] = useState(false);
+  const persistedMoreOpen = useSyncExternalStore(subscribeMorePref, getMorePrefSnapshot, () => false);
   const isMoreActive = MORE_NAV.some((n) => n.key === view);
-
-  // Hydrate persisted collapsed state on mount
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(MORE_STORAGE_KEY) === "true") {
-        setMoreOpen(true);
-      }
-    } catch {}
-  }, []);
-
-  // Auto-expand when active view belongs to More
-  useEffect(() => {
-    if (isMoreActive) {
-      setMoreOpen(true);
-    }
-  }, [isMoreActive]);
+  const [collapsedView, setCollapsedView] = useState<ViewKey | null>(null);
+  const moreOpen = persistedMoreOpen || (isMoreActive && collapsedView !== view);
 
   function toggleMore() {
-    setMoreOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(MORE_STORAGE_KEY, String(next));
-      } catch {}
-      return next;
-    });
+    const next = !moreOpen;
+    try {
+      localStorage.setItem(MORE_STORAGE_KEY, String(next));
+    } catch {}
+    setCollapsedView(!next && isMoreActive ? view : null);
+    window.dispatchEvent(new Event(MORE_PREF_EVENT));
   }
 
   function nav(key: ViewKey) {

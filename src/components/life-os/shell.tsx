@@ -153,7 +153,6 @@ export function Shell() {
 
     window.addEventListener("popstate", applyCurrentUrl);
     return () => window.removeEventListener("popstate", applyCurrentUrl);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncFromUrl]);
 
   // Zustand -> URL pushState on navigation changes
