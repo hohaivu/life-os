@@ -17,8 +17,12 @@ const RELATIONSHIP_CADENCE: Record<string, number> = {
 };
 const DEFAULT_CADENCE = 45;
 
-export function FollowUpDue() {
-  const { data } = useItems({ type: "contact", status: "active,done" });
+export function FollowUpDue({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "contact",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const contacts = (data?.items || [])
@@ -50,7 +54,7 @@ export function FollowUpDue() {
         </div>
         <p className="text-xs text-muted-foreground">Add contacts to get gentle reminders when it's time to reach out.</p>
         <button
-          onClick={() => openItemEditor({ type: "contact" })}
+          onClick={() => openItemEditor({ type: "contact", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Add a contact

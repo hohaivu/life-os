@@ -5,10 +5,15 @@ import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
 import { fmtDate, smartDate } from "@/lib/dates";
+import { formatCurrency } from "@/lib/currency";
 
-export function SubscriptionsOverview() {
-  const { data } = useItems({ type: "finance", status: "active,done" });
-  const { openItemDetail, openItemEditor } = useLifeOS();
+export function SubscriptionsOverview({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "finance",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
+  const { openItemDetail, openItemEditor, currency } = useLifeOS();
 
   const items = data?.items || [];
   const subscriptions = items.filter((i: any) => i.metadata?.recurring && i.metadata?.recurring !== "one-time");
@@ -33,11 +38,11 @@ export function SubscriptionsOverview() {
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600">
             <Icon name="Wallet" className="h-3.5 w-3.5" />
           </span>
-          <h3 className="text-sm font-semibold">Wealth overview</h3>
+          <h3 className="text-sm font-semibold">Finance overview</h3>
         </div>
         <p className="text-xs text-muted-foreground">Track income, expenses, subscriptions, and savings goals.</p>
         <button
-          onClick={() => openItemEditor({ type: "finance" })}
+          onClick={() => openItemEditor({ type: "finance", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Add a transaction
@@ -67,16 +72,16 @@ export function SubscriptionsOverview() {
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-lg bg-emerald-500/10 p-2.5 text-center">
             <p className="text-[9px] font-semibold uppercase tracking-wide text-emerald-600">Income</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-600">${monthlyIncome.toLocaleString()}</p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-emerald-600">{formatCurrency(monthlyIncome, currency)}</p>
           </div>
           <div className="rounded-lg bg-rose-500/10 p-2.5 text-center">
             <p className="text-[9px] font-semibold uppercase tracking-wide text-rose-500">Expenses</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums text-rose-500">${(monthlyExpenses + monthlySubTotal).toLocaleString()}</p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-rose-500">{formatCurrency(monthlyExpenses + monthlySubTotal, currency)}</p>
           </div>
           <div className="rounded-lg bg-muted p-2.5 text-center">
             <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">Net</p>
             <p className={`mt-0.5 text-base font-bold tabular-nums ${net >= 0 ? "text-emerald-600" : "text-rose-500"}`}>
-              {net >= 0 ? "+" : "−"}${Math.abs(net).toLocaleString()}
+              {net >= 0 ? "+" : "−"}{formatCurrency(Math.abs(net), currency)}
             </p>
           </div>
         </div>
@@ -93,7 +98,7 @@ export function SubscriptionsOverview() {
               <div>
                 <h3 className="text-sm font-semibold">Subscriptions</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  ${monthlySubTotal.toFixed(2)}/mo · ${yearlySubTotal.toFixed(0)}/yr
+                  {formatCurrency(monthlySubTotal, currency)}/mo · {formatCurrency(yearlySubTotal, currency)}/yr
                 </p>
               </div>
             </div>
@@ -119,7 +124,7 @@ export function SubscriptionsOverview() {
                   </p>
                 </div>
                 <span className="text-xs font-bold tabular-nums text-rose-500">
-                  ${Number(s.metadata?.amount).toFixed(2)}
+                  {formatCurrency(s.metadata?.amount ?? 0, s.metadata?.currency || currency)}
                 </span>
               </motion.button>
             ))}
@@ -153,7 +158,7 @@ export function SubscriptionsOverview() {
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="font-medium">{g.title}</span>
                     <span className="text-muted-foreground">
-                      ${current.toLocaleString()} / ${target.toLocaleString()}
+                      {formatCurrency(current, g.metadata?.currency || currency)} / {formatCurrency(target, g.metadata?.currency || currency)}
                     </span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-muted">

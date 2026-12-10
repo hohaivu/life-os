@@ -1,14 +1,6 @@
 // Life OS — shared constants
 
-export type DomainKey =
-  | "mind_soul"
-  | "time_action"
-  | "health"
-  | "wealth"
-  | "network"
-  | "growth"
-  | "creativity"
-  | "admin";
+export type DomainKey = "life" | "work" | "growth" | "finance";
 
 export interface DomainMeta {
   key: DomainKey;
@@ -17,83 +9,63 @@ export interface DomainMeta {
   description: string;
   icon: string; // lucide icon name
   color: string; // hex
+  accent: string;
   order: number;
 }
 
 export const DOMAINS: DomainMeta[] = [
   {
-    key: "mind_soul",
-    name: "Mind & Soul",
-    short: "Mind",
-    description: "Core values, visions, fears, affirmations, therapy notes, meditation.",
-    icon: "Compass",
-    color: "#a78bfa",
+    key: "life",
+    name: "Cuộc sống",
+    short: "Life",
+    description: "Health, routines, relationships, mindfulness, home, and personal life.",
+    icon: "HeartPulse",
+    color: "#f43f5e",
+    accent: "rose",
     order: 0,
   },
   {
-    key: "time_action",
-    name: "Time & Action",
-    short: "Action",
-    description: "Tasks, habits, routines, deep work blocks, bucket lists.",
-    icon: "Hourglass",
+    key: "work",
+    name: "Công việc",
+    short: "Work",
+    description: "Deep work, tasks, deliverables, meetings, and career execution.",
+    icon: "Briefcase",
     color: "#f59e0b",
+    accent: "amber",
     order: 1,
   },
   {
-    key: "health",
-    name: "Health & Body",
-    short: "Health",
-    description: "Sleep, fitness, nutrition, symptoms, medications, appointments.",
-    icon: "HeartPulse",
-    color: "#f43f5e",
+    key: "growth",
+    name: "Phát triển bản thân",
+    short: "Growth",
+    description: "Reading list, courses, skill building, deliberate practice, and takeaways.",
+    icon: "BookOpen",
+    color: "#3b82f6",
+    accent: "blue",
     order: 2,
   },
   {
-    key: "wealth",
-    name: "Wealth & Career",
-    short: "Wealth",
-    description: "Income, expenses, subscriptions, bills, savings goals, career.",
-    icon: "TrendingUp",
+    key: "finance",
+    name: "Tài chính",
+    short: "Finance",
+    description: "Income, expenses, monthly budgets, subscriptions, and savings goals.",
+    icon: "Wallet",
     color: "#10b981",
+    accent: "emerald",
     order: 3,
   },
-  {
-    key: "network",
-    name: "Network",
-    short: "Network",
-    description: "Contacts, important dates, interaction logs, follow-ups, gifts, pets.",
-    icon: "Users",
-    color: "#06b6d4",
-    order: 4,
-  },
-  {
-    key: "growth",
-    name: "Growth",
-    short: "Growth",
-    description: "Reading list, courses, skill building, saved articles, takeaways.",
-    icon: "BookOpen",
-    color: "#3b82f6",
-    order: 5,
-  },
-  {
-    key: "creativity",
-    name: "Creativity & Joy",
-    short: "Joy",
-    description: "Idea vault, side projects, media log, hobbies, travel, events.",
-    icon: "Palette",
-    color: "#ec4899",
-    order: 6,
-  },
-  {
-    key: "admin",
-    name: "Admin",
-    short: "Admin",
-    description: "Document vault, home maintenance, inventory, grocery lists, recipes.",
-    icon: "Home",
-    color: "#71717a",
-    order: 7,
-  },
 ];
+
+export const LEGACY_DOMAIN_REMAP: Record<string, DomainKey> = {
+  mind_soul: "life",
+  health: "life",
+  network: "life",
+  creativity: "life",
+  admin: "life",
+  time_action: "work",
+  growth: "growth",
+  wealth: "finance",
+};
 
 export const DOMAIN_MAP: Record<string, DomainMeta> = Object.fromEntries(
   DOMAINS.map((d) => [d.key, d]),
@@ -117,6 +89,8 @@ export type ItemType =
   | "medication"
   | "affirmation"
   | "vision";
+
+export const CORE_ITEM_TYPES = ["goal", "task", "habit", "finance", "note"] as const;
 
 export interface ItemTypeMeta {
   type: ItemType;

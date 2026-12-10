@@ -12,11 +12,12 @@ import { ReadingTracker } from "../reading-tracker";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { DOMAINS, ITEM_TYPE_MAP } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { motion } from "framer-motion";
 
 export function DashboardView() {
-  const { setView, openItemDetail, openProject, openItemEditor, setQuickCaptureOpen } = useLifeOS();
+  const { setView, openItemDetail, openProject, openItemEditor, setQuickCaptureOpen, currency } = useLifeOS();
   const { data: stats, isLoading } = useStats();
   const { data: todayData, isLoading: tasksLoading } = useItems({ type: "task", status: "active" });
   const { data: projData, isLoading: projectsLoading } = useProjects();
@@ -391,11 +392,11 @@ export function DashboardView() {
               <div className="grid grid-cols-2 gap-2 text-center">
                 <div className="rounded-lg bg-emerald-500/10 p-2.5">
                   <p className="text-[9px] uppercase tracking-wide text-emerald-600">Income</p>
-                  <p className="mt-0.5 text-base font-bold text-emerald-600">${stats.week.income.toLocaleString()}</p>
+                  <p className="mt-0.5 text-base font-bold text-emerald-600">{formatCurrency(stats.week.income, currency)}</p>
                 </div>
                 <div className="rounded-lg bg-rose-500/10 p-2.5">
                   <p className="text-[9px] uppercase tracking-wide text-rose-500">Expenses</p>
-                  <p className="mt-0.5 text-base font-bold text-rose-500">${stats.week.expense.toLocaleString()}</p>
+                  <p className="mt-0.5 text-base font-bold text-rose-500">{formatCurrency(stats.week.expense, currency)}</p>
                 </div>
               </div>
             </SectionCard>

@@ -91,8 +91,8 @@ export function Topbar() {
                         >
                           <Icon name={(m as any).icon || "Circle"} className="h-3.5 w-3.5" style={{ color: (m as any).color }} />
                           <span className="flex-1 truncate">{i.title}</span>
-                          {i.domainId && DOMAIN_MAP[i.domainId] && (
-                            <span className="text-[10px] text-muted-foreground">{DOMAIN_MAP[i.domainId].short}</span>
+                          {i.domain?.key && DOMAIN_MAP[i.domain.key] && (
+                            <span className="text-[10px] text-muted-foreground">{DOMAIN_MAP[i.domain.key].short}</span>
                           )}
                         </button>
                       );

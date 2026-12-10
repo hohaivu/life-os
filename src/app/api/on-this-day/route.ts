@@ -1,15 +1,18 @@
 import { db } from "@/lib/db";
-import { ok, parseMeta } from "@/lib/api";
+import { ok, bad, parseMeta } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/on-this-day — journal entries and reviews from this same day in past years/weeks
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const now = new Date();
   const month = now.getMonth();
   const date = now.getDate();
 
-  // Fetch all journals + reviews (we'll filter client-side by month/day)
   const oneYearAgo = new Date(now);
   oneYearAgo.setFullYear(now.getFullYear() - 3);
 
@@ -34,8 +37,6 @@ export async function GET() {
     }),
   ]);
 
-  // filter to same month+day but not today
-  const todayKey = `${month}-${date}`;
   const sameDayJournals = journals
     .filter((j) => {
       const d = new Date(j.scheduledAt || j.createdAt);
@@ -55,7 +56,6 @@ export async function GET() {
       priorities: r.priorities ? safeParse(r.priorities) : null,
     }));
 
-  // Also include items completed on this day in past (milestones, bookmarks)
   const completedOnDay = await db.item.findMany({
     where: {
       completedAt: { gte: oneYearAgo, not: null },

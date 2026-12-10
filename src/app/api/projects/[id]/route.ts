@@ -1,11 +1,16 @@
 import { db } from "@/lib/db";
-import { ok, notFound, parseBody, parseMeta } from "@/lib/api";
+import { ok, bad, notFound, parseBody, parseMeta } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
+import { updateProjectSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/projects/[id] — unified dashboard
-export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const project = await db.project.findUnique({
     where: { id },
@@ -44,15 +49,29 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 }
 
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
   const body = await parseBody(req);
-  const project = await db.project.update({ where: { id }, data: body, include: { domain: true } });
+  const parsed = updateProjectSchema.safeParse(body);
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "Invalid project update payload", 400);
+  }
+
+  const project = await db.project.update({
+    where: { id },
+    data: parsed.data,
+    include: { domain: true },
+  });
   return ok(parseMeta(project as any));
 }
 
-export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const { id } = await ctx.params;
-  // unlink items first
   await db.item.updateMany({ where: { projectId: id }, data: { projectId: null } });
   await db.project.delete({ where: { id } }).catch(() => {});
   return ok({ deleted: true });

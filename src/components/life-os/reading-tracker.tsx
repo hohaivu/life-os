@@ -7,8 +7,12 @@ import { motion } from "framer-motion";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
-export function ReadingTracker() {
-  const { data } = useItems({ type: "bookmark", status: "active,done" });
+export function ReadingTracker({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "bookmark",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const books = (data?.items || []).filter((b: any) => b.metadata?.medium === "book");
@@ -31,7 +35,7 @@ export function ReadingTracker() {
         </div>
         <p className="text-xs text-muted-foreground">Track books you're reading, queue what's next, and rate what you finish.</p>
         <button
-          onClick={() => openItemEditor({ type: "bookmark" })}
+          onClick={() => openItemEditor({ type: "bookmark", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-blue-500 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Add a book

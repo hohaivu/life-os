@@ -1,6 +1,9 @@
 "use client";
 
-import { useLifeOS } from "@/store/life-os";
+import { useLifeOS, VALID_VIEWS, type ViewKey } from "@/store/life-os";
+import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
+import { useItems, useToggleHabit } from "@/lib/hooks";
+import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { QuickCapture } from "./quick-capture";
@@ -18,7 +21,7 @@ import { ProjectsView } from "./views/projects-view";
 import { ReviewsView } from "./views/reviews-view";
 import { DomainView } from "./views/domain-view";
 import { AllItemsView } from "./views/all-items-view";
-import { FocusView } from "./views/focus-view";
+import { FocusView, playFocusChime } from "./views/focus-view";
 import { InsightsView } from "./views/insights-view";
 import { GraphView } from "./views/graph-view";
 import { AgendaView } from "./views/agenda-view";
@@ -26,10 +29,153 @@ import { SanctuaryView } from "./views/sanctuary-view";
 import { JournalEditorView } from "./views/journal-editor-view";
 import { SettingsView } from "./views/settings-view";
 import { Icon } from "./icon";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useSearchParams } from "next/navigation";
+
+const DOMAIN_KEYS = new Set<string>(DOMAINS.map((d) => d.key));
+
+interface UrlSyncState {
+  view: ViewKey;
+  itemDetailId: string | null;
+  selectedProjectId: string | null;
+  highlightActionId: string | null;
+  agendaDate: string | null;
+  financeMonth: string | null;
+}
+
+function parseUrlParams(search: string): UrlSyncState & { hadLegacyOrInvalidView: boolean } {
+  const sp = new URLSearchParams(search);
+  const rawView = sp.get("view");
+  const selectedProjectId = sp.get("project") || null;
+  const itemDetailId = sp.get("item") || null;
+  const highlightActionId = sp.get("action") || null;
+  const agendaDate = sp.get("date") || null;
+  const financeMonth = sp.get("month") || null;
+
+  let view: ViewKey = selectedProjectId ? "projects" : "dashboard";
+  let hadLegacyOrInvalidView = false;
+
+  if (rawView) {
+    if (LEGACY_DOMAIN_REMAP[rawView]) {
+      view = LEGACY_DOMAIN_REMAP[rawView];
+      hadLegacyOrInvalidView = true;
+    } else if (VALID_VIEWS.has(rawView as ViewKey)) {
+      view = rawView as ViewKey;
+    } else {
+      hadLegacyOrInvalidView = true;
+    }
+  }
+
+  return {
+    view,
+    itemDetailId,
+    selectedProjectId,
+    highlightActionId,
+    agendaDate,
+    financeMonth,
+    hadLegacyOrInvalidView,
+  };
+}
+
+function buildUrlFromState(state: UrlSyncState): string {
+  const sp = new URLSearchParams(window.location.search);
+  sp.delete("view");
+  sp.delete("item");
+  sp.delete("project");
+  sp.delete("action");
+  sp.delete("date");
+  sp.delete("month");
+
+  if (state.view !== "dashboard") sp.set("view", state.view);
+  if (state.itemDetailId) sp.set("item", state.itemDetailId);
+  if (state.selectedProjectId) sp.set("project", state.selectedProjectId);
+  if (state.highlightActionId) sp.set("action", state.highlightActionId);
+  if (state.agendaDate) sp.set("date", state.agendaDate);
+  if (state.financeMonth) sp.set("month", state.financeMonth);
+
+  const qs = sp.toString();
+  return `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+}
+
+function snapshotUrlState(s: UrlSyncState): string {
+  return JSON.stringify([
+    s.view,
+    s.itemDetailId,
+    s.selectedProjectId,
+    s.highlightActionId,
+    s.agendaDate,
+    s.financeMonth,
+  ]);
+}
 
 export function Shell() {
-  const { view, setQuickCaptureOpen, setCommandOpen, setView } = useLifeOS();
+  const {
+    view,
+    itemDetailId,
+    selectedProjectId,
+    highlightActionId,
+    agendaDate,
+    financeMonth,
+    setQuickCaptureOpen,
+    setCommandOpen,
+    setView,
+    syncFromUrl,
+    setCurrency,
+  } = useLifeOS();
+
+  // Keep Next.js Suspense boundary active and ensure SSR/CSR alignment
+  const searchParams = useSearchParams();
+  const hydratedRef = useRef(false);
+  const lastSyncedRef = useRef<string>("");
+
+  // Initial URL -> Zustand hydration + popstate listener
+  useEffect(() => {
+    function applyCurrentUrl() {
+      const parsed = parseUrlParams(window.location.search);
+      const nextState: UrlSyncState = {
+        view: parsed.view,
+        itemDetailId: parsed.itemDetailId,
+        selectedProjectId: parsed.selectedProjectId,
+        highlightActionId: parsed.highlightActionId,
+        agendaDate: parsed.agendaDate,
+        financeMonth: parsed.financeMonth,
+      };
+      lastSyncedRef.current = snapshotUrlState(nextState);
+      syncFromUrl(nextState);
+      if (parsed.hadLegacyOrInvalidView) {
+        const cleanUrl = buildUrlFromState(nextState);
+        window.history.replaceState(null, "", cleanUrl);
+      }
+    }
+
+    applyCurrentUrl();
+    hydratedRef.current = true;
+
+    window.addEventListener("popstate", applyCurrentUrl);
+    return () => window.removeEventListener("popstate", applyCurrentUrl);
+  }, [syncFromUrl]);
+
+  // Zustand -> URL pushState on navigation changes
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const currentState: UrlSyncState = {
+      view,
+      itemDetailId,
+      selectedProjectId,
+      highlightActionId,
+      agendaDate,
+      financeMonth,
+    };
+    const snap = snapshotUrlState(currentState);
+    if (snap === lastSyncedRef.current) return;
+    lastSyncedRef.current = snap;
+
+    const nextUrl = buildUrlFromState(currentState);
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) {
+      window.history.pushState(null, "", nextUrl);
+    }
+  }, [view, itemDetailId, selectedProjectId, highlightActionId, agendaDate, financeMonth, searchParams]);
 
   // global hotkeys: "/" focuses search, "g + key" Vim-style navigation
   useEffect(() => {
@@ -50,7 +196,7 @@ export function Shell() {
 
       // g + key navigation
       if (gPressed) {
-        const map: Record<string, any> = {
+        const map: Record<string, ViewKey> = {
           d: "dashboard", i: "inbox", c: "calendar", a: "agenda",
           f: "focus", p: "projects", g: "graph", r: "reviews", s: "insights", n: "sanctuary",
         };
@@ -75,10 +221,18 @@ export function Shell() {
     return () => window.removeEventListener("keydown", handler);
   }, [setView]);
 
-  // Run scheduler on mount (advances recurring items, resets stale streaks)
+  // Run scheduler & hydrate currency preference on mount
   useEffect(() => {
     fetch("/api/scheduler", { method: "POST" }).catch(() => {});
-  }, []);
+    fetch("/api/preferences")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.currency === "USD" || d?.currency === "VND") {
+          setCurrency(d.currency);
+        }
+      })
+      .catch(() => {});
+  }, [setCurrency]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -104,6 +258,7 @@ export function Shell() {
         </main>
       </div>
 
+      <FocusTimerRunner />
       <QuickCapture />
       <ItemEditor />
       <ItemDetailSheet />
@@ -113,6 +268,82 @@ export function Shell() {
       <OnboardingFlow />
     </div>
   );
+}
+
+function FocusTimerRunner() {
+  const { focusTimer, setFocusTimer, switchFocusMode } = useLifeOS();
+  const { data: habitsData } = useItems({ type: "habit", status: "active" });
+  const toggleHabit = useToggleHabit();
+
+  // Hydrate today's focus stats & sound preference once
+  useEffect(() => {
+    if (focusTimer.hydrated) return;
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const stored = localStorage.getItem(`lifeos-focus-${today}`);
+      const parsed = stored ? JSON.parse(stored) : {};
+      const soundPref = localStorage.getItem("lifeos-focus-sound");
+      setFocusTimer({
+        completedSessions: parsed.sessions || 0,
+        todayMinutes: parsed.minutes || 0,
+        soundEnabled: soundPref !== null ? soundPref === "true" : true,
+        hydrated: true,
+      });
+    } catch {
+      setFocusTimer({ hydrated: true });
+    }
+  }, [focusTimer.hydrated, setFocusTimer]);
+
+  // Global interval tick so Pomodoro survives view switches
+  useEffect(() => {
+    if (!focusTimer.running) return;
+    const id = setInterval(() => {
+      const cur = useLifeOS.getState().focusTimer;
+      if (!cur.running) return;
+      if (cur.remainingSeconds > 1) {
+        setFocusTimer({ remainingSeconds: cur.remainingSeconds - 1 });
+        return;
+      }
+
+      // Session complete
+      setFocusTimer({ running: false, remainingSeconds: 0 });
+      if (cur.soundEnabled) playFocusChime();
+
+      if (cur.mode === "focus" || cur.mode === "custom") {
+        const elapsedMins = Math.round(cur.durationSeconds / 60);
+        const newSessions = cur.completedSessions + 1;
+        const newMinutes = cur.todayMinutes + elapsedMins;
+        setFocusTimer({ completedSessions: newSessions, todayMinutes: newMinutes });
+        try {
+          const today = new Date().toISOString().slice(0, 10);
+          localStorage.setItem(`lifeos-focus-${today}`, JSON.stringify({ sessions: newSessions, minutes: newMinutes }));
+        } catch {}
+
+        if (cur.selectedItemType === "habit" && cur.selectedItemId) {
+          const todayKey = new Date().toISOString().slice(0, 10);
+          toggleHabit.mutate({ id: cur.selectedItemId, date: todayKey });
+          const habitName = (habitsData?.items || []).find((h: any) => h.id === cur.selectedItemId)?.title;
+          notify.success(
+            `Focus complete! ${elapsedMins} min`,
+            habitName ? `${habitName} logged for today. Take a break!` : "Habit logged for today. Take a break!",
+          );
+        } else if (cur.selectedItemType === "task" && cur.selectedItemId) {
+          notify.success(`Focus complete! ${elapsedMins} min`, "Great work. Take a short break.");
+        } else {
+          notify.success(`Focus complete! ${elapsedMins} min`, "Take a short break.");
+        }
+
+        setTimeout(() => switchFocusMode(newSessions % 4 === 0 ? "long" : "short"), 800);
+      } else {
+        notify.success("Break over — back to focus!", "You've got this.");
+        setTimeout(() => switchFocusMode("focus"), 800);
+      }
+    }, 1000);
+
+    return () => clearInterval(id);
+  }, [focusTimer.running, habitsData?.items, setFocusTimer, switchFocusMode, toggleHabit]);
+
+  return null;
 }
 
 function ViewSwitcher({ view }: { view: string }) {
@@ -129,8 +360,9 @@ function ViewSwitcher({ view }: { view: string }) {
   if (view === "insights") return <InsightsView />;
   if (view === "all") return <AllItemsView />;
   if (view === "settings") return <SettingsView />;
-  // domains
-  return <DomainView domainKey={view} />;
+  if (DOMAIN_KEYS.has(view)) return <DomainView domainKey={view} />;
+  if (LEGACY_DOMAIN_REMAP[view]) return <DomainView domainKey={LEGACY_DOMAIN_REMAP[view]} />;
+  return <DashboardView />;
 }
 
 function Footer({ onQuickCapture, onCommand }: { onQuickCapture: () => void; onCommand: () => void }) {

@@ -7,6 +7,7 @@ import { Icon } from "../icon";
 import { PageHeader, SectionCard, EmptyState } from "../layout";
 import { Button } from "@/components/ui/button";
 import { ITEM_TYPE_MAP } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
 import {
   startOfWeek, addDays, format, isSameDay, isToday, addWeeks, subWeeks,
 } from "date-fns";
@@ -14,8 +15,12 @@ import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 
 export function AgendaView() {
-  const { openItemDetail } = useLifeOS();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const { openItemDetail, agendaDate, currency } = useLifeOS();
+  const [weekStart, setWeekStart] = useState(() => {
+    const base = agendaDate ? new Date(agendaDate) : new Date();
+    const safe = Number.isNaN(base.getTime()) ? new Date() : base;
+    return startOfWeek(safe, { weekStartsOn: 1 });
+  });
   const { data, isLoading } = useCalendar({
     from: weekStart.toISOString(),
     to: addDays(weekStart, 7).toISOString(),
@@ -163,8 +168,8 @@ export function AgendaView() {
                               </span>
                             )}
                             {item.metadata?.amount != null && (
-                              <span className="ml-1 text-[9px] font-semibold" style={{ color: item.metadata.kind === "income" ? "#10b981" : "#f43f5e" }}>
-                                ${item.metadata.amount}
+                              <span className="ml-1 text-[9px] font-semibold" style={{ color: item.metadata.kind === "income" ? "#10b981" : item.metadata.kind === "goal" ? "#3b82f6" : "#f43f5e" }}>
+                                {formatCurrency(item.metadata.amount, item.metadata.currency || currency)}
                               </span>
                             )}
                           </div>

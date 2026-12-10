@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DOMAINS, ITEM_TYPE_MAP } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -144,7 +145,7 @@ export function ProjectsView() {
 }
 
 function ProjectDetail({ id }: { id: string }) {
-  const { setView, openItemDetail, openItemEditor } = useLifeOS();
+  const { setView, openItemDetail, openItemEditor, currency } = useLifeOS();
   const { data, isLoading } = useProject(id);
   const del = useDeleteProject();
   const updateItem = useUpdateItem();
@@ -209,11 +210,11 @@ function ProjectDetail({ id }: { id: string }) {
         </div>
         <div className="rounded-xl border border-border/60 bg-card/40 p-3">
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Income</p>
-          <p className="mt-1 text-xl font-bold text-emerald-500">${stats.income.toLocaleString()}</p>
+          <p className="mt-1 text-xl font-bold text-emerald-500">{formatCurrency(stats.income, currency)}</p>
         </div>
         <div className="rounded-xl border border-border/60 bg-card/40 p-3">
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Expense</p>
-          <p className="mt-1 text-xl font-bold text-rose-500">${stats.expense.toLocaleString()}</p>
+          <p className="mt-1 text-xl font-bold text-rose-500">{formatCurrency(stats.expense, currency)}</p>
         </div>
       </div>
 
@@ -254,7 +255,7 @@ function ProjectDetail({ id }: { id: string }) {
               <div className="mb-3 flex items-center justify-between rounded-lg bg-muted/40 p-2.5">
                 <span className="text-xs text-muted-foreground">Net</span>
                 <span className="font-bold" style={{ color: stats.net >= 0 ? "#10b981" : "#f43f5e" }}>
-                  {stats.net >= 0 ? "+" : "−"}${Math.abs(stats.net).toLocaleString()}
+                  {stats.net >= 0 ? "+" : "−"}{formatCurrency(Math.abs(stats.net), currency)}
                 </span>
               </div>
               <div className="space-y-2">

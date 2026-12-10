@@ -7,8 +7,12 @@ import { motion } from "framer-motion";
 import { smartDate, dateColor } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
-export function AdminQuickActions() {
-  const { data } = useItems({ type: "task,document", status: "active,done" });
+export function AdminQuickActions({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "task,document",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
@@ -39,7 +43,7 @@ export function AdminQuickActions() {
         </div>
         <p className="text-xs text-muted-foreground">Track home maintenance, grocery lists, and important documents.</p>
         <button
-          onClick={() => openItemEditor({ type: "task" })}
+          onClick={() => openItemEditor({ type: "task", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-zinc-600 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Add a task

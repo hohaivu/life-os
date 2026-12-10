@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, getUserFromRequest } from "@/lib/auth-utils";
+import { ok, bad, parseBody } from "@/lib/auth-utils";
+import { requireAuth, type AuthContext } from "@/lib/auth";
+import { encryptSecret } from "@/lib/crypto";
+import { updatePreferencesSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-// Default preferences
 const DEFAULT_PREFS = {
   aiEnabled: true,
   aiSmartInbox: true,
@@ -14,39 +16,64 @@ const DEFAULT_PREFS = {
   aiModel: "",
   qrLoginEnabled: true,
   notificationsEnabled: false,
+  currency: "VND",
 };
+
+async function resolvePrefsId(auth: AuthContext): Promise<string> {
+  if (auth.via === "session") {
+    return `prefs-${auth.userId}`;
+  }
+  const primaryUser = await db.user.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  return `prefs-${primaryUser?.id ?? auth.userId}`;
+}
 
 // GET /api/preferences
 export async function GET(req: NextRequest) {
-  const session = await getUserFromRequest(req);
-  if (!session) return bad("Unauthorized", 401);
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
 
-  const setting = await db.setting.findUnique({ where: { id: `prefs-${session.userId}` } });
+  const prefsId = await resolvePrefsId(auth);
+  const setting = await db.setting.findUnique({ where: { id: prefsId } });
   const prefs = setting ? { ...DEFAULT_PREFS, ...JSON.parse(setting.value) } : DEFAULT_PREFS;
 
-  // Don't return the API key
   const { aiApiKey, ...safePrefs } = prefs;
   return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
 }
 
 // PATCH /api/preferences
 export async function PATCH(req: NextRequest) {
-  const session = await getUserFromRequest(req);
-  if (!session) return bad("Unauthorized", 401);
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody(req);
+  const rawBody = await parseBody(req);
+  const parsed = updatePreferencesSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "Invalid preferences payload", 400);
+  }
 
-  const existing = await db.setting.findUnique({ where: { id: `prefs-${session.userId}` } });
-  const current = existing ? JSON.parse(existing.value) : DEFAULT_PREFS;
+  const prefsId = await resolvePrefsId(auth);
+  const existing = await db.setting.findUnique({ where: { id: prefsId } });
+  const current = existing ? { ...DEFAULT_PREFS, ...JSON.parse(existing.value) } : { ...DEFAULT_PREFS };
 
-  // Merge — don't overwrite apiKey with empty string
-  const merged = { ...current, ...body };
-  if (body.aiApiKey === "") delete merged.aiApiKey; // keep existing if empty
+  const { aiApiKey: incomingKey, ...restData } = parsed.data;
+  const merged = { ...current, ...restData };
+
+  if (incomingKey !== undefined) {
+    if (incomingKey === "") {
+      // Preserve existing saved API key when empty string is sent
+      merged.aiApiKey = current.aiApiKey;
+    } else {
+      merged.aiApiKey = encryptSecret(incomingKey);
+    }
+  }
 
   await db.setting.upsert({
-    where: { id: `prefs-${session.userId}` },
+    where: { id: prefsId },
     update: { value: JSON.stringify(merged) },
-    create: { id: `prefs-${session.userId}`, value: JSON.stringify(merged) },
+    create: { id: prefsId, value: JSON.stringify(merged) },
   });
 
   const { aiApiKey, ...safePrefs } = merged;

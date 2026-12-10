@@ -15,6 +15,7 @@ import { useLifeOS } from "@/store/life-os";
 import { useItem, useUpdateItem, useDeleteItem, useCreateLink, useDeleteLink, useItems, useToggleHabit } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate, dateColor } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import ReactMarkdown from "react-markdown";
@@ -49,7 +50,7 @@ export function ItemDetailSheet() {
   if (!itemDetailId) return null;
 
   const typeMeta = ITEM_TYPE_MAP[item?.type] || { icon: "Circle", color: "#71717a", name: item?.type };
-  const domain = item?.domainId ? DOMAIN_MAP[item.domainId] : null;
+  const domain = item?.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const isDone = item?.status === "done";
 
   async function saveContent() {
@@ -419,6 +420,8 @@ export function ItemDetailSheet() {
 // ── Type-specific highlight card ──
 function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
   const m = item.metadata || {};
+  const storeCurrency = useLifeOS((s) => s.currency);
+  const itemCurrency = m.currency || storeCurrency;
 
   // Finance: prominent amount display
   if (item.type === "finance" && m.amount != null) {
@@ -440,7 +443,7 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
               className="mt-0.5 text-3xl font-bold tabular-nums"
               style={{ color: isIncome ? "#10b981" : isGoal ? "#3b82f6" : "#f43f5e" }}
             >
-              {isIncome ? "+" : isGoal ? "" : "−"}${Number(m.amount).toLocaleString()}
+              {isIncome ? "+" : isGoal ? "" : "−"}{formatCurrency(m.amount, itemCurrency)}
             </p>
           </div>
           {m.recurring && m.recurring !== "one-time" && (
@@ -453,13 +456,13 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
         {isGoal && m.current != null && (
           <div className="mt-3">
             <div className="mb-1 flex justify-between text-[11px] text-muted-foreground">
-              <span>${Number(m.current).toLocaleString()} saved</span>
-              <span>{Math.round((m.current / m.amount) * 100)}%</span>
+              <span>{formatCurrency(m.current, itemCurrency)} saved</span>
+              <span>{m.amount > 0 ? Math.round((m.current / m.amount) * 100) : 0}%</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <motion.div
                 initial={{ width: 0 }}
-                animate={{ width: `${(m.current / m.amount) * 100}%` }}
+                animate={{ width: `${m.amount > 0 ? Math.min(100, (m.current / m.amount) * 100) : 0}%` }}
                 transition={{ duration: 0.6, ease: "easeOut" }}
                 className="h-full rounded-full bg-blue-500"
               />
@@ -811,7 +814,7 @@ function ReadingProgressUpdater({ item, currentPage, totalPages, accentColor }: 
 function MetadataGrid({ metadata, type }: { metadata: any; type: string }) {
   // Skip fields already shown in TypeHighlight
   const skip: Record<string, string[]> = {
-    finance: ["kind", "amount", "recurring", "current"],
+    finance: ["kind", "amount", "recurring", "current", "currency"],
     bookmark: ["medium", "author", "status", "rating", "url", "currentPage", "totalPages"],
     contact: ["relationship", "birthday", "lastContact"],
     habit: ["cadence", "target", "unit", "streak"],
@@ -963,7 +966,7 @@ function DetailSkeleton() {
 // ── Helpers ──
 function hasUsefulMetadata(metadata: any, type: string) {
   const skip: Record<string, string[]> = {
-    finance: ["kind", "amount", "recurring", "current"],
+    finance: ["kind", "amount", "recurring", "current", "currency"],
     bookmark: ["medium", "author", "status", "rating", "url", "currentPage", "totalPages"],
     contact: ["relationship", "birthday", "lastContact"],
     habit: ["cadence", "target", "unit", "streak"],

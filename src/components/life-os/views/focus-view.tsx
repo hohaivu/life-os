@@ -1,27 +1,17 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useLifeOS } from "@/store/life-os";
-import { useItems, useUpdateItem, useToggleHabit } from "@/lib/hooks";
+import { useLifeOS, FOCUS_PRESETS, type FocusMode } from "@/store/life-os";
+import { useItems } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { notify } from "@/lib/toast";
 import { motion } from "framer-motion";
 
-type Mode = "focus" | "short" | "long" | "custom";
-const PRESETS: Record<Mode, { label: string; mins: number; color: string; icon: string }> = {
-  focus: { label: "Deep Focus", mins: 25, color: "#f59e0b", icon: "Brain" },
-  short: { label: "Short Break", mins: 5, color: "#10b981", icon: "Coffee" },
-  long: { label: "Long Break", mins: 15, color: "#06b6d4", icon: "Leaf" },
-  custom: { label: "Custom", mins: 20, color: "#a78bfa", icon: "Timer" },
-};
-
 // Play a pleasant chime using Web Audio API
-function playChime() {
+export function playFocusChime() {
   try {
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 — a pleasant major chord arpeggio
@@ -45,147 +35,63 @@ function playChime() {
 }
 
 export function FocusView() {
-  const { openItemEditor } = useLifeOS();
+  const { openItemEditor, focusTimer, setFocusTimer, switchFocusMode, resetFocusTimer } = useLifeOS();
   const { data: tasksData, isLoading: tasksLoading } = useItems({ type: "task", status: "active" });
   const { data: habitsData, isLoading: habitsLoading } = useItems({ type: "habit", status: "active" });
-  const update = useUpdateItem();
-  const toggleHabit = useToggleHabit();
 
   const tasks = (tasksData?.items || []).filter((t) => t.dueDate || t.priority >= 2).slice(0, 8);
   const habits = (habitsData?.items || []).slice(0, 6);
 
-  const [mode, setMode] = useState<Mode>("focus");
-  const [customMins, setCustomMins] = useState(20);
-  const [duration, setDuration] = useState(PRESETS.focus.mins * 60);
-  const [remaining, setRemaining] = useState(PRESETS.focus.mins * 60);
-  const [running, setRunning] = useState(false);
-  const [selectedItemId, setSelectedItemId] = useState<string>("");
-  const [selectedItemType, setSelectedItemType] = useState<"task" | "habit" | "">("");
-  const [completedSessions, setCompletedSessions] = useState(0);
-  const [todayMinutes, setTodayMinutes] = useState(0);
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  // load today's stats + sound pref from localStorage (once)
-  if (!loaded) {
-    setLoaded(true);
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-      const stored = localStorage.getItem(`lifeos-focus-${today}`);
-      if (stored) {
-        const { sessions, minutes } = JSON.parse(stored);
-        setCompletedSessions(sessions || 0);
-        setTodayMinutes(minutes || 0);
-      }
-      const soundPref = localStorage.getItem("lifeos-focus-sound");
-      if (soundPref !== null) setSoundEnabled(soundPref === "true");
-    } catch {}
-  }
-
-  function persist(sessions: number, minutes: number) {
-    const today = new Date().toISOString().slice(0, 10);
-    localStorage.setItem(`lifeos-focus-${today}`, JSON.stringify({ sessions, minutes }));
-  }
+  const {
+    mode,
+    customMins,
+    durationSeconds,
+    remainingSeconds,
+    running,
+    selectedItemId,
+    selectedItemType,
+    completedSessions,
+    todayMinutes,
+    soundEnabled,
+  } = focusTimer;
 
   function toggleSound() {
     const v = !soundEnabled;
-    setSoundEnabled(v);
-    localStorage.setItem("lifeos-focus-sound", String(v));
-    if (v) playChime(); // test sound
+    setFocusTimer({ soundEnabled: v });
+    try {
+      localStorage.setItem("lifeos-focus-sound", String(v));
+    } catch {}
+    if (v) playFocusChime();
   }
 
-  const switchMode = useCallback((m: Mode) => {
-    setMode(m);
-    const mins = m === "custom" ? customMins : PRESETS[m].mins;
-    setDuration(mins * 60);
-    setRemaining(mins * 60);
-    setRunning(false);
-  }, [customMins]);
-
-  // apply custom duration
   function applyCustomMins(val: number) {
     const clamped = Math.max(1, Math.min(180, val));
-    setCustomMins(clamped);
     if (mode === "custom") {
-      setDuration(clamped * 60);
-      setRemaining(clamped * 60);
-      setRunning(false);
+      switchFocusMode("custom", clamped);
+    } else {
+      setFocusTimer({ customMins: clamped });
     }
   }
-
-  // tick
-  useEffect(() => {
-    if (!running) {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-      return;
-    }
-    intervalRef.current = setInterval(() => {
-      setRemaining((r) => {
-        if (r <= 1) {
-          // session complete
-          setRunning(false);
-          if (soundEnabled) playChime();
-
-          if (mode === "focus" || mode === "custom") {
-            const elapsedMins = Math.round(duration / 60);
-            const newSessions = completedSessions + 1;
-            const newMinutes = todayMinutes + elapsedMins;
-            setCompletedSessions(newSessions);
-            setTodayMinutes(newMinutes);
-            persist(newSessions, newMinutes);
-
-            // Log habit if a habit was selected
-            if (selectedItemType === "habit" && selectedItemId) {
-              const todayKey = new Date().toISOString().slice(0, 10);
-              toggleHabit.mutate({ id: selectedItemId, date: todayKey });
-              const habitName = habits.find((h) => h.id === selectedItemId)?.title;
-              notify.success(
-                `Focus complete! ${elapsedMins} min`,
-                `✓ ${habitName} logged for today. Take a break!`,
-              );
-            } else if (selectedItemType === "task" && selectedItemId) {
-              notify.success(`Focus complete! ${elapsedMins} min`, "Great work. Take a short break.");
-            } else {
-              notify.success(`Focus complete! ${elapsedMins} min`, "Take a short break.");
-            }
-
-            // auto-suggest break
-            setTimeout(() => switchMode(newSessions % 4 === 0 ? "long" : "short"), 800);
-          } else {
-            notify.success("Break over — back to focus!", "You've got this.");
-            setTimeout(() => switchMode("focus"), 800);
-          }
-          return 0;
-        }
-        return r - 1;
-      });
-    }, 1000);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
-  }, [running, mode, duration, completedSessions, todayMinutes, selectedItemId, selectedItemType, soundEnabled, switchMode, habits, toggleHabit]);
 
   function selectItem(id: string, type: "task" | "habit") {
     if (id === "none") {
-      setSelectedItemId("");
-      setSelectedItemType("");
+      setFocusTimer({ selectedItemId: "", selectedItemType: "" });
     } else {
-      setSelectedItemId(id);
-      setSelectedItemType(type);
+      setFocusTimer({ selectedItemId: id, selectedItemType: type });
     }
   }
 
-  const totalSecs = duration;
-  const progress = ((totalSecs - remaining) / totalSecs) * 100;
-  const mins = Math.floor(remaining / 60);
-  const secs = remaining % 60;
-  const preset = PRESETS[mode];
-  const selectedItem = selectedItemType === "task"
-    ? tasks.find((t) => t.id === selectedItemId)
-    : selectedItemType === "habit"
-      ? habits.find((h) => h.id === selectedItemId)
-      : null;
+  const totalSecs = Math.max(1, durationSeconds);
+  const progress = ((totalSecs - remainingSeconds) / totalSecs) * 100;
+  const mins = Math.floor(remainingSeconds / 60);
+  const secs = remainingSeconds % 60;
+  const preset = FOCUS_PRESETS[mode];
+  const selectedItem =
+    selectedItemType === "task"
+      ? tasks.find((t) => t.id === selectedItemId)
+      : selectedItemType === "habit"
+        ? habits.find((h) => h.id === selectedItemId)
+        : null;
 
   // ring math
   const R = 130;
@@ -203,28 +109,22 @@ export function FocusView() {
         />
 
         <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-          {/* Timer skeleton */}
           <div className="rounded-2xl border border-border/60 bg-card/40 p-5">
-            {/* Mode tabs skeleton */}
             <div className="mb-6 flex justify-center gap-1 rounded-xl bg-muted p-1">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="h-8 w-20 skeleton rounded-lg bg-muted/60" />
               ))}
             </div>
-            {/* Circular timer skeleton */}
             <div className="mx-auto flex h-[320px] w-[320px] items-center justify-center">
               <div className="h-40 w-40 skeleton rounded-full bg-muted/30" />
             </div>
-            {/* Controls skeleton */}
             <div className="mt-6 flex items-center justify-center gap-3">
               <div className="h-12 w-32 skeleton rounded-lg bg-muted/40" />
               <div className="h-12 w-12 skeleton rounded-lg bg-muted/30" />
             </div>
           </div>
 
-          {/* Right column skeleton */}
           <div className="space-y-6">
-            {/* Today stats skeleton */}
             <div className="rounded-2xl border border-border/60 bg-card/40 p-5">
               <div className="mb-3 h-5 w-16 skeleton rounded bg-muted/40" />
               <div className="grid grid-cols-2 gap-3">
@@ -238,7 +138,6 @@ export function FocusView() {
                 </div>
               </div>
             </div>
-            {/* Focus on skeleton */}
             <div className="rounded-2xl border border-border/60 bg-card/40 p-5">
               <div className="mb-3 h-5 w-20 skeleton rounded bg-muted/40" />
               <div className="space-y-3">
@@ -272,18 +171,18 @@ export function FocusView() {
         <SectionCard className="overflow-hidden">
           {/* mode tabs */}
           <div className="mb-6 flex flex-wrap justify-center gap-1 rounded-xl bg-muted p-1">
-            {(Object.keys(PRESETS) as Mode[]).map((m) => (
+            {(Object.keys(FOCUS_PRESETS) as FocusMode[]).map((m) => (
               <button
                 key={m}
-                onClick={() => switchMode(m)}
+                onClick={() => switchFocusMode(m)}
                 className={cn(
                   "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
                   mode === m ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
-                style={mode === m ? { color: PRESETS[m].color } : {}}
+                style={mode === m ? { color: FOCUS_PRESETS[m].color } : {}}
               >
-                <Icon name={PRESETS[m].icon} className="h-3.5 w-3.5" />
-                {PRESETS[m].label}
+                <Icon name={FOCUS_PRESETS[m].icon} className="h-3.5 w-3.5" />
+                {FOCUS_PRESETS[m].label}
               </button>
             ))}
           </div>
@@ -340,11 +239,15 @@ export function FocusView() {
                 {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
               </div>
               <div className="mt-1 text-xs uppercase tracking-wider text-muted-foreground">
-                {running ? "in progress" : remaining === 0 ? "complete" : "ready"}
+                {running ? "in progress" : remainingSeconds === 0 ? "complete" : "ready"}
               </div>
               {selectedItem && (
-                <div className="mt-2 max-w-[200px] truncate text-[11px] font-medium" style={{ color: preset.color }}>
-                  {selectedItemType === "habit" ? "Leaf " : "Circle "}{selectedItem.title}
+                <div className="mt-2 inline-flex max-w-[200px] items-center gap-1 text-[11px] font-medium" style={{ color: preset.color }}>
+                  <Icon
+                    name={selectedItemType === "habit" ? "Leaf" : "Circle"}
+                    className="h-3 w-3 shrink-0"
+                  />
+                  <span className="truncate">{selectedItem.title}</span>
                 </div>
               )}
             </div>
@@ -354,19 +257,19 @@ export function FocusView() {
           <div className="mt-6 flex items-center justify-center gap-3">
             <Button
               size="lg"
-              onClick={() => setRunning((r) => !r)}
-              disabled={remaining === 0}
+              onClick={() => setFocusTimer((s) => ({ running: !s.running }))}
+              disabled={remainingSeconds === 0}
               className="h-12 gap-2 px-8 text-base"
               style={{ background: running ? "var(--destructive)" : preset.color, color: "white" }}
             >
               <Icon name={running ? "Pause" : "Play"} className="h-5 w-5" />
-              {running ? "Pause" : remaining === 0 ? "Done" : "Start"}
+              {running ? "Pause" : remainingSeconds === 0 ? "Done" : "Start"}
             </Button>
             <Button
               size="lg"
               variant="outline"
               className="h-12 w-12 p-0"
-              onClick={() => { setRunning(false); setRemaining(duration); }}
+              onClick={resetFocusTimer}
               title="Reset"
             >
               <Icon name="RotateCcw" className="h-5 w-5" />
@@ -375,7 +278,7 @@ export function FocusView() {
               size="lg"
               variant="ghost"
               className="h-12 px-4"
-              onClick={() => switchMode(mode)}
+              onClick={() => switchFocusMode(mode)}
               title="Skip"
             >
               <Icon name="SkipForward" className="h-5 w-5" />
@@ -443,7 +346,10 @@ export function FocusView() {
                     <SelectItem value="none">No habit</SelectItem>
                     {habits.map((h) => (
                       <SelectItem key={h.id} value={h.id}>
-                        <span className="line-clamp-1">Leaf {h.title}</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon name="Leaf" className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                          <span className="line-clamp-1">{h.title}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -456,7 +362,7 @@ export function FocusView() {
             </Button>
             <p className="mt-3 text-[11px] text-muted-foreground">
               {selectedItemType === "habit"
-                ? "When the timer ends, this habit will be automatically logged for today. 🌿"
+                ? "When the timer ends, this habit will be automatically logged for today."
                 : "Pick a habit to auto-log it when the timer completes. Pick a task to anchor your focus."}
             </p>
           </SectionCard>

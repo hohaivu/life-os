@@ -7,8 +7,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { notify } from "@/lib/toast";
 
-export function BucketList() {
-  const { data } = useItems({ type: "goal,milestone", status: "active,done" });
+export function BucketList({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "goal,milestone",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
   const update = useUpdateItem();
 
@@ -128,7 +132,7 @@ export function BucketList() {
       </div>
 
       <button
-        onClick={() => openItemEditor({ type: "goal" })}
+        onClick={() => openItemEditor({ type: "goal", ...(domainId ? { domainId } : {}) })}
         className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg border border-dashed border-border/40 py-1.5 text-[11px] font-medium text-muted-foreground transition-all hover:border-purple-500/40 hover:text-purple-500"
       >
         <Icon name="Plus" className="h-3 w-3" />

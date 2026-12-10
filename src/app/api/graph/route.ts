@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { ok } from "@/lib/api";
+import { ok, bad } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -7,17 +8,18 @@ export const dynamic = "force-dynamic";
 // GET /api/graph?center=<itemId>&depth=1|2&limit=80
 // Returns nodes (items + projects) and edges (links + project memberships)
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const sp = req.nextUrl.searchParams;
   const centerId = sp.get("center");
   const depth = Number(sp.get("depth") || 2);
   const limit = Math.min(Number(sp.get("limit") || 100), 200);
 
-  // If a center item is given, BFS outward through links; otherwise return all linked items + projects
   let itemIds = new Set<string>();
-  let projectIds = new Set<string>();
+  const projectIds = new Set<string>();
 
   if (centerId) {
-    // BFS
     const visited = new Set<string>();
     const frontier = [centerId];
     for (let d = 0; d < depth && frontier.length; d++) {
@@ -33,11 +35,9 @@ export async function GET(req: NextRequest) {
       frontier.push(...next);
     }
     itemIds = visited;
-    // add center if not already
     itemIds.add(centerId);
   }
 
-  // Fetch items (optionally filtered by center BFS)
   const items = await db.item.findMany({
     where: centerId
       ? { id: { in: Array.from(itemIds) } }
@@ -46,27 +46,22 @@ export async function GET(req: NextRequest) {
     include: { domain: true, project: { select: { id: true, name: true, color: true } } },
   });
 
-  // collect project ids from items
   for (const it of items) {
     if (it.projectId) projectIds.add(it.projectId);
   }
 
-  // links among the fetched items
   const itemIdSet = new Set(items.map((i) => i.id));
   const links = await db.link.findMany({
     where: { AND: [{ fromId: { in: Array.from(itemIdSet) } }, { toId: { in: Array.from(itemIdSet) } }] },
   });
 
-  // fetch projects
   const projects = await db.project.findMany({
     where: projectIds.size ? { id: { in: Array.from(projectIds) } } : { status: "active" },
     take: 30,
   });
 
-  // Build nodes
   const nodes = [
     ...items.map((it) => {
-      const meta = it.metadata ? safeParse(it.metadata) : {};
       return {
         id: it.id,
         kind: "item" as const,
@@ -93,7 +88,6 @@ export async function GET(req: NextRequest) {
     })),
   ];
 
-  // Build edges: explicit links + project membership (item -> project)
   const edges = [
     ...links.map((l) => ({
       id: l.id,
@@ -114,14 +108,6 @@ export async function GET(req: NextRequest) {
   ];
 
   return ok({ nodes, edges });
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return {};
-  }
 }
 
 const TYPE_COLORS: Record<string, string> = {

@@ -28,14 +28,14 @@ export function NotificationManager() {
     if (overdue > 0) {
       new Notification("⚠️ Overdue tasks", {
         body: `You have ${overdue} overdue task${overdue > 1 ? "s" : ""}. Tap to review.`,
-        icon: "/manifest.json",
+        icon: "/logo.svg",
         tag: "overdue",
       });
       sessionStorage.setItem("lifeos-notified", "1");
     } else if (dueToday > 0) {
       new Notification("📋 Tasks due today", {
         body: `You have ${dueToday} task${dueToday > 1 ? "s" : ""} due today.`,
-        icon: "/manifest.json",
+        icon: "/logo.svg",
         tag: "due-today",
       });
       sessionStorage.setItem("lifeos-notified", "1");
@@ -55,6 +55,6 @@ export async function requestNotificationPermission(): Promise<boolean> {
 
 export function sendNotification(title: string, body: string) {
   if ("Notification" in window && Notification.permission === "granted") {
-    new Notification(title, { body, icon: "/manifest.json" });
+    new Notification(title, { body, icon: "/logo.svg" });
   }
 }

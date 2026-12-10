@@ -7,8 +7,12 @@ import { motion } from "framer-motion";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
-export function IdeaVault() {
-  const { data } = useItems({ type: "idea,bookmark,milestone,event", status: "active,done,inbox" });
+export function IdeaVault({ domainId }: { domainId?: string }) {
+  const { data } = useItems({
+    type: "idea,bookmark,milestone,event",
+    status: "active,done,inbox",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
@@ -36,7 +40,7 @@ export function IdeaVault() {
         </div>
         <p className="text-xs text-muted-foreground">Capture sparks of inspiration, log media you enjoy, and track milestones.</p>
         <button
-          onClick={() => openItemEditor({ type: "idea" })}
+          onClick={() => openItemEditor({ type: "idea", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-pink-500 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Capture an idea

@@ -1,10 +1,14 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 // GET /api/backup — full database export as JSON
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const [domains, projects, items, links, tags, reviews, habitLogs] = await Promise.all([
     db.domain.findMany(),
     db.project.findMany(),
@@ -28,73 +32,71 @@ export async function GET() {
   });
 }
 
-// POST /api/backup — restore from JSON backup
+// POST /api/backup — restore from JSON backup inside an atomic transaction
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
   const body = await parseBody(req);
   if (!body || !body.version) return bad("Invalid backup file");
 
   try {
-    // Clear existing data (except users)
-    await db.habitLog.deleteMany();
-    await db.reviewItem.deleteMany();
-    await db.review.deleteMany();
-    await db.link.deleteMany();
-    await db.tagOnItem.deleteMany();
-    await db.tag.deleteMany();
-    await db.item.deleteMany();
-    await db.project.deleteMany();
-    await db.domain.deleteMany();
+    await db.$transaction(async (tx) => {
+      // Clear existing data (except users)
+      await tx.habitLog.deleteMany();
+      await tx.reviewItem.deleteMany();
+      await tx.review.deleteMany();
+      await tx.link.deleteMany();
+      await tx.tagOnItem.deleteMany();
+      await tx.tag.deleteMany();
+      await tx.item.deleteMany();
+      await tx.project.deleteMany();
+      await tx.domain.deleteMany();
 
-    // Restore domains
-    if (body.domains) {
-      for (const d of body.domains) {
-        await db.domain.create({ data: { ...d, items: undefined, projects: undefined } });
+      if (body.domains) {
+        for (const d of body.domains) {
+          await tx.domain.create({ data: { ...d, items: undefined, projects: undefined } });
+        }
       }
-    }
 
-    // Restore tags
-    if (body.tags) {
-      for (const t of body.tags) {
-        await db.tag.create({ data: { ...t, items: undefined } });
+      if (body.tags) {
+        for (const t of body.tags) {
+          await tx.tag.create({ data: { ...t, items: undefined } });
+        }
       }
-    }
 
-    // Restore projects
-    if (body.projects) {
-      for (const p of body.projects) {
-        await db.project.create({ data: { ...p, items: undefined, domain: undefined } });
+      if (body.projects) {
+        for (const p of body.projects) {
+          await tx.project.create({ data: { ...p, items: undefined, domain: undefined } });
+        }
       }
-    }
 
-    // Restore items
-    if (body.items) {
-      for (const i of body.items) {
-        const { tags, domain, project, ...itemData } = i;
-        await db.item.create({ data: itemData });
+      if (body.items) {
+        for (const i of body.items) {
+          const { tags, domain, project, ...itemData } = i;
+          await tx.item.create({ data: itemData });
+        }
       }
-    }
 
-    // Restore links
-    if (body.links) {
-      for (const l of body.links) {
-        await db.link.create({ data: l });
+      if (body.links) {
+        for (const l of body.links) {
+          await tx.link.create({ data: l });
+        }
       }
-    }
 
-    // Restore reviews
-    if (body.reviews) {
-      for (const r of body.reviews) {
-        const { items, ...reviewData } = r;
-        await db.review.create({ data: reviewData });
+      if (body.reviews) {
+        for (const r of body.reviews) {
+          const { items, ...reviewData } = r;
+          await tx.review.create({ data: reviewData });
+        }
       }
-    }
 
-    // Restore habit logs
-    if (body.habitLogs) {
-      for (const h of body.habitLogs) {
-        await db.habitLog.create({ data: h });
+      if (body.habitLogs) {
+        for (const h of body.habitLogs) {
+          await tx.habitLog.create({ data: h });
+        }
       }
-    }
+    });
 
     return ok({ success: true, message: "Backup restored successfully" });
   } catch (e: any) {

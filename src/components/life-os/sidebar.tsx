@@ -1,12 +1,12 @@
 "use client";
 
-import { useLifeOS } from "@/store/life-os";
+import { useLifeOS, type ViewKey } from "@/store/life-os";
 import { useStats, useInbox } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { DOMAINS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Sheet,
   SheetContent,
@@ -14,20 +14,45 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
-const NAV = [
-  { key: "dashboard", name: "Dashboard", icon: "LayoutDashboard" },
+const PRIMARY_NAV: readonly { key: ViewKey; name: string; icon: string }[] = [
+  { key: "dashboard", name: "Today", icon: "LayoutDashboard" },
   { key: "inbox", name: "Inbox", icon: "Inbox" },
-  { key: "calendar", name: "Calendar", icon: "CalendarDays" },
-  { key: "agenda", name: "Agenda", icon: "CalendarRange" },
-  { key: "focus", name: "Focus", icon: "Brain" },
-  { key: "projects", name: "Projects", icon: "FolderKanban" },
-  { key: "graph", name: "Brain Graph", icon: "Network" },
+  { key: "agenda", name: "Time Blocks", icon: "CalendarRange" },
+  { key: "projects", name: "Projects & Goals", icon: "FolderKanban" },
   { key: "reviews", name: "Reviews", icon: "NotebookPen" },
+];
+
+const MORE_NAV: readonly { key: ViewKey; name: string; icon: string }[] = [
+  { key: "calendar", name: "Calendar", icon: "CalendarDays" },
+  { key: "focus", name: "Focus", icon: "Brain" },
   { key: "insights", name: "Insights", icon: "TrendingUp" },
+  { key: "graph", name: "Brain Graph", icon: "Network" },
+  { key: "sanctuary", name: "Sanctuary", icon: "Leaf" },
+  { key: "journal", name: "Journal", icon: "PenLine" },
   { key: "all", name: "All Items", icon: "Layers" },
-] as const;
+];
+
+const MORE_STORAGE_KEY = "lifeos-sidebar-more-open";
+const MORE_PREF_EVENT = "lifeos-sidebar-more-pref";
+
+function subscribeMorePref(cb: () => void) {
+  window.addEventListener(MORE_PREF_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(MORE_PREF_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+function getMorePrefSnapshot(): boolean {
+  try {
+    return localStorage.getItem(MORE_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
 
 function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { view, setView } = useLifeOS();
@@ -35,7 +60,21 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const { data: inbox } = useInbox();
   const inboxCount = stats?.inboxCount ?? inbox?.items?.length ?? 0;
 
-  function nav(key: any) {
+  const persistedMoreOpen = useSyncExternalStore(subscribeMorePref, getMorePrefSnapshot, () => false);
+  const isMoreActive = MORE_NAV.some((n) => n.key === view);
+  const [collapsedView, setCollapsedView] = useState<ViewKey | null>(null);
+  const moreOpen = persistedMoreOpen || (isMoreActive && collapsedView !== view);
+
+  function toggleMore() {
+    const next = !moreOpen;
+    try {
+      localStorage.setItem(MORE_STORAGE_KEY, String(next));
+    } catch {}
+    setCollapsedView(!next && isMoreActive ? view : null);
+    window.dispatchEvent(new Event(MORE_PREF_EVENT));
+  }
+
+  function nav(key: ViewKey) {
     setView(key);
     onNavigate?.();
   }
@@ -55,8 +94,9 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       {/* Scrollable nav */}
       <ScrollArea className="flex-1 px-3 py-3">
+        {/* Primary Nav (always visible, 5 items) */}
         <div className="space-y-0.5">
-          {NAV.map((n) => {
+          {PRIMARY_NAV.map((n) => {
             const active = view === n.key;
             const badge = n.key === "inbox" && inboxCount > 0 ? inboxCount : null;
             return (
@@ -81,6 +121,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           })}
         </div>
 
+        {/* Life Domains (always visible, 4 items) */}
         <div className="mt-4 mb-2 px-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">Life Domains</div>
         <div className="space-y-0.5">
           {DOMAINS.map((d) => {
@@ -103,6 +144,53 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               </button>
             );
           })}
+        </div>
+
+        {/* Collapsible More section */}
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={toggleMore}
+            aria-expanded={moreOpen}
+            className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 transition-colors hover:bg-sidebar-accent/40 hover:text-foreground"
+          >
+            <span>More</span>
+            <Icon
+              name="ChevronRight"
+              className={cn("h-3.5 w-3.5 transition-transform duration-200", moreOpen && "rotate-90")}
+            />
+          </button>
+          <AnimatePresence initial={false}>
+            {moreOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-0.5 overflow-hidden"
+              >
+                {MORE_NAV.map((n) => {
+                  const active = view === n.key;
+                  return (
+                    <button
+                      key={n.key}
+                      onClick={() => nav(n.key)}
+                      className={cn(
+                        "group relative flex w-full items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
+                        active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground",
+                      )}
+                    >
+                      {active && (
+                        <motion.span layoutId="nav-active" className="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-r-full bg-emerald-500" />
+                      )}
+                      <Icon name={n.icon} className="h-4 w-4" />
+                      <span className="flex-1 text-left text-[13px]">{n.name}</span>
+                    </button>
+                  );
+                })}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </ScrollArea>
 
@@ -132,9 +220,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { view } = useLifeOS();
 
-  // Close mobile sidebar on view change
   const closeMobile = () => setMobileOpen(false);
 
   return (

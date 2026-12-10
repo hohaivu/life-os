@@ -14,9 +14,13 @@ const ENERGY_META = [
   { value: 3, name: "High", color: "#f43f5e", icon: "BatteryFull" },
 ];
 
-export function TimeActionOverview() {
+export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const { data: stats } = useStats();
-  const { data } = useItems({ type: "task,habit", status: "active,done" });
+  const { data } = useItems({
+    type: "task,habit",
+    status: "active,done",
+    ...(domainId ? { domain: domainId } : {}),
+  });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
@@ -50,7 +54,7 @@ export function TimeActionOverview() {
         </div>
         <p className="text-xs text-muted-foreground">Plan your day with tasks and habits matched to your energy.</p>
         <button
-          onClick={() => openItemEditor({ type: "task" })}
+          onClick={() => openItemEditor({ type: "task", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-amber-600 hover:underline"
         >
           <Icon name="Plus" className="h-3 w-3" /> Add a task

@@ -1,12 +1,51 @@
 import { db } from "@/lib/db";
 import { ok, bad } from "@/lib/api";
-import { getAIPrefs, aiChatCompletion } from "@/lib/ai-provider";
+import { requireAuth } from "@/lib/auth";
+import { decryptSecret } from "@/lib/crypto";
+import { getAIPrefs, aiChatCompletion, type AIPrefs } from "@/lib/ai-provider";
 
 export const dynamic = "force-dynamic";
 
+async function loadDecryptedAIPrefs(req: Request, via: "session" | "api-token", userId: string): Promise<AIPrefs> {
+  let rawPrefs: AIPrefs;
+  if (via === "session") {
+    rawPrefs = await getAIPrefs(req as any);
+  } else {
+    const primaryUser = await db.user.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
+    const setting = primaryUser
+      ? await db.setting.findUnique({ where: { id: `prefs-${primaryUser.id}` } })
+      : null;
+    rawPrefs = setting
+      ? {
+          aiEnabled: true,
+          aiProvider: "z-ai-sdk",
+          aiApiKey: "",
+          aiBaseUrl: "",
+          aiModel: "",
+          ...JSON.parse(setting.value),
+        }
+      : {
+          aiEnabled: true,
+          aiProvider: "z-ai-sdk",
+          aiApiKey: "",
+          aiBaseUrl: "",
+          aiModel: "",
+        };
+    void userId;
+  }
+
+  return {
+    ...rawPrefs,
+    aiApiKey: rawPrefs.aiApiKey ? decryptSecret(rawPrefs.aiApiKey) : "",
+  };
+}
+
 // POST /api/ai/smart-inbox — AI suggests type, domain, and project for inbox items
 export async function POST(req: Request) {
-  const prefs = await getAIPrefs(req as any);
+  const auth = await requireAuth(req, { allowApiToken: true });
+  if (!auth) return bad("Unauthorized", 401);
+
+  const prefs = await loadDecryptedAIPrefs(req, auth.via, auth.userId);
   if (!prefs.aiEnabled) return ok({ suggestions: [], error: "AI features are disabled. Enable them in Settings." });
 
   const inboxItems = await db.item.findMany({
@@ -34,7 +73,7 @@ Respond with ONLY a JSON array. Each element: { "index": number, "type": string,
 
   try {
     const response = await aiChatCompletion(prefs, [
-      { role: "assistant", content: systemPrompt },
+      { role: "system", content: systemPrompt },
       { role: "user", content: `Please categorize these ${inboxItems.length} inbox items:\n\n${itemsText}` },
     ]);
 
@@ -46,20 +85,22 @@ Respond with ONLY a JSON array. Each element: { "index": number, "type": string,
       return ok({ suggestions: [], error: "Failed to parse AI response", raw: response.slice(0, 200) });
     }
 
-    const result = suggestions.map((s: any) => {
-      const item = inboxItems[s.index - 1];
-      if (!item) return null;
-      const domain = domains.find((d) => d.key === s.domainKey);
-      return {
-        itemId: item.id,
-        title: item.title,
-        suggestedType: s.type,
-        suggestedDomainKey: s.domainKey,
-        suggestedDomainId: domain?.id || null,
-        suggestedProjectId: s.projectId || null,
-        reason: s.reason,
-      };
-    }).filter(Boolean);
+    const result = suggestions
+      .map((s: any) => {
+        const item = inboxItems[s.index - 1];
+        if (!item) return null;
+        const domain = domains.find((d) => d.key === s.domainKey);
+        return {
+          itemId: item.id,
+          title: item.title,
+          suggestedType: s.type,
+          suggestedDomainKey: s.domainKey,
+          suggestedDomainId: domain?.id || null,
+          suggestedProjectId: s.projectId || null,
+          reason: s.reason,
+        };
+      })
+      .filter(Boolean);
 
     return ok({ suggestions: result, count: result.length });
   } catch (e: any) {

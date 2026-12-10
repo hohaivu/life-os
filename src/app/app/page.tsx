@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Shell } from "@/components/life-os/shell";
 
 export const metadata: Metadata = {
@@ -10,5 +11,9 @@ export const metadata: Metadata = {
 };
 
 export default function AppPage() {
-  return <Shell />;
+  return (
+    <Suspense fallback={<div className="flex h-screen items-center justify-center bg-background" />}>
+      <Shell />
+    </Suspense>
+  );
 }
