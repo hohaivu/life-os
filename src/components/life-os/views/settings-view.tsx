@@ -45,6 +45,12 @@ export function SettingsView() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
 
+  // AI draft credentials/endpoint (explicit Save button, no per-keystroke PATCH)
+  const [aiApiKeyDraft, setAiApiKeyDraft] = useState("");
+  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState("");
+  const [aiModelDraft, setAiModelDraft] = useState("");
+  const [savingAi, setSavingAi] = useState(false);
+
   // QR login from settings
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
   const [qrLoginUrl, setQrLoginUrl] = useState("");
@@ -53,9 +59,32 @@ export function SettingsView() {
 
   useEffect(() => {
     fetch("/api/auth/session").then(r => r.json()).then(d => setEmail(d.email || ""));
-    fetch("/api/preferences").then(r => r.json()).then(d => { setPrefs(d); setName(d.name || ""); setLoading(false); });
+    fetch("/api/preferences").then(r => r.json()).then(d => {
+      setPrefs(d);
+      setName(d.name || "");
+      setAiBaseUrlDraft(d.aiBaseUrl || "");
+      setAiModelDraft(d.aiModel || "");
+      if (d.currency === "USD" || d.currency === "VND") {
+        useLifeOS.getState().setCurrency(d.currency);
+      }
+      setLoading(false);
+    });
     fetch("/api/auth/2fa-status").then(r => r.json()).then(d => { setTwoFAEnabled(d.enabled); setName(d.name || ""); });
   }, []);
+
+  async function saveAiSettings() {
+    setSavingAi(true);
+    try {
+      await updatePrefs({
+        ...(aiApiKeyDraft.trim() ? { aiApiKey: aiApiKeyDraft.trim() } : {}),
+        aiBaseUrl: aiBaseUrlDraft.trim(),
+        aiModel: aiModelDraft.trim(),
+      });
+      setAiApiKeyDraft("");
+    } finally {
+      setSavingAi(false);
+    }
+  }
 
   async function updatePrefs(patch: any) {
     const res = await fetch("/api/preferences", {
@@ -299,17 +328,39 @@ export function SettingsView() {
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3 rounded-lg border border-border/40 p-3">
                   <div>
                     <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">API Key {prefs?.hasApiKey && "(saved)"}</Label>
-                    <Input type="password" placeholder={prefs?.hasApiKey ? "•••••••• (saved)" : "sk-..."} onChange={(e) => { if (e.target.value) updatePrefs({ aiApiKey: e.target.value }); }} className="h-9" />
+                    <Input
+                      type="password"
+                      value={aiApiKeyDraft}
+                      placeholder={prefs?.hasApiKey ? "•••••••• (saved)" : "sk-..."}
+                      onChange={(e) => setAiApiKeyDraft(e.target.value)}
+                      className="h-9"
+                    />
                   </div>
                   <div>
                     <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">Base URL</Label>
-                    <Input value={prefs?.aiBaseUrl || ""} onChange={(e) => updatePrefs({ aiBaseUrl: e.target.value })} placeholder="https://api.openai.com/v1" className="h-9" />
+                    <Input
+                      value={aiBaseUrlDraft}
+                      onChange={(e) => setAiBaseUrlDraft(e.target.value)}
+                      placeholder="https://api.openai.com/v1"
+                      className="h-9"
+                    />
                   </div>
                   <div>
                     <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">Model</Label>
-                    <Input value={prefs?.aiModel || ""} onChange={(e) => updatePrefs({ aiModel: e.target.value })} placeholder="gpt-4o-mini" className="h-9" />
+                    <Input
+                      value={aiModelDraft}
+                      onChange={(e) => setAiModelDraft(e.target.value)}
+                      placeholder="gpt-4o-mini"
+                      className="h-9"
+                    />
                   </div>
-                  <p className="text-[10px] text-muted-foreground">Works with: OpenAI, Groq, Together AI, Anyscale, Ollama, LM Studio, and any OpenAI-compatible API.</p>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <p className="text-[10px] text-muted-foreground">Works with: OpenAI, Groq, Together AI, Anyscale, Ollama, LM Studio, and any OpenAI-compatible API.</p>
+                    <Button size="sm" onClick={saveAiSettings} disabled={savingAi} className="shrink-0 gap-1.5">
+                      <Icon name={savingAi ? "Loader2" : "Save"} className={`h-3.5 w-3.5 ${savingAi ? "animate-spin" : ""}`} />
+                      Save AI Settings
+                    </Button>
+                  </div>
                 </motion.div>
               )}
             </motion.div>
@@ -320,12 +371,31 @@ export function SettingsView() {
       {/* Appearance & Notifications */}
       <SectionCard title="Appearance & Notifications" icon="Palette">
         <div className="space-y-3">
-          <div>
-            <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">Theme</Label>
-            <Select value={theme} onValueChange={(v) => applyTheme(v as any)}>
-              <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="light">Light</SelectItem><SelectItem value="dark">Dark</SelectItem><SelectItem value="system">System</SelectItem></SelectContent>
-            </Select>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">Theme</Label>
+              <Select value={theme} onValueChange={(v) => applyTheme(v as any)}>
+                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="light">Light</SelectItem><SelectItem value="dark">Dark</SelectItem><SelectItem value="system">System</SelectItem></SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">Default Currency</Label>
+              <Select
+                value={prefs?.currency || "VND"}
+                onValueChange={(v) => {
+                  const nextCurrency = v === "USD" ? "USD" : "VND";
+                  useLifeOS.getState().setCurrency(nextCurrency);
+                  updatePrefs({ currency: nextCurrency });
+                }}
+              >
+                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="VND">VND (₫) — Vietnamese Dong</SelectItem>
+                  <SelectItem value="USD">USD ($) — US Dollar</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <div className="flex items-center justify-between rounded-xl border border-border/40 p-3">
             <div className="flex items-center gap-3">
@@ -333,6 +403,40 @@ export function SettingsView() {
               <div><p className="text-sm font-medium">Browser notifications</p><p className="text-[11px] text-muted-foreground">Overdue & due task alerts</p></div>
             </div>
             <Button size="sm" variant="outline" onClick={async () => { const g = await requestNotificationPermission(); if (g) { notify.success("Notifications enabled"); sendNotification("Life OS", "Enabled!"); } else notify.error("Permission denied"); }}>Enable</Button>
+          </div>
+        </div>
+      </SectionCard>
+
+      {/* Integrations (Phase 2 / Phase 3) */}
+      <SectionCard title="Integrations" icon="Plug">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 p-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500">
+                <Icon name="MessageSquare" className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-medium">Slack Assistant</p>
+                <p className="text-[11px] text-muted-foreground">Two-way capture, daily briefings, and HITL confirmations</p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Phase 2 · Not connected
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 p-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-500">
+                <Icon name="Calendar" className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-medium">Google Calendar</p>
+                <p className="text-[11px] text-muted-foreground">Two-way event & time-block synchronization</p>
+              </div>
+            </div>
+            <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Phase 3 · Not connected
+            </span>
           </div>
         </div>
       </SectionCard>

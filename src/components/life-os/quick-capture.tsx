@@ -142,9 +142,10 @@ export function QuickCapture() {
               e.preventDefault();
               submit(false);
             }
-            // Number keys 1-6 to switch type when not holding modifiers
-            if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-              const num = parseInt(e.key);
+            // Alt+1..6 to switch type without blocking number entry in textarea
+            if (e.altKey && !e.metaKey && !e.ctrlKey) {
+              const codeMatch = /^Digit([1-6])$/.exec(e.code);
+              const num = codeMatch ? parseInt(codeMatch[1], 10) : parseInt(e.key, 10);
               if (num >= 1 && num <= QUICK_TYPES.length) {
                 e.preventDefault();
                 setType(QUICK_TYPES[num - 1]);
@@ -174,10 +175,10 @@ export function QuickCapture() {
                   <Icon name={m.icon} className="h-3 w-3" />
                   {m.name}
                   <span className={cn(
-                    "ml-0.5 inline-flex h-3.5 w-3.5 items-center justify-center rounded text-[8px] font-bold leading-none",
-                    type === t ? "text-white/60" : "text-muted-foreground/50"
+                    "ml-0.5 inline-flex items-center justify-center rounded px-1 text-[8px] font-bold leading-none",
+                    type === t ? "text-white/70" : "text-muted-foreground/60"
                   )}>
-                    {idx + 1}
+                    {isMac ? `⌥${idx + 1}` : `Alt+${idx + 1}`}
                   </span>
                 </button>
               );
@@ -229,7 +230,7 @@ export function QuickCapture() {
               <Kbd>Esc</Kbd> close
             </span>
             <span className="hidden items-center gap-1 sm:inline-flex">
-              <Kbd>1</Kbd>–<Kbd>{QUICK_TYPES.length}</Kbd> switch type
+              <Kbd>{isMac ? "⌥1" : "Alt+1"}</Kbd>–<Kbd>{QUICK_TYPES.length}</Kbd> switch type
             </span>
           </div>
           <div className="flex gap-2">

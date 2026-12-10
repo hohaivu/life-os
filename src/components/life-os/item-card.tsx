@@ -3,6 +3,8 @@
 import { cn } from "@/lib/utils";
 import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
+import { useLifeOS } from "@/store/life-os";
 import { smartDate, dateColor } from "@/lib/dates";
 import { useUpdateItem } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
@@ -20,8 +22,9 @@ interface ItemCardProps {
 
 export function ItemCard({ item, onClick, compact, showProject, className }: ItemCardProps) {
   const update = useUpdateItem();
+  const currency = useLifeOS((s) => s.currency);
   const typeMeta = ITEM_TYPE_MAP[item.type] || { icon: "Circle", color: "#71717a", name: item.type };
-  const domain = item.domainId ? DOMAIN_MAP[item.domainId] : null;
+  const domain = item.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const completable = typeMeta.completable || item.type === "task";
   const done = item.status === "done";
 
@@ -128,8 +131,9 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
               </span>
             ))}
           {item.metadata?.amount != null && (
-            <span className="text-[11px] font-semibold" style={{ color: item.metadata.kind === "income" ? "#10b981" : "#f43f5e" }}>
-              {item.metadata.kind === "income" ? "+" : "−"}${Number(item.metadata.amount).toLocaleString()}
+            <span className="text-[11px] font-semibold" style={{ color: item.metadata.kind === "income" ? "#10b981" : item.metadata.kind === "goal" ? "#3b82f6" : "#f43f5e" }}>
+              {item.metadata.kind === "income" ? "+" : item.metadata.kind === "goal" ? "" : "−"}
+              {formatCurrency(item.metadata.amount, item.metadata.currency || currency)}
             </span>
           )}
           {item.metadata?.rating && (

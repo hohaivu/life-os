@@ -8,6 +8,7 @@ import { PageHeader, SectionCard, EmptyState } from "../layout";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { ITEM_TYPES, ITEM_TYPE_MAP, DOMAINS, DOMAIN_MAP } from "@/lib/constants";
+import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
@@ -17,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 
 export function CalendarView() {
-  const { calendarLayers, toggleLayer, calendarLayerMode, setCalendarLayerMode, openItemDetail } = useLifeOS();
+  const { calendarLayers, toggleLayer, calendarLayerMode, setCalendarLayerMode, openItemDetail, currency } = useLifeOS();
   const [cursor, setCursor] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(new Date());
 
@@ -232,7 +233,7 @@ export function CalendarView() {
                         <p className="text-[11px] text-muted-foreground">
                           {m.name}
                           {it._dateField === "due" ? " · due" : it._dateField === "scheduled" ? " · scheduled" : ""}
-                          {it.metadata?.amount ? ` · $${it.metadata.amount}` : ""}
+                          {it.metadata?.amount != null ? ` · ${formatCurrency(it.metadata.amount, it.metadata.currency || currency)}` : ""}
                         </p>
                       </div>
                     </motion.button>

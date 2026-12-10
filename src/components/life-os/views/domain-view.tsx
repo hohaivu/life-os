@@ -3,10 +3,10 @@
 import { useLifeOS } from "@/store/life-os";
 import { useItems, useDomains } from "@/lib/hooks";
 import { Icon } from "../icon";
-import { PageHeader, SectionCard, EmptyState } from "../layout";
+import { PageHeader, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
 import { Button } from "@/components/ui/button";
-import { DOMAINS, ITEM_TYPES, ITEM_TYPE_MAP } from "@/lib/constants";
+import { DOMAINS, ITEM_TYPE_MAP } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { useState } from "react";
@@ -21,12 +21,16 @@ import { TimeActionOverview } from "../time-action-overview";
 
 export function DomainView({ domainKey }: { domainKey: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
-  const { data: domData } = useDomains();
-  const domainMeta = DOMAINS.find((d) => d.key === domainKey)!;
-  const domainRecord = domData?.domains?.find((d: any) => d.key === domainKey);
+  const { data: domData, isLoading: domLoading } = useDomains();
+  const domainMeta = DOMAINS.find((d) => d.key === domainKey) ?? DOMAINS[0];
+  const domainRecord = domData?.domains?.find((d: any) => d.key === domainMeta.key);
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
 
-  const { data, isLoading } = useItems({ domain: domainRecord?.id || domainKey, status: "active,done" });
+  const { data, isLoading: itemsLoading } = useItems({
+    domain: domainRecord?.id || domainMeta.key,
+    status: "active,done",
+  });
+  const isLoading = domLoading || itemsLoading;
   const items = data?.items || [];
 
   // group by type
@@ -36,18 +40,14 @@ export function DomainView({ domainKey }: { domainKey: string }) {
 
   const filteredItems = typeFilter ? byType[typeFilter] || [] : items;
 
-  // domain-specific quick-add types
+  // domain-specific quick-add types (4 canonical domains)
   const quickTypes: Record<string, string[]> = {
-    mind_soul: ["journal", "affirmation", "vision", "habit"],
-    time_action: ["task", "habit", "routine", "goal"],
-    health: ["symptom", "medication", "habit", "event", "task"],
-    wealth: ["finance", "task", "goal", "note"],
-    network: ["contact", "event", "task", "note"],
-    growth: ["bookmark", "note", "goal"],
-    creativity: ["idea", "bookmark", "event", "note", "milestone"],
-    admin: ["task", "document", "note"],
+    life: ["habit", "journal", "symptom", "contact", "task"],
+    work: ["task", "milestone", "habit", "goal", "note"],
+    growth: ["bookmark", "idea", "goal", "note"],
+    finance: ["finance", "goal", "task", "note"],
   };
-  const qtypes = quickTypes[domainKey] || ["task", "note"];
+  const qtypes = quickTypes[domainMeta.key] || ["task", "note"];
 
   return (
     <div className="space-y-6" aria-busy={isLoading}>
@@ -60,6 +60,7 @@ export function DomainView({ domainKey }: { domainKey: string }) {
           <div className="flex gap-1.5">
             {qtypes.map((t) => {
               const m = ITEM_TYPE_MAP[t];
+              if (!m) return null;
               return (
                 <Button key={t} variant="outline" size="sm" onClick={() => openItemEditor({ type: t, domainId: domainRecord?.id })} className="gap-1.5">
                   <Icon name={m.icon} className="h-3.5 w-3.5" style={{ color: m.color }} />
@@ -98,8 +99,8 @@ export function DomainView({ domainKey }: { domainKey: string }) {
         </div>
       </motion.div>
 
-      {/* Sanctuary call-to-action for Mind & Soul */}
-      {domainKey === "mind_soul" && (
+      {/* Sanctuary call-to-action for Life */}
+      {domainMeta.key === "life" && (
         <motion.button
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
@@ -118,19 +119,31 @@ export function DomainView({ domainKey }: { domainKey: string }) {
         </motion.button>
       )}
 
-      {/* Domain-specific widgets */}
-      {domainKey === "time_action" && <TimeActionOverview />}
-      {domainKey === "network" && <FollowUpDue />}
-      {domainKey === "growth" && <ReadingTracker />}
-      {domainKey === "health" && <HealthOverview />}
-      {domainKey === "wealth" && <SubscriptionsOverview />}
-      {domainKey === "creativity" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <IdeaVault />
-          <BucketList />
+      {/* Domain-specific widgets (filtered strictly by domainId) */}
+      {domainRecord?.id && domainMeta.key === "life" && (
+        <div className="space-y-6">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <HealthOverview domainId={domainRecord.id} />
+            <FollowUpDue domainId={domainRecord.id} />
+          </div>
+          <AdminQuickActions domainId={domainRecord.id} />
         </div>
       )}
-      {domainKey === "admin" && <AdminQuickActions />}
+      {domainRecord?.id && domainMeta.key === "work" && (
+        <TimeActionOverview domainId={domainRecord.id} />
+      )}
+      {domainRecord?.id && domainMeta.key === "growth" && (
+        <div className="space-y-6">
+          <ReadingTracker domainId={domainRecord.id} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <IdeaVault domainId={domainRecord.id} />
+            <BucketList domainId={domainRecord.id} />
+          </div>
+        </div>
+      )}
+      {domainRecord?.id && domainMeta.key === "finance" && (
+        <SubscriptionsOverview domainId={domainRecord.id} />
+      )}
 
       {/* Type filter chips */}
       {types.length > 0 && (

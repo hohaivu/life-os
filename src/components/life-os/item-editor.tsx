@@ -7,29 +7,38 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useLifeOS } from "@/store/life-os";
 import { useCreateItem, useUpdateItem, useProjects, useDomains, useTags } from "@/lib/hooks";
-import { ITEM_TYPES, DOMAINS, PRIORITY_META, ITEM_TYPE_MAP } from "@/lib/constants";
+import {
+  ITEM_TYPES,
+  CORE_ITEM_TYPES,
+  DOMAINS,
+  PRIORITY_META,
+  ENERGY_META,
+  ITEM_TYPE_MAP,
+} from "@/lib/constants";
 import { Icon } from "./icon";
 import { notify } from "@/lib/toast";
 import { toDateInput, fromDateInput } from "@/lib/dates";
-import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "@/lib/utils";
+
+const DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
+const CORE_TYPE_SET = new Set<string>(CORE_ITEM_TYPES);
+const CORE_TYPE_METAS = CORE_ITEM_TYPES.map((t) => ITEM_TYPE_MAP[t]).filter(Boolean);
+const SECONDARY_TYPE_METAS = ITEM_TYPES.filter((t) => !CORE_TYPE_SET.has(t.type));
 
 export function ItemEditor() {
-  const { itemEditorOpen, itemEditorSeed, closeItemEditor } = useLifeOS();
+  const { itemEditorOpen, itemEditorSeed, closeItemEditor, currency: storeCurrency } = useLifeOS();
   const create = useCreateItem();
   const update = useUpdateItem();
   const { data: projData } = useProjects();
   const { data: domData } = useDomains();
   const { data: tagData } = useTags();
-  const qc = useQueryClient();
 
   const projects = projData?.projects || [];
   const domains = domData?.domains || [];
@@ -37,26 +46,38 @@ export function ItemEditor() {
 
   const [form, setForm] = useState<any>({});
   const [tagInput, setTagInput] = useState("");
+  const [showMoreTypes, setShowMoreTypes] = useState(false);
   const [lastKey, setLastKey] = useState("");
-  const key = itemEditorOpen ? `open:${itemEditorSeed?.id || "new"}` : "closed";
+  const key = itemEditorOpen ? `open:${itemEditorSeed?.id || "new"}:${itemEditorSeed?.type || ""}` : "closed";
   if (key !== lastKey) {
     setLastKey(key);
     if (itemEditorOpen) {
+      const seed: any = itemEditorSeed || {};
+      const seedType = seed.type || "task";
+      const seedTags = Array.isArray(seed.tagNames)
+        ? seed.tagNames
+        : Array.isArray(seed.tags)
+          ? seed.tags.map((t: any) => t?.tag?.name).filter(Boolean)
+          : [];
+
       setForm({
         type: "task",
         title: "",
         content: "",
         status: "active",
         priority: 0,
+        energy: 0,
+        durationMinutes: null,
         domainId: "",
         projectId: "",
         dueDate: "",
         scheduledAt: "",
         metadata: {},
-        tagNames: [],
-        ...(itemEditorSeed || {}),
+        ...seed,
+        tagNames: seedTags,
       });
       setTagInput("");
+      setShowMoreTypes(!CORE_TYPE_SET.has(seedType));
     }
   }
 
@@ -85,28 +106,46 @@ export function ItemEditor() {
       content: form.content || undefined,
       status: form.status,
       priority: Number(form.priority) || 0,
+      energy: Number(form.energy) || 0,
+      durationMinutes: form.durationMinutes ? Number(form.durationMinutes) : null,
       domainId: form.domainId || null,
       projectId: form.projectId || null,
       dueDate: fromDateInput(form.dueDate),
       scheduledAt: fromDateInput(form.scheduledAt),
       tagNames: form.tagNames,
     };
+
     // type-specific metadata
-    if (form.type === "finance" && form.metadata.amount) {
-      payload.metadata = { ...form.metadata, amount: Number(form.metadata.amount) };
+    if (form.type === "finance") {
+      const kind = form.metadata?.kind || "expense";
+      const currency = form.metadata?.currency || storeCurrency || "VND";
+      payload.metadata = {
+        ...form.metadata,
+        kind,
+        currency,
+        amount: form.metadata?.amount !== "" && form.metadata?.amount != null ? Number(form.metadata.amount) : 0,
+        ...(kind === "goal"
+          ? {
+              current:
+                form.metadata?.current !== "" && form.metadata?.current != null
+                  ? Number(form.metadata.current)
+                  : 0,
+            }
+          : {}),
+      };
     } else if (form.type === "habit") {
-      payload.metadata = { ...form.metadata, target: Number(form.metadata.target) || 1 };
+      payload.metadata = { ...form.metadata, target: Number(form.metadata?.target) || 1 };
     } else if (form.type === "bookmark") {
       payload.metadata = {
         ...form.metadata,
-        currentPage: form.metadata.currentPage ? Number(form.metadata.currentPage) : undefined,
-        totalPages: form.metadata.totalPages ? Number(form.metadata.totalPages) : undefined,
-        rating: Number(form.metadata.rating) || 0,
+        currentPage: form.metadata?.currentPage ? Number(form.metadata.currentPage) : undefined,
+        totalPages: form.metadata?.totalPages ? Number(form.metadata.totalPages) : undefined,
+        rating: Number(form.metadata?.rating) || 0,
       };
     } else if (form.type === "contact") {
       payload.metadata = { ...form.metadata };
     } else if (form.type === "symptom") {
-      payload.metadata = { ...form.metadata, severity: Number(form.metadata.severity) || 1 };
+      payload.metadata = { ...form.metadata, severity: Number(form.metadata?.severity) || 1 };
     } else if (form.type === "medication") {
       payload.metadata = { ...form.metadata };
     } else if (form.type === "affirmation" || form.type === "vision") {
@@ -136,8 +175,9 @@ export function ItemEditor() {
   const isContact = form.type === "contact";
   const isSymptom = form.type === "symptom";
   const isMedication = form.type === "medication";
+  const isTaskOrEvent = form.type === "task" || form.type === "event";
+  const financeCurrency = form.metadata?.currency || storeCurrency || "VND";
 
-  // type-specific hint text
   const typeHints: Record<string, string> = {
     task: "What needs to be done?",
     note: "Capture a thought or reference",
@@ -185,19 +225,21 @@ export function ItemEditor() {
         {/* ── Scrollable body ── */}
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           <div className="space-y-5">
-            {/* Type selector — horizontal chip grid */}
+            {/* Type selector — Core 5 + More types toggle */}
             <div>
               <SectionLabel icon="Tag">Type</SectionLabel>
               <div className="flex flex-wrap gap-1.5">
-                {ITEM_TYPES.map((t) => {
+                {CORE_TYPE_METAS.map((t) => {
                   const on = form.type === t.type;
                   return (
                     <button
                       key={t.type}
+                      type="button"
                       onClick={() => set("type", t.type)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
-                        on ? "border-transparent text-white shadow-sm" : "border-border/60 text-muted-foreground hover:bg-muted/50"
-                      }`}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
+                        on ? "border-transparent text-white shadow-sm" : "border-border/60 text-muted-foreground hover:bg-muted/50",
+                      )}
                       style={on ? { background: t.color } : {}}
                     >
                       <Icon name={t.icon} className="h-3 w-3" />
@@ -205,7 +247,37 @@ export function ItemEditor() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() => setShowMoreTypes((v) => !v)}
+                  aria-expanded={showMoreTypes}
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-border/80 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                >
+                  {showMoreTypes ? "Less types ▾" : "More types ▸"}
+                </button>
               </div>
+              {showMoreTypes && (
+                <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/40 pt-2">
+                  {SECONDARY_TYPE_METAS.map((t) => {
+                    const on = form.type === t.type;
+                    return (
+                      <button
+                        key={t.type}
+                        type="button"
+                        onClick={() => set("type", t.type)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
+                          on ? "border-transparent text-white shadow-sm" : "border-border/60 text-muted-foreground hover:bg-muted/50",
+                        )}
+                        style={on ? { background: t.color } : {}}
+                      >
+                        <Icon name={t.icon} className="h-3 w-3" />
+                        {t.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Title */}
@@ -258,10 +330,10 @@ export function ItemEditor() {
               </div>
             </div>
 
-            {/* Section: Status & Priority */}
+            {/* Section: Status, Priority & Energy */}
             <div>
               <SectionLabel icon="SlidersHorizontal">Status & Priority</SectionLabel>
-              <div className="grid grid-cols-2 gap-2">
+              <div className={cn("grid gap-2", isTaskOrEvent ? "grid-cols-3" : "grid-cols-2")}>
                 <Select value={form.status} onValueChange={(v) => set("status", v)}>
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -285,6 +357,23 @@ export function ItemEditor() {
                     ))}
                   </SelectContent>
                 </Select>
+                {isTaskOrEvent && (
+                  <Select value={String(form.energy ?? 0)} onValueChange={(v) => set("energy", Number(v))}>
+                    <SelectTrigger className="h-9" aria-label="Energy">
+                      <SelectValue placeholder="Energy" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {ENERGY_META.map((en) => (
+                        <SelectItem key={en.value} value={String(en.value)}>
+                          <span className="inline-flex items-center gap-1.5">
+                            {en.value > 0 && <span className="h-2 w-2 rounded-full" style={{ background: en.color }} />}
+                            {en.value === 0 ? "Energy: —" : `Energy: ${en.name}`}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
             </div>
 
@@ -302,6 +391,30 @@ export function ItemEditor() {
                     <p className="mt-1 text-[10px] text-muted-foreground">Scheduled / logged at</p>
                   </div>
                 </div>
+                {isTaskOrEvent && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Duration:</span>
+                    {DURATION_CHIPS.map((mins) => {
+                      const active = Number(form.durationMinutes) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => set("durationMinutes", active ? null : mins)}
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all",
+                            active
+                              ? "border-transparent text-white shadow-sm"
+                              : "border-border/60 text-muted-foreground hover:bg-muted/50",
+                          )}
+                          style={active ? { background: typeMeta.color } : {}}
+                        >
+                          {mins}m
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -311,7 +424,7 @@ export function ItemEditor() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <FieldLabel>Kind</FieldLabel>
-                    <Select value={form.metadata.kind || "expense"} onValueChange={(v) => setMeta("kind", v)}>
+                    <Select value={form.metadata?.kind || "expense"} onValueChange={(v) => setMeta("kind", v)}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="expense">Expense</SelectItem>
@@ -321,13 +434,42 @@ export function ItemEditor() {
                     </Select>
                   </div>
                   <div>
-                    <FieldLabel>Amount ($)</FieldLabel>
-                    <Input type="number" step="0.01" value={form.metadata.amount || ""} onChange={(e) => setMeta("amount", e.target.value)} className="h-9" placeholder="0.00" />
+                    <FieldLabel>Currency</FieldLabel>
+                    <Select value={financeCurrency} onValueChange={(v) => setMeta("currency", v)}>
+                      <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="VND">VND (₫)</SelectItem>
+                        <SelectItem value="USD">USD ($)</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                  {form.metadata.kind !== "goal" && (
-                    <div className="col-span-2">
+                  <div>
+                    <FieldLabel>Amount ({financeCurrency})</FieldLabel>
+                    <Input
+                      type="number"
+                      step={financeCurrency === "VND" ? "1000" : "0.01"}
+                      value={form.metadata?.amount ?? ""}
+                      onChange={(e) => setMeta("amount", e.target.value)}
+                      className="h-9"
+                      placeholder={financeCurrency === "VND" ? "0" : "0.00"}
+                    />
+                  </div>
+                  {form.metadata?.kind === "goal" ? (
+                    <div>
+                      <FieldLabel>Saved so far ({financeCurrency})</FieldLabel>
+                      <Input
+                        type="number"
+                        step={financeCurrency === "VND" ? "1000" : "0.01"}
+                        value={form.metadata?.current ?? ""}
+                        onChange={(e) => setMeta("current", e.target.value)}
+                        className="h-9"
+                        placeholder={financeCurrency === "VND" ? "0" : "0.00"}
+                      />
+                    </div>
+                  ) : (
+                    <div>
                       <FieldLabel>Recurrence</FieldLabel>
-                      <Select value={form.metadata.recurring || "one-time"} onValueChange={(v) => setMeta("recurring", v)}>
+                      <Select value={form.metadata?.recurring || "one-time"} onValueChange={(v) => setMeta("recurring", v)}>
                         <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="one-time">One-time</SelectItem>
@@ -347,7 +489,7 @@ export function ItemEditor() {
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-1">
                     <FieldLabel>Cadence</FieldLabel>
-                    <Select value={form.metadata.cadence || "daily"} onValueChange={(v) => setMeta("cadence", v)}>
+                    <Select value={form.metadata?.cadence || "daily"} onValueChange={(v) => setMeta("cadence", v)}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="daily">Daily</SelectItem>
@@ -358,11 +500,11 @@ export function ItemEditor() {
                   </div>
                   <div>
                     <FieldLabel>Target</FieldLabel>
-                    <Input type="number" value={form.metadata.target || ""} onChange={(e) => setMeta("target", e.target.value)} className="h-9" placeholder="1" />
+                    <Input type="number" value={form.metadata?.target || ""} onChange={(e) => setMeta("target", e.target.value)} className="h-9" placeholder="1" />
                   </div>
                   <div>
                     <FieldLabel>Unit</FieldLabel>
-                    <Input value={form.metadata.unit || ""} onChange={(e) => setMeta("unit", e.target.value)} className="h-9" placeholder="min" />
+                    <Input value={form.metadata?.unit || ""} onChange={(e) => setMeta("unit", e.target.value)} className="h-9" placeholder="min" />
                   </div>
                 </div>
               </MetadataSection>
@@ -373,7 +515,7 @@ export function ItemEditor() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <FieldLabel>Medium</FieldLabel>
-                    <Select value={form.metadata.medium || "book"} onValueChange={(v) => setMeta("medium", v)}>
+                    <Select value={form.metadata?.medium || "book"} onValueChange={(v) => setMeta("medium", v)}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="book">Book</SelectItem>
@@ -387,11 +529,11 @@ export function ItemEditor() {
                   </div>
                   <div>
                     <FieldLabel>Author / Creator</FieldLabel>
-                    <Input value={form.metadata.author || ""} onChange={(e) => setMeta("author", e.target.value)} className="h-9" placeholder="Name…" />
+                    <Input value={form.metadata?.author || ""} onChange={(e) => setMeta("author", e.target.value)} className="h-9" placeholder="Name…" />
                   </div>
                   <div className="col-span-2">
                     <FieldLabel>URL</FieldLabel>
-                    <Input value={form.metadata.url || ""} onChange={(e) => setMeta("url", e.target.value)} className="h-9" placeholder="https://…" />
+                    <Input value={form.metadata?.url || ""} onChange={(e) => setMeta("url", e.target.value)} className="h-9" placeholder="https://…" />
                   </div>
 
                   {/* Reading progress for books */}
@@ -402,7 +544,7 @@ export function ItemEditor() {
                         <Input
                           type="number"
                           min={0}
-                          value={form.metadata.currentPage || ""}
+                          value={form.metadata?.currentPage || ""}
                           onChange={(e) => setMeta("currentPage", Number(e.target.value) || 0)}
                           className="h-9"
                           placeholder="0"
@@ -413,7 +555,7 @@ export function ItemEditor() {
                         <Input
                           type="number"
                           min={1}
-                          value={form.metadata.totalPages || ""}
+                          value={form.metadata?.totalPages || ""}
                           onChange={(e) => setMeta("totalPages", Number(e.target.value) || 0)}
                           className="h-9"
                           placeholder="e.g. 320"
@@ -424,7 +566,7 @@ export function ItemEditor() {
 
                   <div>
                     <FieldLabel>Status</FieldLabel>
-                    <Select value={form.metadata.status || "queued"} onValueChange={(v) => setMeta("status", v)}>
+                    <Select value={form.metadata?.status || "queued"} onValueChange={(v) => setMeta("status", v)}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="queued">{form.metadata?.medium === "movie" || form.metadata?.medium === "video" ? "Want to watch" : "Queued"}</SelectItem>
@@ -435,7 +577,7 @@ export function ItemEditor() {
                   </div>
                   <div>
                     <FieldLabel>Rating</FieldLabel>
-                    <Select value={String(form.metadata.rating || 0)} onValueChange={(v) => setMeta("rating", Number(v))}>
+                    <Select value={String(form.metadata?.rating || 0)} onValueChange={(v) => setMeta("rating", Number(v))}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {[0, 1, 2, 3, 4, 5].map((r) => (
@@ -453,11 +595,11 @@ export function ItemEditor() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <FieldLabel>Relationship</FieldLabel>
-                    <Input value={form.metadata.relationship || ""} onChange={(e) => setMeta("relationship", e.target.value)} className="h-9" placeholder="friend, mentor…" />
+                    <Input value={form.metadata?.relationship || ""} onChange={(e) => setMeta("relationship", e.target.value)} className="h-9" placeholder="friend, mentor…" />
                   </div>
                   <div>
                     <FieldLabel>Birthday</FieldLabel>
-                    <Input type="date" value={form.metadata.birthday ? form.metadata.birthday.slice(0, 10) : ""} onChange={(e) => setMeta("birthday", e.target.value)} className="h-9" />
+                    <Input type="date" value={form.metadata?.birthday ? form.metadata.birthday.slice(0, 10) : ""} onChange={(e) => setMeta("birthday", e.target.value)} className="h-9" />
                   </div>
                 </div>
               </MetadataSection>
@@ -467,7 +609,7 @@ export function ItemEditor() {
               <MetadataSection icon="Thermometer" label="Symptom details" color={typeMeta.color}>
                 <div>
                   <FieldLabel>Severity (1-5)</FieldLabel>
-                  <Input type="number" min={1} max={5} value={form.metadata.severity || ""} onChange={(e) => setMeta("severity", e.target.value)} className="h-9" />
+                  <Input type="number" min={1} max={5} value={form.metadata?.severity || ""} onChange={(e) => setMeta("severity", e.target.value)} className="h-9" />
                 </div>
               </MetadataSection>
             )}
@@ -477,11 +619,11 @@ export function ItemEditor() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <FieldLabel>Dose</FieldLabel>
-                    <Input value={form.metadata.dose || ""} onChange={(e) => setMeta("dose", e.target.value)} className="h-9" placeholder="100mg" />
+                    <Input value={form.metadata?.dose || ""} onChange={(e) => setMeta("dose", e.target.value)} className="h-9" placeholder="100mg" />
                   </div>
                   <div>
                     <FieldLabel>Frequency</FieldLabel>
-                    <Input value={form.metadata.frequency || ""} onChange={(e) => setMeta("frequency", e.target.value)} className="h-9" placeholder="daily" />
+                    <Input value={form.metadata?.frequency || ""} onChange={(e) => setMeta("frequency", e.target.value)} className="h-9" placeholder="daily" />
                   </div>
                 </div>
               </MetadataSection>
@@ -506,7 +648,7 @@ export function ItemEditor() {
                 {form.tagNames?.map((t: string) => (
                   <span key={t} className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs font-medium">
                     #{t}
-                    <button onClick={() => set("tagNames", form.tagNames.filter((x: string) => x !== t))} className="text-muted-foreground transition-colors hover:text-rose-500">
+                    <button type="button" onClick={() => set("tagNames", form.tagNames.filter((x: string) => x !== t))} className="text-muted-foreground transition-colors hover:text-rose-500">
                       <Icon name="X" className="h-3 w-3" />
                     </button>
                   </span>

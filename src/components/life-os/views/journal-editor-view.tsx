@@ -78,7 +78,7 @@ export function JournalEditorView() {
   const [goalInput, setGoalInput] = useState(() => String(getWritingGoal()));
 
   const domains = domData?.domains || [];
-  const mindSoulDomain = domains.find((d: any) => d.key === "mind_soul");
+  const lifeDomain = domains.find((d: any) => d.key === "life");
 
   const handleGoalSave = useCallback(() => {
     const val = parseInt(goalInput, 10);
@@ -91,7 +91,7 @@ export function JournalEditorView() {
   }, [goalInput]);
 
   // Load existing item or initialize new
-  const loadKey = journalEditId || "new";
+  const loadKey = journalEditId ? (existingItem ? `edit:${existingItem.id}` : "loading") : "new";
   if (loadKey !== lastKey) {
     setLastKey(loadKey);
     if (journalEditId && existingItem) {
@@ -99,24 +99,32 @@ export function JournalEditorView() {
       setContent(existingItem.content || "");
       setDomainId(existingItem.domainId || "");
       setProjectId(existingItem.projectId || "");
+      setMood(Number(existingItem.metadata?.mood) || 3);
     } else if (!journalEditId) {
       setTitle("");
       setContent("");
-      setDomainId(mindSoulDomain?.id || "");
+      setDomainId(lifeDomain?.id || "");
       setProjectId("");
       setMood(3);
     }
   }
 
+  // Default domain to Life once domains load for new entries
+  useEffect(() => {
+    if (!journalEditId && !domainId && lifeDomain?.id) {
+      setDomainId(lifeDomain.id);
+    }
+  }, [journalEditId, domainId, lifeDomain?.id]);
+
   // Auto-save draft to localStorage
   useEffect(() => {
     if (!journalEditId && (title || content)) {
       const timer = setTimeout(() => {
-        localStorage.setItem("lifeos-journal-draft", JSON.stringify({ title, content, domainId, projectId }));
+        localStorage.setItem("lifeos-journal-draft", JSON.stringify({ title, content, domainId, projectId, mood }));
       }, 1000);
       return () => clearTimeout(timer);
     }
-  }, [title, content, domainId, projectId, journalEditId]);
+  }, [title, content, domainId, projectId, mood, journalEditId]);
 
   // Load draft on mount for new entries (render-time state adjustment)
   const [draftLoaded, setDraftLoaded] = useState(false);
@@ -130,6 +138,7 @@ export function JournalEditorView() {
         if (d.content) setContent(d.content);
         if (d.domainId) setDomainId(d.domainId);
         if (d.projectId) setProjectId(d.projectId);
+        if (typeof d.mood === "number") setMood(d.mood);
       } catch {}
     }
   }
@@ -151,6 +160,7 @@ export function JournalEditorView() {
           content,
           domainId: domainId || null,
           projectId: projectId || null,
+          metadata: { ...(existingItem?.metadata || {}), mood },
         });
         notify.success("Entry saved");
       } else {
@@ -162,12 +172,13 @@ export function JournalEditorView() {
           domainId: domainId || null,
           projectId: projectId || null,
           scheduledAt: new Date().toISOString(),
+          metadata: { mood },
         });
         localStorage.removeItem("lifeos-journal-draft");
         notify.success("Journal entry created");
       }
       setSaved(true);
-      setTimeout(() => setView("mind_soul"), 600);
+      setTimeout(() => setView("life"), 600);
     } catch (e: any) {
       notify.error(e.message || "Failed to save");
     }
@@ -179,7 +190,7 @@ export function JournalEditorView() {
       await del.mutateAsync(journalEditId);
       localStorage.removeItem("lifeos-journal-draft");
       notify.success("Journal entry deleted");
-      setView("mind_soul");
+      setView("life");
     } catch (e: any) {
       notify.error(e.message || "Failed to delete");
     }
@@ -228,7 +239,7 @@ export function JournalEditorView() {
       {/* Sticky top bar */}
       <div className="sticky top-0 z-20 -mx-4 mb-4 flex items-center justify-between border-b border-border/40 bg-background/80 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6">
         <button
-          onClick={() => setView(journalEditId ? "mind_soul" : "mind_soul")}
+          onClick={() => setView("life")}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <Icon name="ArrowLeft" className="h-4 w-4" />
