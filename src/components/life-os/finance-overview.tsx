@@ -8,11 +8,12 @@ import {
   useDeleteFinanceTransaction,
   useUpsertFinanceBudget,
   useDeleteFinanceBudget,
-  useUpdateItem,
   useItems,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
+import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
+import { FinanceRecurringCard } from "./finance-recurring-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -46,12 +47,16 @@ function parseMonthKey(monthKey: string | null): Date {
 }
 
 export function FinanceOverview({ domainId }: { domainId?: string }) {
-  const { financeMonth, setFinanceMonth, currency: storeCurrency, openItemDetail, openItemEditor } = useLifeOS();
+  const { financeMonth, setFinanceMonth, currency: storeCurrency, openItemDetail } = useLifeOS();
 
   const activeDate = parseMonthKey(financeMonth);
   const monthKey = format(activeDate, "yyyy-MM");
   const monthLabel = format(activeDate, "MM/yyyy");
   const currentMonthKey = format(new Date(), "yyyy-MM");
+  const defaultOccurredAt =
+    monthKey === currentMonthKey
+      ? new Date().toISOString()
+      : new Date(activeDate.getFullYear(), activeDate.getMonth(), 15, 12, 0, 0).toISOString();
 
   const { data: summary, isLoading } = useFinanceSummary(monthKey);
   const { data: financeItemsData } = useItems({
@@ -64,22 +69,20 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const deleteTx = useDeleteFinanceTransaction();
   const upsertBudget = useUpsertFinanceBudget();
   const deleteBudget = useDeleteFinanceBudget();
-  const updateItem = useUpdateItem();
 
   // Quick Log Bar state
   const [txKind, setTxKind] = useState<"expense" | "income" | "saving">("expense");
   const [txAmount, setTxAmount] = useState("");
   const [txCategory, setTxCategory] = useState("Ăn uống");
   const [txNote, setTxNote] = useState("");
+  const [txRecurringRule, setTxRecurringRule] = useState<
+    "one-time" | "daily" | "weekly" | "monthly" | "yearly"
+  >("one-time");
 
   // Inline budget form state
   const [budgetFormOpen, setBudgetFormOpen] = useState(false);
   const [budgetCategory, setBudgetCategory] = useState("Ăn uống");
   const [budgetLimit, setBudgetLimit] = useState("");
-
-  // Inline savings goal progress edit state
-  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
-  const [goalCurrentDraft, setGoalCurrentDraft] = useState("");
 
   const displayCurrency = (summary?.currency || storeCurrency || "VND") as "VND" | "USD";
   const totals = summary?.totals || { income: 0, expense: 0, saving: 0, net: 0 };
@@ -101,10 +104,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       return;
     }
     const category = txCategory.trim() || "Khác";
-    const occurredAt =
-      monthKey === currentMonthKey
-        ? new Date().toISOString()
-        : new Date(activeDate.getFullYear(), activeDate.getMonth(), 15, 12, 0, 0).toISOString();
 
     try {
       await createTx.mutateAsync({
@@ -113,10 +112,14 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         currency: displayCurrency,
         category,
         note: txNote.trim() || undefined,
-        occurredAt,
+        occurredAt: defaultOccurredAt,
+        ...(txKind === "expense" && txRecurringRule !== "one-time"
+          ? { recurringRule: txRecurringRule }
+          : {}),
       });
       setTxAmount("");
       setTxNote("");
+      setTxRecurringRule("one-time");
       notify.success("Đã ghi nhận giao dịch");
     } catch (err: any) {
       notify.error(err?.message || "Không thể ghi nhận giao dịch");
@@ -163,35 +166,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     }
   }
 
-  async function handleUpdateGoal(goal: { id: string; title: string; target: number; current: number; currency: string }) {
-    const nextCurrent = Number(goalCurrentDraft.replace(/[,\s]/g, ""));
-    if (!Number.isFinite(nextCurrent) || nextCurrent < 0) {
-      notify.error("Nhập số tiền tích lũy hợp lệ");
-      return;
-    }
-    const existingItem = (financeItemsData?.items || []).find((i: any) => i.id === goal.id);
-    const existingMeta = existingItem?.metadata && typeof existingItem.metadata === "object" ? existingItem.metadata : {};
-    try {
-      await updateItem.mutateAsync({
-        id: goal.id,
-        metadata: {
-          ...existingMeta,
-          kind: "goal",
-          amount: goal.target,
-          currency: goal.currency || displayCurrency,
-          current: nextCurrent,
-        },
-      });
-      setEditingGoalId(null);
-      setGoalCurrentDraft("");
-      notify.success("Đã cập nhật tiến độ tiết kiệm", goal.title);
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể cập nhật tiến độ");
-    }
-  }
-
-  const totalMonthlySubs = subscriptions.reduce((s, sub) => s + (sub.monthlyEquivalent || 0), 0);
-
   return (
     <div className="space-y-4">
       {/* Month switcher & Quick Log Bar */}
@@ -225,7 +199,14 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         {/* Quick Log Bar */}
         <form onSubmit={handleCreateTx} className="grid gap-2 sm:grid-cols-12">
           <div className="sm:col-span-2">
-            <Select value={txKind} onValueChange={(v) => setTxKind(v as "expense" | "income" | "saving")}>
+            <Select
+              value={txKind}
+              onValueChange={(v) => {
+                const next = v as "expense" | "income" | "saving";
+                setTxKind(next);
+                if (next !== "expense") setTxRecurringRule("one-time");
+              }}
+            >
               <SelectTrigger className="h-9 text-xs">
                 <SelectValue />
               </SelectTrigger>
@@ -236,7 +217,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
               </SelectContent>
             </Select>
           </div>
-          <div className="sm:col-span-3">
+          <div className={txKind === "expense" ? "sm:col-span-2" : "sm:col-span-3"}>
             <Input
               type="number"
               min="1"
@@ -247,7 +228,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
               className="h-9 text-xs"
             />
           </div>
-          <div className="sm:col-span-3">
+          <div className={txKind === "expense" ? "sm:col-span-2" : "sm:col-span-3"}>
             <Input
               value={txCategory}
               onChange={(e) => setTxCategory(e.target.value)}
@@ -264,6 +245,27 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
               className="h-9 text-xs"
             />
           </div>
+          {txKind === "expense" && (
+            <div className="sm:col-span-2">
+              <Select
+                value={txRecurringRule}
+                onValueChange={(v) =>
+                  setTxRecurringRule(v as "one-time" | "daily" | "weekly" | "monthly" | "yearly")
+                }
+              >
+                <SelectTrigger className="h-9 text-xs" aria-label="Chu kỳ chi tiêu">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="one-time">Một lần</SelectItem>
+                  <SelectItem value="monthly">Hàng tháng</SelectItem>
+                  <SelectItem value="yearly">Hàng năm</SelectItem>
+                  <SelectItem value="weekly">Hàng tuần</SelectItem>
+                  <SelectItem value="daily">Hàng ngày</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="sm:col-span-1">
             <Button
               type="submit"
@@ -421,144 +423,24 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         </SectionCard>
 
         {/* Savings Goals */}
-        <SectionCard
-          title="Mục tiêu tiết kiệm"
-          icon="Target"
-          action={
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 gap-1 text-xs"
-              onClick={() => openItemEditor({ type: "finance", ...(domainId ? { domainId } : {}), metadata: { kind: "goal", currency: displayCurrency } })}
-            >
-              <Icon name="Plus" className="h-3 w-3" /> Thêm mục tiêu
-            </Button>
-          }
-        >
-          {savingsGoals.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Chưa có mục tiêu tiết kiệm nào. Tạo item Finance với loại Savings goal để theo dõi.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {savingsGoals.map((goal) => {
-                const pct = goal.target > 0 ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;
-                const isEditing = editingGoalId === goal.id;
-                return (
-                  <div key={goal.id} className="rounded-xl border border-border/50 bg-background/50 p-3">
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => openItemDetail(goal.id)}
-                        className="truncate font-semibold hover:text-blue-600"
-                      >
-                        {goal.title}
-                      </button>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {formatCurrency(goal.current, goal.currency || displayCurrency)} /{" "}
-                        {formatCurrency(goal.target, goal.currency || displayCurrency)} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-blue-500 to-cyan-500 transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                      {!isEditing ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingGoalId(goal.id);
-                            setGoalCurrentDraft(String(goal.current || 0));
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
-                        >
-                          <Icon name="Plus" className="h-3 w-3" />+ Cập nhật tiến độ
-                        </button>
-                      ) : (
-                        <div className="flex w-full items-center gap-2">
-                          <Input
-                            type="number"
-                            min="0"
-                            step={displayCurrency === "VND" ? "50000" : "1"}
-                            value={goalCurrentDraft}
-                            onChange={(e) => setGoalCurrentDraft(e.target.value)}
-                            className="h-7 flex-1 text-xs"
-                            placeholder="Số tiền hiện có"
-                          />
-                          <Button
-                            size="sm"
-                            disabled={updateItem.isPending}
-                            onClick={() => handleUpdateGoal(goal)}
-                            className="h-7 px-2.5 text-xs"
-                          >
-                            Lưu
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setEditingGoalId(null)}
-                            className="h-7 px-2 text-xs"
-                          >
-                            Hủy
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </SectionCard>
+        <FinanceSavingsGoalsCard
+          savingsGoals={savingsGoals}
+          financeItems={financeItemsData?.items || []}
+          domainId={domainId}
+          displayCurrency={displayCurrency}
+          defaultOccurredAt={defaultOccurredAt}
+          onOpenDetail={openItemDetail}
+        />
       </div>
 
       {/* Subscriptions & Monthly Transactions */}
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Recurring Expenses (Subscriptions) */}
-        <SectionCard
-          title="Chi phí định kỳ"
-          icon="Repeat"
-          action={
-            <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
-              {formatCurrency(totalMonthlySubs, displayCurrency)}/tháng
-            </span>
-          }
-        >
-          {subscriptions.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Chưa có khoản chi định kỳ nào.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {subscriptions.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/50 p-2.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{sub.title}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {sub.category} · {sub.recurringRule}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-semibold tabular-nums">
-                      {formatCurrency(sub.monthlyEquivalent, displayCurrency)}/mo
-                    </p>
-                    {sub.recurringRule !== "monthly" && (
-                      <p className="text-[10px] tabular-nums text-muted-foreground">
-                        ({formatCurrency(sub.amount, displayCurrency)})
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </SectionCard>
+        <FinanceRecurringCard
+          subscriptions={subscriptions}
+          displayCurrency={displayCurrency}
+          defaultOccurredAt={defaultOccurredAt}
+        />
 
         {/* Monthly Transactions List */}
         <SectionCard

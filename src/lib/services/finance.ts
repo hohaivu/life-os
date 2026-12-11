@@ -166,7 +166,7 @@ export function getMonthRange(month?: string): { start: Date; end: Date; month: 
   return { start, end, month: resolvedMonth };
 }
 
-function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): Record<string, unknown> | null {
+export function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): Record<string, unknown> | null {
   if (!metadata) return null;
   if (typeof metadata === "string") {
     try {
@@ -177,6 +177,22 @@ function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): Record<st
     }
   }
   return typeof metadata === "object" ? metadata : null;
+}
+
+export function buildSavingsGoalMetadata(opts: {
+  target: number;
+  current: number;
+  currency: string;
+  existing?: Record<string, unknown> | null;
+}): Record<string, unknown> {
+  return {
+    ...(opts.existing ?? {}),
+    kind: "goal",
+    target: opts.target,
+    amount: opts.target,
+    current: opts.current,
+    currency: opts.currency,
+  };
 }
 
 export function serializeTransaction<T extends FinanceTransactionLike>(
