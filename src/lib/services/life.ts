@@ -217,8 +217,10 @@ export function completedAtForStatus(
   if (next === undefined || next === "archived") return undefined;
   if (next === "done") {
     if (existing.status === "done" && existing.completedAt) {
-      if (existing.completedAt instanceof Date) return existing.completedAt;
-      const parsed = new Date(existing.completedAt);
+      const parsed =
+        existing.completedAt instanceof Date
+          ? existing.completedAt
+          : new Date(existing.completedAt);
       if (!Number.isNaN(parsed.getTime())) return parsed;
     }
     return new Date();
@@ -337,12 +339,15 @@ export async function archiveTypedItem(type: string, id?: string, title?: string
 export async function findProject(opts: {
   id?: string;
   name?: string;
+  include?: Prisma.ProjectInclude;
 }): Promise<LifeProjectLike | null> {
+  const { include } = opts;
+
   if (opts.id) {
     return (
       (await db.project.findUnique({
         where: { id: opts.id },
-        include: PROJECT_DETAIL_INCLUDE,
+        ...(include ? { include } : {}),
       })) ?? null
     );
   }
@@ -355,7 +360,7 @@ export async function findProject(opts: {
       where: {
         name: { contains: trimmedName, mode: "insensitive" },
       },
-      include: PROJECT_DETAIL_INCLUDE,
+      ...(include ? { include } : {}),
       orderBy: { updatedAt: "desc" },
     });
     const matches = candidates.filter(

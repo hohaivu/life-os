@@ -10,7 +10,12 @@ import {
   toFinanceNumber,
 } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
-import { getLocalAnchorUtcDate, resolveCanonicalDomainId } from "@/lib/services/life";
+import {
+  DOMAIN_ONLY_INCLUDE,
+  DOMAIN_PROJECT_INCLUDE,
+  getLocalAnchorUtcDate,
+  resolveCanonicalDomainId,
+} from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
@@ -117,10 +122,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
                 { dueDate: null, priority: { gte: 2 } },
               ],
             },
-            include: {
-              domain: { select: { key: true, name: true } },
-              project: { select: { id: true, name: true } },
-            },
+            include: DOMAIN_PROJECT_INCLUDE,
             orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
             take: 25,
           }),
@@ -154,7 +156,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           }),
           db.project.findMany({
             where: { status: "active" },
-            include: { domain: { select: { key: true, name: true } } },
+            include: DOMAIN_ONLY_INCLUDE,
             orderBy: { updatedAt: "desc" },
             take: 15,
           }),
@@ -293,10 +295,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const [items, projects] = await Promise.all([
           db.item.findMany({
             where,
-            include: {
-              domain: { select: { key: true, name: true } },
-              project: { select: { id: true, name: true } },
-            },
+            include: DOMAIN_PROJECT_INCLUDE,
             orderBy: { updatedAt: "desc" },
             take: limit,
           }),

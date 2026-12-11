@@ -60,14 +60,16 @@ function validateMetadataForType(
   if (!metadata) return undefined;
   const allowed = ALLOWED_METADATA_KEYS[type];
   const cleaned: Record<string, unknown> = {};
+  let hasKeys = false;
   for (const [key, value] of Object.entries(metadata)) {
     if (value === undefined) continue;
     if (!allowed?.has(key)) {
       throw new Error(`metadata.${key} is not valid for ${type}`);
     }
     cleaned[key] = value;
+    hasKeys = true;
   }
-  return cleaned;
+  return hasKeys ? cleaned : undefined;
 }
 
 /**
@@ -125,10 +127,6 @@ export function buildItemTools() {
           const domainId = await resolveCanonicalDomainId(args.domainKey);
           const status = args.status ?? "active";
           const tagsCreate = buildItemTagsCreate(args.tags);
-          const serializedMetadata =
-            cleanedMeta && Object.keys(cleanedMeta).length > 0
-              ? JSON.stringify(cleanedMeta)
-              : undefined;
 
           const created = await db.item.create({
             data: {
@@ -142,7 +140,7 @@ export function buildItemTools() {
               dueDate,
               startDate,
               completedAt: status === "done" ? new Date() : null,
-              ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+              ...(cleanedMeta ? { metadata: JSON.stringify(cleanedMeta) } : {}),
               ...(tagsCreate ? { tags: tagsCreate } : {}),
             },
             include: ITEM_DETAIL_INCLUDE,
@@ -210,7 +208,7 @@ export function buildItemTools() {
           }
         }
 
-        if (cleanedMeta && Object.keys(cleanedMeta).length > 0) {
+        if (cleanedMeta) {
           const existingMeta = parseItemMetadata(existing.metadata);
           updateData.metadata = JSON.stringify({
             ...existingMeta,
@@ -269,7 +267,11 @@ export function buildItemTools() {
       }),
       execute: async (args) => {
         if (args.action === "get") {
-          const found = await findProject({ id: args.projectId, name: args.name });
+          const found = await findProject({
+            id: args.projectId,
+            name: args.name,
+            include: PROJECT_DETAIL_INCLUDE,
+          });
           if (!found) {
             throw new Error("Project not found.");
           }
@@ -327,9 +329,6 @@ export function buildItemTools() {
         if (args.description !== undefined) updateData.description = args.description;
         if (args.color !== undefined) updateData.color = args.color;
         if (args.icon !== undefined) updateData.icon = args.icon;
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
-        }
         if (args.status !== undefined) updateData.status = args.status;
         if (args.progress !== undefined) updateData.progress = args.progress;
         if (args.startDate !== undefined) {
@@ -337,6 +336,9 @@ export function buildItemTools() {
         }
         if (args.targetDate !== undefined) {
           updateData.targetDate = parseIsoDateInput(args.targetDate, "targetDate");
+        }
+        if (args.domainKey !== undefined) {
+          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
         }
 
         const updated = await db.project.update({
