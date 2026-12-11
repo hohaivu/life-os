@@ -105,7 +105,12 @@ export function toFinanceNumber(value: FinanceNumericInput): number {
     const parsed = Number(value.trim());
     return Number.isFinite(parsed) ? parsed : 0;
   }
-  if (value && typeof value === "object" && "toNumber" in value && typeof value.toNumber === "function") {
+  if (
+    value &&
+    typeof value === "object" &&
+    "toNumber" in value &&
+    typeof value.toNumber === "function"
+  ) {
     const parsed = value.toNumber();
     return Number.isFinite(parsed) ? parsed : 0;
   }
@@ -185,7 +190,7 @@ export function buildSavingsGoalMetadata(opts: {
   existing?: ItemMetadata | null;
 }): ItemMetadata {
   return {
-    ...(opts.existing ?? {}),
+    ...opts.existing,
     kind: "goal",
     target: opts.target,
     amount: opts.target,
@@ -203,18 +208,14 @@ export function serializeTransaction<T extends FinanceTransactionLike>(
   } as SerializedTransaction<T>;
 }
 
-export function serializeBudget<T extends FinanceBudgetLike>(
-  budget: T,
-): SerializedBudget<T> {
+export function serializeBudget<T extends FinanceBudgetLike>(budget: T): SerializedBudget<T> {
   return {
     ...budget,
     limitAmount: toFinanceNumber(budget.limitAmount),
   } as SerializedBudget<T>;
 }
 
-export function serializeAccount<T extends FinanceAccountLike>(
-  account: T,
-): SerializedAccount<T> {
+export function serializeAccount<T extends FinanceAccountLike>(account: T): SerializedAccount<T> {
   return {
     ...account,
     balance: toFinanceNumber(account.balance),
@@ -283,7 +284,9 @@ export function computeMonthlySummary(params: {
     });
 
   const subscriptions: MonthlySubscriptionSummary[] = monthTransactions
-    .filter((tx) => tx.kind === "expense" && Boolean(tx.recurringRule) && tx.recurringRule !== "one-time")
+    .filter(
+      (tx) => tx.kind === "expense" && Boolean(tx.recurringRule) && tx.recurringRule !== "one-time",
+    )
     .map((tx) => ({
       id: tx.id,
       title: tx.note?.trim() || tx.category,
@@ -300,7 +303,8 @@ export function computeMonthlySummary(params: {
     if (!meta || meta.kind !== "goal") continue;
     const target = toFinanceNumber(meta.target ?? meta.amount);
     const current = toFinanceNumber(meta.current);
-    const goalCurrency = typeof meta.currency === "string" && meta.currency ? meta.currency : currency;
+    const goalCurrency =
+      typeof meta.currency === "string" && meta.currency ? meta.currency : currency;
     savingsGoals.push({
       id: item.id,
       title: item.title,
@@ -341,7 +345,10 @@ async function resolveUserCurrency(userId?: string): Promise<string> {
   return typeof parsed?.currency === "string" && parsed.currency ? parsed.currency : "VND";
 }
 
-export async function getMonthlyFinanceSummary(month?: string, userId?: string): Promise<MonthlyFinanceSummary> {
+export async function getMonthlyFinanceSummary(
+  month?: string,
+  userId?: string,
+): Promise<MonthlyFinanceSummary> {
   const { start, end, month: resolvedMonth } = getMonthRange(month);
 
   const [currency, transactions, budgets, savingsGoalItems, accounts] = await Promise.all([

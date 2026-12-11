@@ -9,6 +9,7 @@ Life OS is for people looking for an open-source second brain, self-hosted produ
 Try Life OS at [life-os-me.vercel.app](https://life-os-me.vercel.app/).
 
 Demo account:
+
 - Email: `demo@gmail.com`
 - Password: `Password123`
 

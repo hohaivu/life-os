@@ -1,4 +1,13 @@
-import { format, formatDistanceToNow, isToday, isTomorrow, isYesterday, isThisWeek, parseISO, differenceInCalendarDays } from "date-fns";
+import {
+  format,
+  formatDistanceToNow,
+  isToday,
+  isTomorrow,
+  isYesterday,
+  isThisWeek,
+  parseISO,
+  differenceInCalendarDays,
+} from "date-fns";
 
 export function fmtDate(d: string | Date | null | undefined, fmt = "MMM d") {
   if (!d) return "";

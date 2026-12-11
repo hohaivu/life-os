@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { mapLegacyDomainKey, migrateDomainsToFour } from "../../scripts/migrate-domains-4";
 
 describe("8 -> 4 domain migration", () => {

@@ -24,14 +24,19 @@ interface ItemCardProps {
 export function ItemCard({ item, onClick, compact, showProject, className }: ItemCardProps) {
   const update = useUpdateItem();
   const currency = useLifeOS((s) => s.currency);
-  const typeMeta = ITEM_TYPE_MAP[item.type] || { icon: "Circle", color: "#71717a", name: item.type };
+  const typeMeta = ITEM_TYPE_MAP[item.type] || {
+    icon: "Circle",
+    color: "#71717a",
+    name: item.type,
+  };
   const domain = item.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const completable = typeMeta.completable || item.type === "task";
   const done = item.status === "done";
 
   function toggleDone(e: React.MouseEvent) {
     e.stopPropagation();
-    update.mutate({ id: item.id, status: done ? "active" : "done" }); notify.success(done ? "Reopened" : "Completed");
+    update.mutate({ id: item.id, status: done ? "active" : "done" });
+    notify.success(done ? "Reopened" : "Completed");
   }
 
   return (
@@ -49,16 +54,25 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
       )}
     >
       {/* type accent stripe */}
-      <span className="absolute left-0 top-3 bottom-3 w-1 rounded-full" style={{ background: typeMeta.color }} />
+      <span
+        className="absolute left-0 top-3 bottom-3 w-1 rounded-full"
+        style={{ background: typeMeta.color }}
+      />
 
       {/* checkbox or type icon */}
       <div className="ml-1.5 flex-shrink-0 pt-0.5">
         {completable ? (
-          <button onClick={toggleDone} className="flex h-5 w-5 items-center justify-center" aria-label="toggle complete">
+          <button
+            onClick={toggleDone}
+            className="flex h-5 w-5 items-center justify-center"
+            aria-label="toggle complete"
+          >
             <div
               className={cn(
                 "flex h-[18px] w-[18px] items-center justify-center rounded-md border-2 transition-all",
-                done ? "border-transparent text-white" : "border-muted-foreground/40 hover:border-foreground/60",
+                done
+                  ? "border-transparent text-white"
+                  : "border-muted-foreground/40 hover:border-foreground/60",
               )}
               style={done ? { background: typeMeta.color } : {}}
             >
@@ -88,7 +102,10 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
           {item.priority > 0 && (
             <span
               className="mt-0.5 flex-shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-              style={{ background: `${PRIORITY_META[item.priority]?.color}1a`, color: PRIORITY_META[item.priority]?.color }}
+              style={{
+                background: `${PRIORITY_META[item.priority]?.color}1a`,
+                color: PRIORITY_META[item.priority]?.color,
+              }}
             >
               {PRIORITY_META[item.priority]?.name}
             </span>
@@ -101,7 +118,12 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {(item.dueDate || item.scheduledAt) && (
-            <span className={cn("inline-flex items-center gap-1 text-[11px] font-medium", dateColor(item.dueDate || item.scheduledAt))}>
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 text-[11px] font-medium",
+                dateColor(item.dueDate || item.scheduledAt),
+              )}
+            >
               <Icon name="CalendarClock" className="h-3 w-3" />
               {smartDate(item.dueDate || item.scheduledAt)}
             </span>
@@ -132,7 +154,17 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
               </span>
             ))}
           {item.metadata?.amount != null && (
-            <span className="text-[11px] font-semibold" style={{ color: item.metadata.kind === "income" ? "#10b981" : item.metadata.kind === "goal" ? "#3b82f6" : "#f43f5e" }}>
+            <span
+              className="text-[11px] font-semibold"
+              style={{
+                color:
+                  item.metadata.kind === "income"
+                    ? "#10b981"
+                    : item.metadata.kind === "goal"
+                      ? "#3b82f6"
+                      : "#f43f5e",
+              }}
+            >
               {item.metadata.kind === "income" ? "+" : item.metadata.kind === "goal" ? "" : "−"}
               {formatCurrency(item.metadata.amount, item.metadata.currency || currency)}
             </span>

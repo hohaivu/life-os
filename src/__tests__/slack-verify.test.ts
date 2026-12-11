@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
 const SECRET = "test-slack-signing-secret-123456";

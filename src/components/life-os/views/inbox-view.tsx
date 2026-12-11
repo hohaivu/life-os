@@ -145,11 +145,19 @@ export function InboxView() {
                 disabled={aiLoading}
                 className="gap-1.5 border-violet-500/30 text-violet-600 hover:bg-violet-500/10"
               >
-                <Icon name={aiLoading ? "Loader2" : "Bot"} className={`h-3.5 w-3.5 ${aiLoading ? "animate-spin" : ""}`} />
-                <span className="hidden sm:inline">{aiLoading ? "AI analyzing…" : "AI Smart Process"}</span>
+                <Icon
+                  name={aiLoading ? "Loader2" : "Bot"}
+                  className={`h-3.5 w-3.5 ${aiLoading ? "animate-spin" : ""}`}
+                />
+                <span className="hidden sm:inline">
+                  {aiLoading ? "AI analyzing…" : "AI Smart Process"}
+                </span>
               </Button>
             )}
-            <Button onClick={() => setQuickCaptureOpen(true)} className="gap-1.5 bg-gradient-to-br from-amber-500 to-orange-600 text-white">
+            <Button
+              onClick={() => setQuickCaptureOpen(true)}
+              className="gap-1.5 bg-gradient-to-br from-amber-500 to-orange-600 text-white"
+            >
               <Icon name="Zap" className="h-4 w-4" /> Capture
             </Button>
           </div>
@@ -164,20 +172,50 @@ export function InboxView() {
           </span>
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Set:</span>
-            <select onChange={(e) => e.target.value && processAll("type", e.target.value)} className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs" defaultValue="">
+            <select
+              onChange={(e) => e.target.value && processAll("type", e.target.value)}
+              className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs"
+              defaultValue=""
+            >
               <option value="">type…</option>
-              {ITEM_TYPES.map((t) => <option key={t.type} value={t.type}>{t.name}</option>)}
+              {ITEM_TYPES.map((t) => (
+                <option key={t.type} value={t.type}>
+                  {t.name}
+                </option>
+              ))}
             </select>
-            <select onChange={(e) => e.target.value && processAll("domainId", e.target.value)} className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs" defaultValue="">
+            <select
+              onChange={(e) => e.target.value && processAll("domainId", e.target.value)}
+              className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs"
+              defaultValue=""
+            >
               <option value="">domain…</option>
-              {domains.map((d) => <option key={d.id} value={d.id}>{DOMAINS.find((dd) => dd.key === d.key)?.name || d.name}</option>)}
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {DOMAINS.find((dd) => dd.key === d.key)?.name || d.name}
+                </option>
+              ))}
             </select>
-            <select onChange={(e) => e.target.value && processAll("projectId", e.target.value)} className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs" defaultValue="">
+            <select
+              onChange={(e) => e.target.value && processAll("projectId", e.target.value)}
+              className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs"
+              defaultValue=""
+            >
               <option value="">project…</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
             </select>
-            <Button size="sm" variant="default" onClick={() => processAll("status", "active")} className="h-7 gap-1">
-              <Icon name="Inbox" className="h-3 w-3" /> Activate all{selected.size ? ` (${selected.size})` : ""}
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => processAll("status", "active")}
+              className="h-7 gap-1"
+            >
+              <Icon name="Inbox" className="h-3 w-3" /> Activate all
+              {selected.size ? ` (${selected.size})` : ""}
             </Button>
           </div>
         </div>
@@ -186,7 +224,10 @@ export function InboxView() {
       {isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-xl border border-border/60 bg-card/40 p-3">
+            <div
+              key={i}
+              className="flex items-center gap-3 rounded-xl border border-border/60 bg-card/40 p-3"
+            >
               <div className="h-5 w-5 skeleton rounded-md bg-muted/60" />
               <div className="flex-1 space-y-2">
                 <div className="h-4 w-2/3 skeleton rounded bg-muted/60" />
@@ -227,10 +268,14 @@ export function InboxView() {
                   <button
                     onClick={() => toggle(item.id)}
                     className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border-2 transition-all ${
-                      selected.has(item.id) ? "border-emerald-500 bg-emerald-500 text-white" : "border-muted-foreground/30"
+                      selected.has(item.id)
+                        ? "border-emerald-500 bg-emerald-500 text-white"
+                        : "border-muted-foreground/30"
                     }`}
                   >
-                    {selected.has(item.id) && <Icon name="Check" className="h-3 w-3" strokeWidth={3} />}
+                    {selected.has(item.id) && (
+                      <Icon name="Check" className="h-3 w-3" strokeWidth={3} />
+                    )}
                   </button>
                   <div className="relative flex-1">
                     <ItemCard item={item} showProject onClick={() => openItemDetail(item.id)} />
@@ -244,10 +289,13 @@ export function InboxView() {
                         <div className="min-w-0 flex-1 text-[11px]">
                           <span className="font-medium text-violet-600">
                             {aiSuggestions[item.id].suggestedType}
-                            {aiSuggestions[item.id].suggestedDomainKey && ` · ${aiSuggestions[item.id].suggestedDomainKey.replace("_", " ")}`}
+                            {aiSuggestions[item.id].suggestedDomainKey &&
+                              ` · ${aiSuggestions[item.id].suggestedDomainKey.replace("_", " ")}`}
                           </span>
                           {aiSuggestions[item.id].reason && (
-                            <span className="ml-1 text-muted-foreground">{aiSuggestions[item.id].reason}</span>
+                            <span className="ml-1 text-muted-foreground">
+                              {aiSuggestions[item.id].reason}
+                            </span>
                           )}
                         </div>
                         <button
@@ -261,21 +309,29 @@ export function InboxView() {
                   </div>
                   <div className="flex flex-shrink-0 gap-1">
                     <button
-                      onClick={() => { update.mutate({ id: item.id, status: "active" }); notify.success("Activated"); }}
+                      onClick={() => {
+                        update.mutate({ id: item.id, status: "active" });
+                        notify.success("Activated");
+                      }}
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-500"
                       title="Activate"
                     >
                       <Icon name="Check" className="h-4 w-4" />
                     </button>
                     <button
-                      onClick={() => { openItemEditor(item); }}
+                      onClick={() => {
+                        openItemEditor(item);
+                      }}
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
                       title="Edit"
                     >
                       <Icon name="Pencil" className="h-4 w-4" />
                     </button>
                     <button
-                      onClick={() => { del.mutate(item.id); notify.success("Deleted"); }}
+                      onClick={() => {
+                        del.mutate(item.id);
+                        notify.success("Deleted");
+                      }}
                       className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500"
                       title="Delete"
                     >

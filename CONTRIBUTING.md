@@ -23,6 +23,7 @@ Thank you for your interest in contributing! This document outlines how to get s
 ## Commit Convention
 
 We use conventional commits:
+
 - `feat:` — New feature
 - `fix:` — Bug fix
 - `docs:` — Documentation

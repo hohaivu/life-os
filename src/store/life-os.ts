@@ -46,7 +46,10 @@ export const VALID_VIEWS = new Set<ViewKey>([
 
 export type FocusMode = "focus" | "short" | "long" | "custom";
 
-export const FOCUS_PRESETS: Record<FocusMode, { label: string; mins: number; color: string; icon: string }> = {
+export const FOCUS_PRESETS: Record<
+  FocusMode,
+  { label: string; mins: number; color: string; icon: string }
+> = {
   focus: { label: "Deep Focus", mins: 25, color: "#f59e0b", icon: "Brain" },
   short: { label: "Short Break", mins: 5, color: "#10b981", icon: "Coffee" },
   long: { label: "Long Break", mins: 15, color: "#06b6d4", icon: "Leaf" },
@@ -106,7 +109,12 @@ interface LifeOSState {
     patch: Partial<
       Pick<
         LifeOSState,
-        "view" | "itemDetailId" | "selectedProjectId" | "highlightActionId" | "agendaDate" | "financeMonth"
+        | "view"
+        | "itemDetailId"
+        | "selectedProjectId"
+        | "highlightActionId"
+        | "agendaDate"
+        | "financeMonth"
       >
     >,
   ) => void;
@@ -185,7 +193,8 @@ export const useLifeOS = create<LifeOSState>((set) => ({
     })),
   switchFocusMode: (m, customMinsOverride) =>
     set((s) => {
-      const mins = m === "custom" ? (customMinsOverride ?? s.focusTimer.customMins) : FOCUS_PRESETS[m].mins;
+      const mins =
+        m === "custom" ? (customMinsOverride ?? s.focusTimer.customMins) : FOCUS_PRESETS[m].mins;
       return {
         focusTimer: {
           ...s.focusTimer,

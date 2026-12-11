@@ -142,7 +142,9 @@ function resolveApiKey(
 
   switch (provider) {
     case "google":
-      return process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || "";
+      return (
+        process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || ""
+      );
     case "openai":
       return process.env.OPENAI_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || "";
     case "anthropic":

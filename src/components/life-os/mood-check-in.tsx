@@ -41,13 +41,23 @@ export function MoodCheckIn() {
     return (
       <div className="rounded-2xl border border-border/60 bg-gradient-to-br from-violet-500/10 to-fuchsia-500/5 p-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: `${MOODS.find((m) => m.value === todayReview.mood)?.color}1a`, color: MOODS.find((m) => m.value === todayReview.mood)?.color }}>
-            <Icon name={MOODS.find((m) => m.value === todayReview.mood)?.icon || "Smile"} className="h-5 w-5" />
+          <span
+            className="flex h-10 w-10 items-center justify-center rounded-lg"
+            style={{
+              background: `${MOODS.find((m) => m.value === todayReview.mood)?.color}1a`,
+              color: MOODS.find((m) => m.value === todayReview.mood)?.color,
+            }}
+          >
+            <Icon
+              name={MOODS.find((m) => m.value === todayReview.mood)?.icon || "Smile"}
+              className="h-5 w-5"
+            />
           </span>
           <div className="flex-1">
             <p className="text-sm font-semibold">Checked in today</p>
             <p className="text-xs text-muted-foreground">
-              Mood {MOODS.find((m) => m.value === todayReview.mood)?.label} · Energy {ENERGY.find((e) => e.value === todayReview.energy)?.label}
+              Mood {MOODS.find((m) => m.value === todayReview.mood)?.label} · Energy{" "}
+              {ENERGY.find((e) => e.value === todayReview.energy)?.label}
             </p>
           </div>
         </div>
@@ -103,7 +113,9 @@ export function MoodCheckIn() {
 
       {/* Mood selector */}
       <div className="mb-3">
-        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Mood</p>
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Mood
+        </p>
         <div className="flex justify-between gap-1">
           {MOODS.map((m) => (
             <motion.button
@@ -113,11 +125,18 @@ export function MoodCheckIn() {
               onClick={() => setMood(m.value)}
               className={cn(
                 "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 transition-all",
-                mood === m.value ? "bg-violet-500/15 ring-1 ring-violet-500/40" : "hover:bg-muted/50",
+                mood === m.value
+                  ? "bg-violet-500/15 ring-1 ring-violet-500/40"
+                  : "hover:bg-muted/50",
               )}
             >
               <Icon name={m.icon} className="h-5 w-5" />
-              <span className={cn("text-[9px]", mood === m.value ? "font-semibold text-violet-600" : "text-muted-foreground")}>
+              <span
+                className={cn(
+                  "text-[9px]",
+                  mood === m.value ? "font-semibold text-violet-600" : "text-muted-foreground",
+                )}
+              >
                 {m.label}
               </span>
             </motion.button>
@@ -127,7 +146,9 @@ export function MoodCheckIn() {
 
       {/* Energy selector */}
       <div className="mb-4">
-        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Energy</p>
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Energy
+        </p>
         <div className="flex gap-1">
           {ENERGY.map((e) => (
             <motion.button
@@ -137,7 +158,9 @@ export function MoodCheckIn() {
               onClick={() => setEnergy(e.value)}
               className={cn(
                 "flex-1 rounded-md py-1.5 text-[10px] font-medium transition-all",
-                energy === e.value ? "text-white" : "bg-muted/50 text-muted-foreground hover:bg-muted",
+                energy === e.value
+                  ? "text-white"
+                  : "bg-muted/50 text-muted-foreground hover:bg-muted",
               )}
               style={energy === e.value ? { background: e.color } : {}}
             >

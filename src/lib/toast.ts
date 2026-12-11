@@ -46,10 +46,7 @@ export const notify = {
     }),
 
   /** Promise-based toast that shows loading -> success/error */
-  promise: <T>(
-    promise: Promise<T>,
-    opts: { loading: string; success: string; error: string },
-  ) =>
+  promise: <T>(promise: Promise<T>, opts: { loading: string; success: string; error: string }) =>
     toast.promise(promise, {
       loading: opts.loading,
       success: opts.success,

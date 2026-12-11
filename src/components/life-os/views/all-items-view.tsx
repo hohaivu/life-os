@@ -8,7 +8,13 @@ import { PageHeader, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ITEM_TYPES, ITEM_TYPE_MAP, DOMAINS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
@@ -46,8 +52,16 @@ export function AllItemsView() {
       {/* Filters */}
       <div className="space-y-3">
         <div className="relative">
-          <Icon name="Search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title or content…" className="pl-9" />
+          <Icon
+            name="Search"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search title or content…"
+            className="pl-9"
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -55,8 +69,15 @@ export function AllItemsView() {
             {["active", "done", "inbox", "archived", "all"].map((s) => (
               <button
                 key={s}
-                onClick={() => setStatusFilter(s === "all" ? "active,done,archived,inbox,snoozed" : s)}
-                className={cn("rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all", statusFilter === s || (s === "all" && statusFilter.includes(",")) ? "bg-background shadow-sm" : "text-muted-foreground")}
+                onClick={() =>
+                  setStatusFilter(s === "all" ? "active,done,archived,inbox,snoozed" : s)
+                }
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all",
+                  statusFilter === s || (s === "all" && statusFilter.includes(","))
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground",
+                )}
               >
                 {s}
               </button>
@@ -79,7 +100,12 @@ export function AllItemsView() {
         <div className="flex flex-wrap gap-1.5">
           <button
             onClick={() => setTypeFilter(null)}
-            className={cn("rounded-full px-2.5 py-1 text-xs font-medium transition-all", !typeFilter ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")}
+            className={cn(
+              "rounded-full px-2.5 py-1 text-xs font-medium transition-all",
+              !typeFilter
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:bg-muted/70",
+            )}
           >
             All types
           </button>
@@ -89,7 +115,10 @@ export function AllItemsView() {
               <button
                 key={t.type}
                 onClick={() => setTypeFilter(t.type)}
-                className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all", on ? "text-white" : "bg-muted text-muted-foreground hover:bg-muted/70")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-all",
+                  on ? "text-white" : "bg-muted text-muted-foreground hover:bg-muted/70",
+                )}
                 style={on ? { background: t.color } : {}}
               >
                 <Icon name={t.icon} className="h-3 w-3" />
@@ -101,15 +130,30 @@ export function AllItemsView() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-16 skeleton rounded-xl bg-muted/40" />)}</div>
+        <div className="space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-16 skeleton rounded-xl bg-muted/40" />
+          ))}
+        </div>
       ) : items.length === 0 ? (
-        <EmptyState icon="Layers" title="No items match" description="Try clearing filters or capturing something new." />
+        <EmptyState
+          icon="Layers"
+          title="No items match"
+          description="Try clearing filters or capturing something new."
+        />
       ) : (
         <>
-          <p className="text-xs text-muted-foreground">{items.length} item{items.length !== 1 ? "s" : ""}</p>
+          <p className="text-xs text-muted-foreground">
+            {items.length} item{items.length !== 1 ? "s" : ""}
+          </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {items.map((item) => (
-              <ItemCard key={item.id} item={item} showProject onClick={() => openItemDetail(item.id)} />
+              <ItemCard
+                key={item.id}
+                item={item}
+                showProject
+                onClick={() => openItemDetail(item.id)}
+              />
             ))}
           </div>
         </>

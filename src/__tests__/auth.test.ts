@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mockDb = {
   apiToken: {
@@ -43,7 +42,8 @@ describe("auth & crypto hardening", () => {
     const { encryptSecret, decryptSecret } = await import("@/lib/crypto");
 
     // 64-char hex key
-    process.env.APP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.APP_ENCRYPTION_KEY =
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const enc1 = encryptSecret("JBSWY3DPEHPK3PXP");
     const enc2 = encryptSecret("JBSWY3DPEHPK3PXP");
     expect(enc1).toMatch(/^enc:v1:/);
@@ -88,7 +88,9 @@ describe("auth & crypto hardening", () => {
     const decoded = Buffer.from(token, "base64url").toString("utf8");
     const lastDot = decoded.lastIndexOf(".");
     const tamperedPayload = decoded.slice(0, lastDot).replace("user-1", "admin-1");
-    const forgedToken = Buffer.from(`${tamperedPayload}.${decoded.slice(lastDot + 1)}`).toString("base64url");
+    const forgedToken = Buffer.from(`${tamperedPayload}.${decoded.slice(lastDot + 1)}`).toString(
+      "base64url",
+    );
     expect(verifySession(forgedToken)).toBeNull();
     expect(verifySession("lifeos-session=fake")).toBeNull();
 
@@ -100,12 +102,17 @@ describe("auth & crypto hardening", () => {
       createdAt: Date.now() - 10000,
       expiresAt: Date.now() - 1000,
     });
-    const sig = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(expiredPayload).digest("hex");
+    const sig = crypto
+      .createHmac("sha256", process.env.SESSION_SECRET)
+      .update(expiredPayload)
+      .digest("hex");
     const expiredToken = Buffer.from(`${expiredPayload}.${sig}`).toString("base64url");
     expect(verifySession(expiredToken)).toBeNull();
 
     // Cookie flags
-    expect(buildSessionCookie("abc", 600)).toBe("lifeos-session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=600");
+    expect(buildSessionCookie("abc", 600)).toBe(
+      "lifeos-session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=600",
+    );
     process.env.COOKIE_SECURE = "true";
     expect(buildSessionCookie("abc", 600)).toContain("; Secure");
   });
@@ -157,64 +164,69 @@ describe("auth & crypto hardening", () => {
     expect(await requireAuth(badBearerReq, { allowApiToken: true })).toBeNull();
   });
 
-  it("middleware verifies session via Web Crypto, blocks pending 2FA on /app and /api/items, and passes Bearer requests", async () => {
+  it("checkRequestAuth verifies session via Web Crypto, blocks pending 2FA on /app and /api/items, and passes Bearer requests", async () => {
     const { createSession } = await import("@/lib/auth");
-    const { middleware } = await import("@/middleware");
+    const { checkRequestAuth } = await import("@/lib/auth-middleware");
     process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
 
     // Unauthenticated API request -> 401
-    const unauthApi = new NextRequest("http://localhost:3000/api/items");
-    const resUnauth = await middleware(unauthApi);
-    expect(resUnauth.status).toBe(401);
+    const unauthApi = new Request("http://localhost:3000/api/items");
+    const resUnauth = await checkRequestAuth(unauthApi);
+    expect(resUnauth).not.toBeNull();
+    expect(resUnauth?.status).toBe(401);
 
     // Forged cookie -> 401
-    const forgedApi = new NextRequest("http://localhost:3000/api/items", {
+    const forgedApi = new Request("http://localhost:3000/api/items", {
       headers: { cookie: "lifeos-session=fake" },
     });
-    const resForged = await middleware(forgedApi);
-    expect(resForged.status).toBe(401);
+    const resForged = await checkRequestAuth(forgedApi);
+    expect(resForged).not.toBeNull();
+    expect(resForged?.status).toBe(401);
 
     // Pending 2FA cookie blocked on /api/items and /app, allowed on /api/auth/verify
     const pendingToken = createSession("u1", "a@b.com", false);
-    const pendingItems = new NextRequest("http://localhost:3000/api/items", {
+    const pendingItems = new Request("http://localhost:3000/api/items", {
       headers: { cookie: `lifeos-session=${pendingToken}` },
     });
-    expect((await middleware(pendingItems)).status).toBe(401);
+    const resPendingItems = await checkRequestAuth(pendingItems);
+    expect(resPendingItems).not.toBeNull();
+    expect(resPendingItems?.status).toBe(401);
 
-    const pendingApp = new NextRequest("http://localhost:3000/app", {
+    const pendingApp = new Request("http://localhost:3000/app", {
       headers: { cookie: `lifeos-session=${pendingToken}` },
     });
-    const resPendingApp = await middleware(pendingApp);
-    expect(resPendingApp.status).toBe(307);
-    expect(resPendingApp.headers.get("location")).toContain("/login");
+    const resPendingApp = await checkRequestAuth(pendingApp);
+    expect(resPendingApp).not.toBeNull();
+    expect(resPendingApp?.status).toBe(307);
+    expect(resPendingApp?.headers.get("location")).toContain("/login");
 
-    const pendingVerify = new NextRequest("http://localhost:3000/api/auth/verify", {
+    const pendingVerify = new Request("http://localhost:3000/api/auth/verify", {
       headers: { cookie: `lifeos-session=${pendingToken}` },
     });
-    expect((await middleware(pendingVerify)).status).toBe(200);
+    expect(await checkRequestAuth(pendingVerify)).toBeNull();
 
     // Verified cookie allowed on /api/items
     const verifiedToken = createSession("u1", "a@b.com", true);
-    const verifiedItems = new NextRequest("http://localhost:3000/api/items", {
+    const verifiedItems = new Request("http://localhost:3000/api/items", {
       headers: { cookie: `lifeos-session=${verifiedToken}` },
     });
-    expect((await middleware(verifiedItems)).status).toBe(200);
+    expect(await checkRequestAuth(verifiedItems)).toBeNull();
 
-    // Bearer token passes through middleware to route handler
-    const bearerItems = new NextRequest("http://localhost:3000/api/items", {
+    // Bearer token passes through auth middleware to route handler
+    const bearerItems = new Request("http://localhost:3000/api/items", {
       headers: { authorization: "Bearer some-token" },
     });
-    expect((await middleware(bearerItems)).status).toBe(200);
+    expect(await checkRequestAuth(bearerItems)).toBeNull();
   });
 
   it("QR login confirm unconditionally enforces email + password credentials", async () => {
-    const { POST } = await import("@/app/api/auth/qr-login/route");
+    const { POST } = await import("@/routes/api/auth/qr-login");
     const { hashPassword } = await import("@/lib/auth");
 
     mockDb.qrLoginToken.deleteMany.mockResolvedValue({ count: 0 });
 
     // Missing credentials -> 401
-    const noCredsReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+    const noCredsReq = new Request("http://localhost:3000/api/auth/qr-login", {
       method: "POST",
       body: JSON.stringify({ action: "confirm", token: "tok123" }),
       headers: { "content-type": "application/json" },
@@ -229,7 +241,7 @@ describe("auth & crypto hardening", () => {
       email: "user@example.com",
       passwordHash: realHash,
     });
-    const badPassReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+    const badPassReq = new Request("http://localhost:3000/api/auth/qr-login", {
       method: "POST",
       body: JSON.stringify({
         action: "confirm",
@@ -257,7 +269,7 @@ describe("auth & crypto hardening", () => {
     });
     mockDb.qrLoginToken.update.mockResolvedValueOnce({});
 
-    const okReq = new NextRequest("http://localhost:3000/api/auth/qr-login", {
+    const okReq = new Request("http://localhost:3000/api/auth/qr-login", {
       method: "POST",
       body: JSON.stringify({
         action: "confirm",

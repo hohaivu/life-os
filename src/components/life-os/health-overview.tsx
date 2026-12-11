@@ -16,13 +16,21 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
-  const symptoms = items.filter((i) => i.type === "symptom")
-    .sort((a, b) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
+  const symptoms = items
+    .filter((i) => i.type === "symptom")
+    .sort(
+      (a, b) =>
+        new Date(b.scheduledAt || b.createdAt).getTime() -
+        new Date(a.scheduledAt || a.createdAt).getTime(),
+    );
   const medications = items.filter((i) => i.type === "medication");
   const healthHabits = items.filter((i) => i.type === "habit");
-  const appointments = items.filter((i) => i.type === "event")
+  const appointments = items
+    .filter((i) => i.type === "event")
     .filter((e) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
-    .sort((a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime());
+    .sort(
+      (a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime(),
+    );
 
   if (items.length === 0) {
     return (
@@ -37,7 +45,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
           </span>
           <h3 className="text-sm font-semibold">Health snapshot</h3>
         </div>
-        <p className="text-xs text-muted-foreground">Track symptoms, medications, and upcoming appointments in one place.</p>
+        <p className="text-xs text-muted-foreground">
+          Track symptoms, medications, and upcoming appointments in one place.
+        </p>
         <button
           onClick={() => openItemEditor({ type: "symptom", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-rose-500 hover:underline"
@@ -61,7 +71,8 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
         <div>
           <h3 className="text-sm font-semibold">Health snapshot</h3>
           <p className="text-[10px] text-muted-foreground">
-            {medications.length} med{medications.length !== 1 ? "s" : ""} · {symptoms.length} symptom{symptoms.length !== 1 ? "s" : ""} · {appointments.length} upcoming
+            {medications.length} med{medications.length !== 1 ? "s" : ""} · {symptoms.length}{" "}
+            symptom{symptoms.length !== 1 ? "s" : ""} · {appointments.length} upcoming
           </p>
         </div>
       </div>
@@ -70,7 +81,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
         {/* Upcoming appointments */}
         {appointments.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Upcoming</p>
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Upcoming
+            </p>
             <div className="space-y-1">
               {appointments.slice(0, 2).map((a, i) => (
                 <motion.button
@@ -97,7 +110,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
         {/* Active medications */}
         {medications.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Medications</p>
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Medications
+            </p>
             <div className="flex flex-wrap gap-1.5">
               {medications.map((m) => (
                 <button
@@ -107,7 +122,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
                 >
                   <Icon name="Pill" className="h-3 w-3 text-rose-500" />
                   <span className="font-medium">{m.title}</span>
-                  {m.metadata?.dose && <span className="text-[10px] text-muted-foreground">{m.metadata.dose}</span>}
+                  {m.metadata?.dose && (
+                    <span className="text-[10px] text-muted-foreground">{m.metadata.dose}</span>
+                  )}
                 </button>
               ))}
             </div>
@@ -117,7 +134,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
         {/* Health habits */}
         {healthHabits.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Health habits</p>
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Health habits
+            </p>
             <div className="space-y-1">
               {healthHabits.slice(0, 3).map((h, i) => {
                 const streak = h.metadata?.streak || 0;
@@ -148,7 +167,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
         {/* Recent symptoms */}
         {symptoms.length > 0 && (
           <div>
-            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Recent symptoms</p>
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Recent symptoms
+            </p>
             <div className="space-y-1">
               {symptoms.slice(0, 3).map((s, i) => {
                 const sev = s.metadata?.severity || 1;
@@ -172,7 +193,9 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
                       ))}
                     </div>
                     <span className="flex-1 truncate text-xs font-medium">{s.title}</span>
-                    <span className="text-[10px] text-muted-foreground">{smartDate(s.scheduledAt || s.createdAt)}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {smartDate(s.scheduledAt || s.createdAt)}
+                    </span>
                   </motion.button>
                 );
               })}

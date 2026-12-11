@@ -67,7 +67,10 @@ interface ToolCallSummaryFields {
   query?: string;
 }
 
-function summarizeToolCall(name: string, input: ToolCallSummaryFields | JsonValue | undefined): string | undefined {
+function summarizeToolCall(
+  name: string,
+  input: ToolCallSummaryFields | JsonValue | undefined,
+): string | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   const obj = input as ToolCallSummaryFields;
   if (typeof obj.summary === "string" && obj.summary) return obj.summary;
@@ -122,10 +125,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       content: m.content,
     }));
 
-  const messages: ModelMessage[] = [
-    ...historyMessages,
-    { role: "user", content: trimmedMessage },
-  ];
+  const messages: ModelMessage[] = [...historyMessages, { role: "user", content: trimmedMessage }];
 
   const createdProposals: PendingAction[] = [];
   const tools = buildManagerTools({

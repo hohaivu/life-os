@@ -27,10 +27,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 
-type GoalActionMode =
-  | { id: string; type: "contribute" }
-  | { id: string; type: "edit" }
-  | null;
+type GoalActionMode = { id: string; type: "contribute" } | { id: string; type: "edit" } | null;
 
 interface FinanceSavingsGoalsCardProps {
   savingsGoals: FinanceSavingsGoal[];
@@ -265,7 +262,12 @@ export function FinanceSavingsGoalsCard({
             >
               Hủy
             </Button>
-            <Button type="submit" size="sm" disabled={createItem.isPending} className="h-7 px-3 text-xs">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={createItem.isPending}
+              className="h-7 px-3 text-xs"
+            >
               Lưu
             </Button>
           </div>
@@ -279,13 +281,17 @@ export function FinanceSavingsGoalsCard({
       ) : (
         <div className="space-y-3">
           {savingsGoals.map((goal) => {
-            const pct = goal.target > 0 ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;
+            const pct =
+              goal.target > 0 ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;
             const goalCurrency = goal.currency || displayCurrency;
             const isContributing = actionMode?.id === goal.id && actionMode.type === "contribute";
             const isEditing = actionMode?.id === goal.id && actionMode.type === "edit";
 
             return (
-              <div key={goal.id} className="rounded-xl border border-border/50 bg-background/50 p-3">
+              <div
+                key={goal.id}
+                className="rounded-xl border border-border/50 bg-background/50 p-3"
+              >
                 <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                   <button
                     type="button"
@@ -351,7 +357,8 @@ export function FinanceSavingsGoalsCard({
                         <AlertDialogHeader>
                           <AlertDialogTitle>Lưu trữ mục tiêu tiết kiệm?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Mục tiêu &ldquo;{goal.title}&rdquo; sẽ được ẩn khỏi danh sách đang theo dõi (lịch sử giao dịch vẫn được giữ nguyên).
+                            Mục tiêu &ldquo;{goal.title}&rdquo; sẽ được ẩn khỏi danh sách đang theo
+                            dõi (lịch sử giao dịch vẫn được giữ nguyên).
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>

@@ -97,9 +97,21 @@ export function QuickCapture() {
     if (!title) return;
     try {
       if (captureMode) {
-        await capture.mutateAsync({ title, type, content: "", domainId: domainId || null, projectId: projectId || null });
+        await capture.mutateAsync({
+          title,
+          type,
+          content: "",
+          domainId: domainId || null,
+          projectId: projectId || null,
+        });
       } else {
-        await create.mutateAsync({ title, type, status: "active", domainId: domainId || null, projectId: projectId || null });
+        await create.mutateAsync({
+          title,
+          type,
+          status: "active",
+          domainId: domainId || null,
+          projectId: projectId || null,
+        });
       }
       setText("");
       notify.success(captureMode ? "Captured to inbox" : "Created");
@@ -175,10 +187,12 @@ export function QuickCapture() {
                 >
                   <Icon name={m.icon} className="h-3 w-3" />
                   {m.name}
-                  <span className={cn(
-                    "ml-0.5 inline-flex items-center justify-center rounded px-1 text-[8px] font-bold leading-none",
-                    type === t ? "text-white/70" : "text-muted-foreground/60"
-                  )}>
+                  <span
+                    className={cn(
+                      "ml-0.5 inline-flex items-center justify-center rounded px-1 text-[8px] font-bold leading-none",
+                      type === t ? "text-white/70" : "text-muted-foreground/60",
+                    )}
+                  >
                     {isMac ? `⌥${idx + 1}` : `Alt+${idx + 1}`}
                   </span>
                 </button>
@@ -195,7 +209,9 @@ export function QuickCapture() {
           >
             <option value="">No domain</option>
             {domains.map((d) => (
-              <option key={d.id} value={d.id}>{d.name}</option>
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
             ))}
           </select>
           <select
@@ -205,11 +221,16 @@ export function QuickCapture() {
           >
             <option value="">No project</option>
             {projects.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
             ))}
           </select>
           <button
-            onClick={() => { setQuickCaptureOpen(false); openItemEditor({ title: text, type }); }}
+            onClick={() => {
+              setQuickCaptureOpen(false);
+              openItemEditor({ title: text, type });
+            }}
             className="ml-auto text-xs text-muted-foreground hover:text-foreground"
           >
             More fields →

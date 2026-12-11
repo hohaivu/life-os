@@ -46,7 +46,10 @@ export function GraphView() {
   const isDragging = useRef(false);
   const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
 
-  const simRef = useRef<{ nodes: Map<string, { x: number; y: number; vx: number; vy: number; r: number }>; edges: SimEdge[] }>({ nodes: new Map(), edges: [] });
+  const simRef = useRef<{
+    nodes: Map<string, { x: number; y: number; vx: number; vy: number; r: number }>;
+    edges: SimEdge[];
+  }>({ nodes: new Map(), edges: [] });
 
   // track container size
   useEffect(() => {
@@ -128,8 +131,10 @@ export function GraphView() {
         const force = (dist - ideal) * 0.02 * alpha;
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
-        a.vx += fx; a.vy += fy;
-        b.vx -= fx; b.vy -= fy;
+        a.vx += fx;
+        a.vy += fy;
+        b.vx -= fx;
+        b.vy -= fy;
       }
 
       // repulsion
@@ -146,8 +151,10 @@ export function GraphView() {
           const force = (800 * alpha) / dist2;
           const fx = (dx / dist) * force;
           const fy = (dy / dist) * force;
-          a.vx -= fx; a.vy -= fy;
-          b.vx += fx; b.vy += fy;
+          a.vx -= fx;
+          a.vy -= fy;
+          b.vx += fx;
+          b.vy += fy;
         }
       }
 
@@ -263,11 +270,17 @@ export function GraphView() {
                   <div className="absolute left-1/4 top-2/3 h-7 w-7 skeleton rounded-full bg-muted/30" />
                   <div className="absolute left-3/4 top-2/3 h-9 w-9 skeleton rounded-full bg-muted/40" />
                   <div className="absolute left-1/2 top-1/2 h-6 w-6 -translate-x-1/2 skeleton rounded-full bg-muted/20" />
-                  <p className="absolute bottom-0 left-1/2 -translate-x-1/2 text-sm text-muted-foreground">Weaving your brain…</p>
+                  <p className="absolute bottom-0 left-1/2 -translate-x-1/2 text-sm text-muted-foreground">
+                    Weaving your brain…
+                  </p>
                 </div>
               </div>
             ) : allNodes.length === 0 ? (
-              <EmptyState icon="Network" title="No connections yet" description="Link items to each other from the detail panel to see your digital brain bloom." />
+              <EmptyState
+                icon="Network"
+                title="No connections yet"
+                description="Link items to each other from the detail panel to see your digital brain bloom."
+              />
             ) : (
               <svg
                 width={dims.w}
@@ -279,7 +292,10 @@ export function GraphView() {
                   setZoom((z) => Math.max(0.3, Math.min(3, z + delta)));
                 }}
                 onMouseDown={(e) => {
-                  if ((e.target as SVGElement).tagName === "svg" || (e.target as SVGElement).tagName === "rect") {
+                  if (
+                    (e.target as SVGElement).tagName === "svg" ||
+                    (e.target as SVGElement).tagName === "rect"
+                  ) {
                     isDragging.current = true;
                     dragStart.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
                   }
@@ -292,8 +308,12 @@ export function GraphView() {
                     });
                   }
                 }}
-                onMouseUp={() => { isDragging.current = false; }}
-                onMouseLeave={() => { isDragging.current = false; }}
+                onMouseUp={() => {
+                  isDragging.current = false;
+                }}
+                onMouseLeave={() => {
+                  isDragging.current = false;
+                }}
               >
                 <defs>
                   <radialGradient id="bgGlow">
@@ -305,78 +325,118 @@ export function GraphView() {
 
                 {/* zoom/pan group */}
                 <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
-                {/* edges */}
-                <g>
-                  {visibleEdges.map((e) => {
-                    const a = visibleNodes.find((n) => n.id === e.source);
-                    const b = visibleNodes.find((n) => n.id === e.target);
-                    if (!a || !b) return null;
-                    const dimmed = neighborIds && !neighborIds.has(a.id) && !neighborIds.has(b.id);
-                    return (
-                      <line
-                        key={e.id}
-                        x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                        stroke={e.kind === "project" ? b.color : "#a78bfa"}
-                        strokeOpacity={dimmed ? 0.05 : e.kind === "project" ? 0.18 : 0.35}
-                        strokeWidth={e.kind === "project" ? 1 : 1.5}
-                        strokeDasharray={e.kind === "project" ? "3 4" : undefined}
-                      />
-                    );
-                  })}
-                </g>
+                  {/* edges */}
+                  <g>
+                    {visibleEdges.map((e) => {
+                      const a = visibleNodes.find((n) => n.id === e.source);
+                      const b = visibleNodes.find((n) => n.id === e.target);
+                      if (!a || !b) return null;
+                      const dimmed =
+                        neighborIds && !neighborIds.has(a.id) && !neighborIds.has(b.id);
+                      return (
+                        <line
+                          key={e.id}
+                          x1={a.x}
+                          y1={a.y}
+                          x2={b.x}
+                          y2={b.y}
+                          stroke={e.kind === "project" ? b.color : "#a78bfa"}
+                          strokeOpacity={dimmed ? 0.05 : e.kind === "project" ? 0.18 : 0.35}
+                          strokeWidth={e.kind === "project" ? 1 : 1.5}
+                          strokeDasharray={e.kind === "project" ? "3 4" : undefined}
+                        />
+                      );
+                    })}
+                  </g>
 
-                {/* nodes */}
-                <g>
-                  {visibleNodes.map((n) => {
-                    const dimmed = (neighborIds && !neighborIds.has(n.id)) || (searchMatchIds && !searchMatchIds.has(n.id));
-                    const focused = focusId === n.id;
-                    const isSearchMatch = searchMatchIds?.has(n.id);
-                    const isProject = n.kind === "project";
-                    return (
-                      <g
-                        key={n.id}
-                        transform={`translate(${n.x}, ${n.y})`}
-                        className="cursor-pointer transition-opacity"
-                        style={{ opacity: dimmed ? 0.2 : 1 }}
-                        onMouseEnter={() => setHovered(n.id)}
-                        onMouseLeave={() => setHovered(null)}
-                        onClick={() => handleClick(n)}
-                      >
-                        {(focused || hovered === n.id) && (
-                          <circle r={n.r + 8} fill={n.color} opacity={0.15} />
-                        )}
-                        {isSearchMatch && (
-                          <circle r={n.r + 5} fill="none" stroke="#f59e0b" strokeWidth={2} strokeDasharray="3 2" opacity={0.8} />
-                        )}
-                        {isSearchMatch && (
-                          <text textAnchor="middle" dy={-n.r - 12} className="pointer-events-none fill-amber-500 text-[10px] font-semibold">
-                            {truncate(n.title, 22)}
-                          </text>
-                        )}
-                        {isProject ? (
-                          <>
-                            <rect x={-n.r} y={-n.r} width={n.r * 2} height={n.r * 2} rx={4} fill={n.color} stroke="white" strokeWidth={2} />
-                            <text textAnchor="middle" dy={n.r + 14} className="pointer-events-none fill-foreground text-[10px] font-semibold">
-                              {truncate(n.title, 16)}
+                  {/* nodes */}
+                  <g>
+                    {visibleNodes.map((n) => {
+                      const dimmed =
+                        (neighborIds && !neighborIds.has(n.id)) ||
+                        (searchMatchIds && !searchMatchIds.has(n.id));
+                      const focused = focusId === n.id;
+                      const isSearchMatch = searchMatchIds?.has(n.id);
+                      const isProject = n.kind === "project";
+                      return (
+                        <g
+                          key={n.id}
+                          transform={`translate(${n.x}, ${n.y})`}
+                          className="cursor-pointer transition-opacity"
+                          style={{ opacity: dimmed ? 0.2 : 1 }}
+                          onMouseEnter={() => setHovered(n.id)}
+                          onMouseLeave={() => setHovered(null)}
+                          onClick={() => handleClick(n)}
+                        >
+                          {(focused || hovered === n.id) && (
+                            <circle r={n.r + 8} fill={n.color} opacity={0.15} />
+                          )}
+                          {isSearchMatch && (
+                            <circle
+                              r={n.r + 5}
+                              fill="none"
+                              stroke="#f59e0b"
+                              strokeWidth={2}
+                              strokeDasharray="3 2"
+                              opacity={0.8}
+                            />
+                          )}
+                          {isSearchMatch && (
+                            <text
+                              textAnchor="middle"
+                              dy={-n.r - 12}
+                              className="pointer-events-none fill-amber-500 text-[10px] font-semibold"
+                            >
+                              {truncate(n.title, 22)}
                             </text>
-                          </>
-                        ) : (
-                          <>
-                            <circle r={n.r} fill={n.color} stroke="white" strokeWidth={1.5} />
-                            {(hovered === n.id || focused) && (
-                              <text textAnchor="middle" dy={-n.r - 8} className="pointer-events-none fill-foreground text-[10px] font-medium">
-                                {truncate(n.title, 22)}
+                          )}
+                          {isProject ? (
+                            <>
+                              <rect
+                                x={-n.r}
+                                y={-n.r}
+                                width={n.r * 2}
+                                height={n.r * 2}
+                                rx={4}
+                                fill={n.color}
+                                stroke="white"
+                                strokeWidth={2}
+                              />
+                              <text
+                                textAnchor="middle"
+                                dy={n.r + 14}
+                                className="pointer-events-none fill-foreground text-[10px] font-semibold"
+                              >
+                                {truncate(n.title, 16)}
                               </text>
-                            )}
-                          </>
-                        )}
-                        {n.status === "done" && (
-                          <circle r={n.r + 3} fill="none" stroke="#10b981" strokeWidth={1.5} strokeDasharray="2 2" />
-                        )}
-                      </g>
-                    );
-                  })}
-                </g>
+                            </>
+                          ) : (
+                            <>
+                              <circle r={n.r} fill={n.color} stroke="white" strokeWidth={1.5} />
+                              {(hovered === n.id || focused) && (
+                                <text
+                                  textAnchor="middle"
+                                  dy={-n.r - 8}
+                                  className="pointer-events-none fill-foreground text-[10px] font-medium"
+                                >
+                                  {truncate(n.title, 22)}
+                                </text>
+                              )}
+                            </>
+                          )}
+                          {n.status === "done" && (
+                            <circle
+                              r={n.r + 3}
+                              fill="none"
+                              stroke="#10b981"
+                              strokeWidth={1.5}
+                              strokeDasharray="2 2"
+                            />
+                          )}
+                        </g>
+                      );
+                    })}
+                  </g>
                 </g>
                 {/* /zoom-pan group */}
               </svg>
@@ -384,9 +444,15 @@ export function GraphView() {
 
             {!isLoading && allNodes.length > 0 && (
               <div className="pointer-events-none absolute bottom-3 left-3 flex gap-2 text-[11px] text-muted-foreground">
-                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">{visibleNodes.filter((n) => n.kind === "item").length} items</span>
-                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">{visibleNodes.filter((n) => n.kind === "project").length} projects</span>
-                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">{visibleEdges.length} connections</span>
+                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">
+                  {visibleNodes.filter((n) => n.kind === "item").length} items
+                </span>
+                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">
+                  {visibleNodes.filter((n) => n.kind === "project").length} projects
+                </span>
+                <span className="rounded-md bg-background/80 px-2 py-1 backdrop-blur">
+                  {visibleEdges.length} connections
+                </span>
               </div>
             )}
 
@@ -408,7 +474,10 @@ export function GraphView() {
                   <Icon name="Minus" className="h-4 w-4" />
                 </button>
                 <button
-                  onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+                  onClick={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-border/60 bg-background/80 text-foreground shadow-sm backdrop-blur transition-all hover:bg-background"
                   title="Reset view"
                 >
@@ -426,7 +495,10 @@ export function GraphView() {
           {/* Search */}
           <SectionCard className="p-3" bodyClassName="p-0">
             <div className="relative">
-              <Icon name="Search" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Icon
+                name="Search"
+                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              />
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -444,7 +516,8 @@ export function GraphView() {
             </div>
             {searchMatchIds && (
               <p className="mt-2 text-[10px] text-muted-foreground">
-                {searchMatchIds.size} match{searchMatchIds.size !== 1 ? "es" : ""} · non-matches dimmed
+                {searchMatchIds.size} match{searchMatchIds.size !== 1 ? "es" : ""} · non-matches
+                dimmed
               </p>
             )}
           </SectionCard>
@@ -488,7 +561,9 @@ export function GraphView() {
                       }}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-all",
-                        on ? "border-transparent text-white" : "border-border/60 text-muted-foreground hover:bg-muted",
+                        on
+                          ? "border-transparent text-white"
+                          : "border-border/60 text-muted-foreground hover:bg-muted",
                       )}
                       style={on ? { background: t.color } : {}}
                     >
@@ -498,7 +573,10 @@ export function GraphView() {
                   );
                 })}
                 {filterKinds.size > 0 && (
-                  <button onClick={() => setFilterKinds(new Set())} className="text-xs text-muted-foreground underline">
+                  <button
+                    onClick={() => setFilterKinds(new Set())}
+                    className="text-xs text-muted-foreground underline"
+                  >
                     clear
                   </button>
                 )}
@@ -508,7 +586,8 @@ export function GraphView() {
               </p>
               <div className="mt-2 space-y-1 text-[10px] text-muted-foreground/70">
                 <div className="flex items-center gap-1.5">
-                  <kbd className="rounded border border-border bg-muted px-1">+</kbd>/<kbd className="rounded border border-border bg-muted px-1">−</kbd> zoom
+                  <kbd className="rounded border border-border bg-muted px-1">+</kbd>/
+                  <kbd className="rounded border border-border bg-muted px-1">−</kbd> zoom
                   <span className="mx-1">·</span>
                   <kbd className="rounded border border-border bg-muted px-1">0</kbd> reset
                 </div>

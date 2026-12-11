@@ -20,17 +20,28 @@ const BREATH_CYCLE: { phase: BreathPhase; label: string; secs: number }[] = [
 
 export function SanctuaryView() {
   const { openItemDetail, openItemEditor, setView, openJournalEditor } = useLifeOS();
-  const { data, isLoading } = useItems({ type: "affirmation,vision,journal", status: "active,done" });
+  const { data, isLoading } = useItems({
+    type: "affirmation,vision,journal",
+    status: "active,done",
+  });
   const toggleHabit = useToggleHabit();
 
   const affirmations = (data?.items || []).filter((i) => i.type === "affirmation");
   const visions = (data?.items || []).filter((i) => i.type === "vision");
-  const journals = (data?.items || []).filter((i) => i.type === "journal")
-    .sort((a, b) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
+  const journals = (data?.items || [])
+    .filter((i) => i.type === "journal")
+    .sort(
+      (a, b) =>
+        new Date(b.scheduledAt || b.createdAt).getTime() -
+        new Date(a.scheduledAt || a.createdAt).getTime(),
+    );
 
   // Daily affirmation — rotate by day of year
-  const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
-  const dailyAffirmation = affirmations.length > 0 ? affirmations[dayOfYear % affirmations.length] : null;
+  const dayOfYear = Math.floor(
+    (Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000,
+  );
+  const dailyAffirmation =
+    affirmations.length > 0 ? affirmations[dayOfYear % affirmations.length] : null;
 
   // Breathing exercise state
   const [breathing, setBreathing] = useState(false);
@@ -64,7 +75,9 @@ export function SanctuaryView() {
       ? 1
       : currentBreath.phase === "exhale"
         ? 0.4
-        : breathPhase === 1 ? 1 : 0.4
+        : breathPhase === 1
+          ? 1
+          : 0.4
     : 0.6;
 
   if (isLoading) {
@@ -77,10 +90,20 @@ export function SanctuaryView() {
           color="#a78bfa"
           actions={
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => openJournalEditor(null)} className="gap-1.5 border-violet-500/30 text-violet-600 hover:bg-violet-500/10">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openJournalEditor(null)}
+                className="gap-1.5 border-violet-500/30 text-violet-600 hover:bg-violet-500/10"
+              >
                 <Icon name="PenLine" className="h-3.5 w-3.5" /> Write journal
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setView("life")} className="gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setView("life")}
+                className="gap-1.5"
+              >
                 <Icon name="ArrowLeft" className="h-3.5 w-3.5" /> Back
               </Button>
             </div>
@@ -104,8 +127,12 @@ export function SanctuaryView() {
           {/* Breathing exercise — renders immediately, no skeleton needed */}
           <SectionCard className="overflow-hidden">
             <div className="flex flex-col items-center justify-center py-8">
-              <h3 className="mb-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Box Breathing</h3>
-              <p className="mb-8 text-xs text-muted-foreground">4-4-6-2 pattern to calm your nervous system</p>
+              <h3 className="mb-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                Box Breathing
+              </h3>
+              <p className="mb-8 text-xs text-muted-foreground">
+                4-4-6-2 pattern to calm your nervous system
+              </p>
               <div className="h-40 w-40 skeleton rounded-full bg-muted/30" />
               <div className="mt-8 h-10 w-36 skeleton rounded-lg bg-muted/40" />
             </div>
@@ -115,7 +142,10 @@ export function SanctuaryView() {
           <SectionCard title="Your visions" icon="Eye">
             <div className="space-y-3">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="rounded-xl border border-border/40 bg-gradient-to-br from-violet-500/5 to-transparent p-4">
+                <div
+                  key={i}
+                  className="rounded-xl border border-border/40 bg-gradient-to-br from-violet-500/5 to-transparent p-4"
+                >
                   <div className="flex items-start gap-3">
                     <div className="h-8 w-8 skeleton rounded-lg bg-muted/40" />
                     <div className="flex-1 space-y-2">
@@ -157,7 +187,12 @@ export function SanctuaryView() {
         color="#a78bfa"
         actions={
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => openJournalEditor(null)} className="gap-1.5 border-violet-500/30 text-violet-600 hover:bg-violet-500/10">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => openJournalEditor(null)}
+              className="gap-1.5 border-violet-500/30 text-violet-600 hover:bg-violet-500/10"
+            >
               <Icon name="PenLine" className="h-3.5 w-3.5" /> Write journal
             </Button>
             <Button variant="outline" size="sm" onClick={() => setView("life")} className="gap-1.5">
@@ -177,7 +212,9 @@ export function SanctuaryView() {
           <div className="pointer-events-none absolute -left-16 -top-16 h-48 w-48 rounded-full bg-violet-500/10 blur-3xl" />
           <div className="pointer-events-none absolute -bottom-16 -right-16 h-48 w-48 rounded-full bg-fuchsia-500/10 blur-3xl" />
           <div className="relative">
-            <p className="text-xs font-semibold uppercase tracking-widest text-violet-500">Today's affirmation</p>
+            <p className="text-xs font-semibold uppercase tracking-widest text-violet-500">
+              Today's affirmation
+            </p>
             <motion.blockquote
               key={dailyAffirmation.id}
               initial={{ opacity: 0 }}
@@ -190,10 +227,22 @@ export function SanctuaryView() {
               <p className="mt-3 text-sm text-muted-foreground">{dailyAffirmation.content}</p>
             )}
             <div className="mt-5 flex justify-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => openItemDetail(dailyAffirmation.id)} className="gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openItemDetail(dailyAffirmation.id)}
+                className="gap-1.5"
+              >
                 <Icon name="Heart" className="h-3.5 w-3.5" /> Reflect on this
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => openItemEditor({ type: "affirmation", domainId: dailyAffirmation.domainId })} className="gap-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  openItemEditor({ type: "affirmation", domainId: dailyAffirmation.domainId })
+                }
+                className="gap-1.5"
+              >
                 <Icon name="Plus" className="h-3.5 w-3.5" /> Add affirmation
               </Button>
             </div>
@@ -207,7 +256,9 @@ export function SanctuaryView() {
           <div className="relative flex flex-col items-center justify-center py-8">
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-cyan-500/5 to-transparent" />
             <h3 className="relative mb-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-              {breathing ? `${cycleCount} cycle${cycleCount !== 1 ? "s" : ""} complete` : "Box Breathing"}
+              {breathing
+                ? `${cycleCount} cycle${cycleCount !== 1 ? "s" : ""} complete`
+                : "Box Breathing"}
             </h3>
             <p className="relative mb-8 text-xs text-muted-foreground">
               {breathing ? "Follow the circle" : "4-4-6-2 pattern to calm your nervous system"}
@@ -252,7 +303,10 @@ export function SanctuaryView() {
 
             <div className="relative mt-8">
               {!breathing ? (
-                <Button onClick={() => setBreathing(true)} className="gap-2 bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white">
+                <Button
+                  onClick={() => setBreathing(true)}
+                  className="gap-2 bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white"
+                >
                   <Icon name="Play" className="h-4 w-4" /> Begin breathing
                 </Button>
               ) : (
@@ -265,16 +319,32 @@ export function SanctuaryView() {
         </SectionCard>
 
         {/* Vision Board */}
-        <SectionCard title="Your visions" icon="Eye" action={
-          <Button variant="ghost" size="sm" onClick={() => openItemEditor({ type: "vision" })} className="gap-1">
-            <Icon name="Plus" className="h-3.5 w-3.5" /> Add
-          </Button>
-        }>
+        <SectionCard
+          title="Your visions"
+          icon="Eye"
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => openItemEditor({ type: "vision" })}
+              className="gap-1"
+            >
+              <Icon name="Plus" className="h-3.5 w-3.5" /> Add
+            </Button>
+          }
+        >
           {visions.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 text-center">
               <Icon name="Eye" className="mb-2 h-8 w-8 text-muted-foreground/40" />
-              <p className="text-sm text-muted-foreground">What do you want your life to look like?</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => openItemEditor({ type: "vision" })}>
+              <p className="text-sm text-muted-foreground">
+                What do you want your life to look like?
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() => openItemEditor({ type: "vision" })}
+              >
                 Write a vision
               </Button>
             </div>
@@ -296,10 +366,15 @@ export function SanctuaryView() {
                     <div className="min-w-0 flex-1">
                       <h4 className="text-sm font-semibold">{v.title}</h4>
                       {v.content && (
-                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{v.content}</p>
+                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                          {v.content}
+                        </p>
                       )}
                     </div>
-                    <Icon name="ArrowUpRight" className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                    <Icon
+                      name="ArrowUpRight"
+                      className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                    />
                   </div>
                 </motion.button>
               ))}
@@ -309,19 +384,33 @@ export function SanctuaryView() {
       </div>
 
       {/* Recent journal entries */}
-      <SectionCard title="Recent reflections" icon="BookHeart" action={
-        <Button variant="ghost" size="sm" onClick={() => openJournalEditor(null)} className="gap-1 text-violet-600 hover:bg-violet-500/10">
-          <Icon name="PenLine" className="h-3.5 w-3.5" /> Write
-        </Button>
-      }>
+      <SectionCard
+        title="Recent reflections"
+        icon="BookHeart"
+        action={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => openJournalEditor(null)}
+            className="gap-1 text-violet-600 hover:bg-violet-500/10"
+          >
+            <Icon name="PenLine" className="h-3.5 w-3.5" /> Write
+          </Button>
+        }
+      >
         {journals.length === 0 ? (
           <div className="flex flex-col items-center py-10 text-center">
-            <button onClick={() => openJournalEditor(null)} className="group flex flex-col items-center">
+            <button
+              onClick={() => openJournalEditor(null)}
+              className="group flex flex-col items-center"
+            >
               <span className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-violet-500/10 text-violet-500 transition-all group-hover:scale-105 group-hover:bg-violet-500/20">
                 <Icon name="PenLine" className="h-6 w-6" />
               </span>
               <p className="text-sm font-medium">Start your first journal entry</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">A full-page editor with rich text formatting awaits.</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                A full-page editor with rich text formatting awaits.
+              </p>
             </button>
           </div>
         ) : (
@@ -339,7 +428,10 @@ export function SanctuaryView() {
                   <Icon name="Calendar" className="h-3 w-3" />
                   {fmtDate(j.scheduledAt || j.createdAt, "EEE, MMM d · p")}
                   {j.project && (
-                    <span className="inline-flex items-center gap-1" style={{ color: j.project.color }}>
+                    <span
+                      className="inline-flex items-center gap-1"
+                      style={{ color: j.project.color }}
+                    >
                       · {j.project.name}
                     </span>
                   )}

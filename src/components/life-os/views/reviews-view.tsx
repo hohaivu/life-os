@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import { useReviews, useCreateReview, useUpdateReview, useDeleteReview, useItems, useInbox } from "@/lib/hooks";
+import {
+  useReviews,
+  useCreateReview,
+  useUpdateReview,
+  useDeleteReview,
+  useItems,
+  useInbox,
+} from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard, EmptyState } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -16,9 +23,7 @@ import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  Tabs, TabsList, TabsTrigger, TabsContent,
-} from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import type { ReviewDTO } from "@/types/life-os";
 
 interface ReviewFormState {
@@ -48,7 +53,10 @@ export function ReviewsView() {
         icon="NotebookPen"
         color="#a78bfa"
         actions={
-          <Button onClick={() => setDrafting(true)} className="gap-1.5 bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white">
+          <Button
+            onClick={() => setDrafting(true)}
+            className="gap-1.5 bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white"
+          >
             <Icon name="NotebookPen" className="h-4 w-4" /> New reflection
           </Button>
         }
@@ -61,8 +69,12 @@ export function ReviewsView() {
         }}
       >
         <TabsList className="grid w-full max-w-xs grid-cols-2">
-          <TabsTrigger value="daily" className="gap-1.5"><Icon name="Sun" className="h-3.5 w-3.5" /> Daily</TabsTrigger>
-          <TabsTrigger value="weekly" className="gap-1.5"><Icon name="CalendarRange" className="h-3.5 w-3.5" /> Weekly</TabsTrigger>
+          <TabsTrigger value="daily" className="gap-1.5">
+            <Icon name="Sun" className="h-3.5 w-3.5" /> Daily
+          </TabsTrigger>
+          <TabsTrigger value="weekly" className="gap-1.5">
+            <Icon name="CalendarRange" className="h-3.5 w-3.5" /> Weekly
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value={tab} className="mt-6">
@@ -91,12 +103,18 @@ export function ReviewsView() {
             <EmptyState
               icon="NotebookPen"
               title={`No ${tab} reviews yet`}
-              description={tab === "daily" ? "End each day with a few minutes of reflection. Wins, challenges, gratitude, and a focus for tomorrow." : "Once a week, clear the inbox, check project health, and set priorities for the week ahead."}
+              description={
+                tab === "daily"
+                  ? "End each day with a few minutes of reflection. Wins, challenges, gratitude, and a focus for tomorrow."
+                  : "Once a week, clear the inbox, check project health, and set priorities for the week ahead."
+              }
               action={{ label: "Start reflection", onClick: () => setDrafting(true) }}
             />
           ) : (
             <div className="space-y-4">
-              {reviews.map((r) => <ReviewCard key={r.id} review={r} onOpenItem={openItemDetail} />)}
+              {reviews.map((r) => (
+                <ReviewCard key={r.id} review={r} onOpenItem={openItemDetail} />
+              ))}
             </div>
           )}
         </TabsContent>
@@ -113,9 +131,14 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
   const prompts = REVIEW_PROMPTS[type];
 
   const [form, setForm] = useState<ReviewFormState>({
-    wins: "", challenges: "", learnings: "", gratitude: "", notes: "",
+    wins: "",
+    challenges: "",
+    learnings: "",
+    gratitude: "",
+    notes: "",
     priorities: ["", "", ""],
-    mood: 3, energy: 3,
+    mood: 3,
+    energy: 3,
   });
 
   function set<K extends keyof ReviewFormState>(k: K, v: ReviewFormState[K]) {
@@ -134,10 +157,14 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
       type,
       date: new Date().toISOString(),
       status: "completed",
-      wins: form.wins, challenges: form.challenges, learnings: form.learnings,
-      gratitude: form.gratitude, notes: form.notes,
+      wins: form.wins,
+      challenges: form.challenges,
+      learnings: form.learnings,
+      gratitude: form.gratitude,
+      notes: form.notes,
       priorities: form.priorities.filter((p) => p.trim()),
-      mood: form.mood, energy: form.energy,
+      mood: form.mood,
+      energy: form.energy,
     });
     notify.success(`${type === "daily" ? "Daily" : "Weekly"} reflection saved`);
     onDone();
@@ -149,15 +176,23 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       {type === "weekly" && (inboxCount > 0 || openTasks > 0) && (
-        <SectionCard title="Weekly maintenance checklist" icon="ListChecks" className="mb-4 bg-amber-500/5">
+        <SectionCard
+          title="Weekly maintenance checklist"
+          icon="ListChecks"
+          className="mb-4 bg-amber-500/5"
+        >
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="flex items-center gap-2 rounded-lg border border-border/60 p-2.5">
               <Icon name="Inbox" className="h-4 w-4 text-amber-500" />
-              <span className="flex-1 text-sm">{inboxCount} item{inboxCount !== 1 ? "s" : ""} in inbox</span>
+              <span className="flex-1 text-sm">
+                {inboxCount} item{inboxCount !== 1 ? "s" : ""} in inbox
+              </span>
             </div>
             <div className="flex items-center gap-2 rounded-lg border border-border/60 p-2.5">
               <Icon name="CheckSquare" className="h-4 w-4 text-emerald-500" />
-              <span className="flex-1 text-sm">{openTasks} open task{openTasks !== 1 ? "s" : ""}</span>
+              <span className="flex-1 text-sm">
+                {openTasks} open task{openTasks !== 1 ? "s" : ""}
+              </span>
             </div>
           </div>
         </SectionCard>
@@ -170,7 +205,14 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
             <div>
               <Label className="mb-2 block text-xs font-medium text-muted-foreground">Mood</Label>
               <div className="flex items-center gap-3">
-                <Slider value={[form.mood]} onValueChange={(v) => set("mood", v[0])} min={1} max={5} step={1} className="flex-1" />
+                <Slider
+                  value={[form.mood]}
+                  onValueChange={(v) => set("mood", v[0])}
+                  min={1}
+                  max={5}
+                  step={1}
+                  className="flex-1"
+                />
                 <span className="w-16 text-right text-sm font-semibold">
                   {["", "Low", "Meh", "Okay", "Good", "Great"][form.mood]}
                 </span>
@@ -179,7 +221,14 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
             <div>
               <Label className="mb-2 block text-xs font-medium text-muted-foreground">Energy</Label>
               <div className="flex items-center gap-3">
-                <Slider value={[form.energy]} onValueChange={(v) => set("energy", v[0])} min={1} max={5} step={1} className="flex-1" />
+                <Slider
+                  value={[form.energy]}
+                  onValueChange={(v) => set("energy", v[0])}
+                  min={1}
+                  max={5}
+                  step={1}
+                  className="flex-1"
+                />
                 <span className="w-16 text-right text-sm font-semibold">
                   {["", "Drained", "Low", "Steady", "Strong", "Charged"][form.energy]}
                 </span>
@@ -187,10 +236,38 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
             </div>
           </div>
 
-          <ReviewField label={prompts.wins} icon="Trophy" color="#f59e0b" value={form.wins} onChange={(v) => set("wins", v)} placeholder="Even small wins count…" />
-          <ReviewField label={prompts.challenges} icon="AlertCircle" color="#f43f5e" value={form.challenges} onChange={(v) => set("challenges", v)} placeholder="What got in the way?" />
-          <ReviewField label={prompts.learnings} icon="Lightbulb" color="#3b82f6" value={form.learnings} onChange={(v) => set("learnings", v)} placeholder="A lesson, an insight…" />
-          <ReviewField label={prompts.gratitude} icon="Heart" color="#ec4899" value={form.gratitude} onChange={(v) => set("gratitude", v)} placeholder="Who or what are you thankful for?" />
+          <ReviewField
+            label={prompts.wins}
+            icon="Trophy"
+            color="#f59e0b"
+            value={form.wins}
+            onChange={(v) => set("wins", v)}
+            placeholder="Even small wins count…"
+          />
+          <ReviewField
+            label={prompts.challenges}
+            icon="AlertCircle"
+            color="#f43f5e"
+            value={form.challenges}
+            onChange={(v) => set("challenges", v)}
+            placeholder="What got in the way?"
+          />
+          <ReviewField
+            label={prompts.learnings}
+            icon="Lightbulb"
+            color="#3b82f6"
+            value={form.learnings}
+            onChange={(v) => set("learnings", v)}
+            placeholder="A lesson, an insight…"
+          />
+          <ReviewField
+            label={prompts.gratitude}
+            icon="Heart"
+            color="#ec4899"
+            value={form.gratitude}
+            onChange={(v) => set("gratitude", v)}
+            placeholder="Who or what are you thankful for?"
+          />
 
           {/* Priorities */}
           <div>
@@ -201,17 +278,32 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
             <div className="space-y-2">
               {form.priorities.map((p, i) => (
                 <div key={i} className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-xs font-bold text-emerald-600">{i + 1}</span>
-                  <Input value={p} onChange={(e) => setPriority(i, e.target.value)} placeholder={`Priority ${i + 1}`} />
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-xs font-bold text-emerald-600">
+                    {i + 1}
+                  </span>
+                  <Input
+                    value={p}
+                    onChange={(e) => setPriority(i, e.target.value)}
+                    placeholder={`Priority ${i + 1}`}
+                  />
                 </div>
               ))}
             </div>
           </div>
 
-          <ReviewField label="Anything else?" icon="PenLine" color="#71717a" value={form.notes} onChange={(v) => set("notes", v)} placeholder="Free-form notes…" />
+          <ReviewField
+            label="Anything else?"
+            icon="PenLine"
+            color="#71717a"
+            value={form.notes}
+            onChange={(v) => set("notes", v)}
+            placeholder="Free-form notes…"
+          />
 
           <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
-            <Button variant="ghost" onClick={onDone}>Cancel</Button>
+            <Button variant="ghost" onClick={onDone}>
+              Cancel
+            </Button>
             <Button onClick={save} disabled={create.isPending} className="gap-1.5">
               <Icon name="Save" className="h-4 w-4" /> Save reflection
             </Button>
@@ -222,19 +314,44 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
   );
 }
 
-function ReviewField({ label, icon, color, value, onChange, placeholder }: { label: string; icon: string; color: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+function ReviewField({
+  label,
+  icon,
+  color,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  icon: string;
+  color: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
   return (
     <div>
       <Label className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
         <Icon name={icon} className="h-3.5 w-3.5" style={{ color }} />
         {label}
       </Label>
-      <Textarea rows={2} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <Textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+      />
     </div>
   );
 }
 
-function ReviewCard({ review, onOpenItem }: { review: ReviewDTO; onOpenItem: (id: string) => void }) {
+function ReviewCard({
+  review,
+  onOpenItem,
+}: {
+  review: ReviewDTO;
+  onOpenItem: (id: string) => void;
+}) {
   const del = useDeleteReview();
   const [expanded, setExpanded] = useState(false);
   const date = new Date(review.date);
@@ -245,18 +362,34 @@ function ReviewCard({ review, onOpenItem }: { review: ReviewDTO; onOpenItem: (id
   return (
     <motion.div layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
       <SectionCard className="overflow-hidden">
-        <button onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 text-left">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${moodColors[moodIdx] || "#a78bfa"}1a`, color: moodColors[moodIdx] || "#a78bfa" }}>
+        <button
+          onClick={() => setExpanded((e) => !e)}
+          className="flex w-full items-center gap-3 text-left"
+        >
+          <span
+            className="flex h-10 w-10 items-center justify-center rounded-xl"
+            style={{
+              background: `${moodColors[moodIdx] || "#a78bfa"}1a`,
+              color: moodColors[moodIdx] || "#a78bfa",
+            }}
+          >
             <Icon name={moodIcons[moodIdx] || "Smile"} className="h-5 w-5" />
           </span>
           <div className="flex-1">
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-semibold capitalize">{review.type} reflection</h3>
-              <Badge variant="secondary" className="text-[10px]">{fmtDate(date, "EEE, MMM d")}</Badge>
+              <Badge variant="secondary" className="text-[10px]">
+                {fmtDate(date, "EEE, MMM d")}
+              </Badge>
             </div>
-            {review.wins && <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{review.wins}</p>}
+            {review.wins && (
+              <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{review.wins}</p>
+            )}
           </div>
-          <Icon name={expanded ? "ChevronUp" : "ChevronDown"} className="h-4 w-4 text-muted-foreground" />
+          <Icon
+            name={expanded ? "ChevronUp" : "ChevronDown"}
+            className="h-4 w-4 text-muted-foreground"
+          />
         </button>
 
         <AnimatePresence>
@@ -268,27 +401,69 @@ function ReviewCard({ review, onOpenItem }: { review: ReviewDTO; onOpenItem: (id
               className="overflow-hidden"
             >
               <div className="mt-4 space-y-3 border-t border-border/60 pt-4">
-                {review.wins && <ReviewBlock label="Wins" icon="Trophy" color="#f59e0b" text={review.wins} />}
-                {review.challenges && <ReviewBlock label="Challenges" icon="AlertCircle" color="#f43f5e" text={review.challenges} />}
-                {review.learnings && <ReviewBlock label="Learnings" icon="Lightbulb" color="#3b82f6" text={review.learnings} />}
-                {review.gratitude && <ReviewBlock label="Gratitude" icon="Heart" color="#ec4899" text={review.gratitude} />}
+                {review.wins && (
+                  <ReviewBlock label="Wins" icon="Trophy" color="#f59e0b" text={review.wins} />
+                )}
+                {review.challenges && (
+                  <ReviewBlock
+                    label="Challenges"
+                    icon="AlertCircle"
+                    color="#f43f5e"
+                    text={review.challenges}
+                  />
+                )}
+                {review.learnings && (
+                  <ReviewBlock
+                    label="Learnings"
+                    icon="Lightbulb"
+                    color="#3b82f6"
+                    text={review.learnings}
+                  />
+                )}
+                {review.gratitude && (
+                  <ReviewBlock
+                    label="Gratitude"
+                    icon="Heart"
+                    color="#ec4899"
+                    text={review.gratitude}
+                  />
+                )}
                 {review.priorities && review.priorities.length > 0 && (
                   <div>
                     <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       <Icon name="Target" className="h-3 w-3 text-emerald-500" /> Priorities
                     </p>
                     <ol className="ml-4 list-decimal space-y-1 text-sm">
-                      {review.priorities.map((p, i) => <li key={i}>{p}</li>)}
+                      {review.priorities.map((p, i) => (
+                        <li key={i}>{p}</li>
+                      ))}
                     </ol>
                   </div>
                 )}
-                {review.notes && <ReviewBlock label="Notes" icon="PenLine" color="#71717a" text={review.notes} />}
+                {review.notes && (
+                  <ReviewBlock label="Notes" icon="PenLine" color="#71717a" text={review.notes} />
+                )}
                 <div className="flex items-center justify-between pt-2">
                   <div className="flex gap-3 text-xs text-muted-foreground">
-                    {review.mood != null && review.mood > 0 && <span>Mood {["", "Low", "Meh", "Okay", "Good", "Great"][review.mood]}</span>}
-                    {review.energy != null && review.energy > 0 && <span>Energy {["", "Drained", "Low", "Steady", "Strong", "Charged"][review.energy]}</span>}
+                    {review.mood != null && review.mood > 0 && (
+                      <span>Mood {["", "Low", "Meh", "Okay", "Good", "Great"][review.mood]}</span>
+                    )}
+                    {review.energy != null && review.energy > 0 && (
+                      <span>
+                        Energy{" "}
+                        {["", "Drained", "Low", "Steady", "Strong", "Charged"][review.energy]}
+                      </span>
+                    )}
                   </div>
-                  <Button variant="ghost" size="sm" className="text-rose-500 hover:text-rose-600" onClick={() => { del.mutate(review.id); notify.success("Deleted"); }}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-rose-500 hover:text-rose-600"
+                    onClick={() => {
+                      del.mutate(review.id);
+                      notify.success("Deleted");
+                    }}
+                  >
                     <Icon name="Trash2" className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -301,7 +476,17 @@ function ReviewCard({ review, onOpenItem }: { review: ReviewDTO; onOpenItem: (id
   );
 }
 
-function ReviewBlock({ label, icon, color, text }: { label: string; icon: string; color: string; text: string }) {
+function ReviewBlock({
+  label,
+  icon,
+  color,
+  text,
+}: {
+  label: string;
+  icon: string;
+  color: string;
+  text: string;
+}) {
   return (
     <div>
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">

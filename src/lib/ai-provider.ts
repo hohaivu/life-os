@@ -3,7 +3,6 @@ import ZAI, { type ChatMessage } from "z-ai-web-dev-sdk";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import { getUserFromRequest } from "./auth-utils";
-import type { NextRequest } from "next/server";
 
 export interface AIPrefs {
   aiEnabled: boolean;
@@ -29,7 +28,7 @@ const DEFAULT_PREFS: AIPrefs = {
   aiModel: "",
 };
 
-export async function getAIPrefs(req: NextRequest): Promise<AIPrefs> {
+export async function getAIPrefs(req: Request): Promise<AIPrefs> {
   const session = await getUserFromRequest(req);
   if (!session) return DEFAULT_PREFS;
 
@@ -40,10 +39,7 @@ export async function getAIPrefs(req: NextRequest): Promise<AIPrefs> {
   return parsed ? { ...DEFAULT_PREFS, ...parsed } : DEFAULT_PREFS;
 }
 
-export async function aiChatCompletion(
-  prefs: AIPrefs,
-  messages: ChatMessage[],
-): Promise<string> {
+export async function aiChatCompletion(prefs: AIPrefs, messages: ChatMessage[]): Promise<string> {
   if (!prefs.aiEnabled) throw new Error("AI features are disabled");
 
   if (prefs.aiProvider === "z-ai-sdk" || (!prefs.aiApiKey && !prefs.aiBaseUrl)) {

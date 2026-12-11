@@ -123,7 +123,15 @@ export function DashboardView() {
 
   const today = new Date();
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+  const endOfToday = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
   const todayKey = format(today, "yyyy-MM-dd");
   const currentMonth = format(today, "yyyy-MM");
 
@@ -137,7 +145,11 @@ export function DashboardView() {
   const updateItem = useUpdateItem();
 
   const greeting =
-    today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening";
+    today.getHours() < 12
+      ? "Good morning"
+      : today.getHours() < 18
+        ? "Good afternoon"
+        : "Good evening";
 
   const tasks = todayData?.items || [];
   const tasksToday = tasks.filter((t) => {
@@ -145,7 +157,9 @@ export function DashboardView() {
     const d = new Date(t.dueDate);
     return d >= startOfToday && d <= endOfToday;
   });
-  const needsReplan = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done");
+  const needsReplan = tasks.filter(
+    (t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done",
+  );
   const upcoming = tasks
     .filter((t) => t.dueDate && new Date(t.dueDate) > endOfToday)
     .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
@@ -158,8 +172,14 @@ export function DashboardView() {
     : 999;
 
   // Finance monthly remaining budget (or net if no budgets configured)
-  const totalBudgetLimit = (financeSummary?.budgets || []).reduce((s, b) => s + (b.limitAmount || 0), 0);
-  const totalBudgetRemaining = (financeSummary?.budgets || []).reduce((s, b) => s + (b.remaining || 0), 0);
+  const totalBudgetLimit = (financeSummary?.budgets || []).reduce(
+    (s, b) => s + (b.limitAmount || 0),
+    0,
+  );
+  const totalBudgetRemaining = (financeSummary?.budgets || []).reduce(
+    (s, b) => s + (b.remaining || 0),
+    0,
+  );
   const financePulseText =
     totalBudgetLimit > 0
       ? `${formatCurrency(totalBudgetRemaining, financeSummary?.currency || currency)} left`
@@ -168,7 +188,15 @@ export function DashboardView() {
         : "Monthly view";
 
   function handleSnoozeTomorrow(task: ItemDTO) {
-    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 9, 0, 0, 0);
+    const tomorrow = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() + 1,
+      9,
+      0,
+      0,
+      0,
+    );
     updateItem.mutate(
       {
         id: task.id,
@@ -187,7 +215,10 @@ export function DashboardView() {
       { type: "reflow_slipped" },
       {
         onSuccess: (res) => {
-          notify.success("AI đã tạo đề xuất xếp lại lịch", res.pendingActions?.length ? "Xem & duyệt ở bảng phía trên" : undefined);
+          notify.success(
+            "AI đã tạo đề xuất xếp lại lịch",
+            res.pendingActions?.length ? "Xem & duyệt ở bảng phía trên" : undefined,
+          );
         },
         onError: (err) => notify.error(getErrorMessage(err, "Không thể gọi AI xếp lại lịch")),
       },
@@ -206,7 +237,10 @@ export function DashboardView() {
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5">
+            <div
+              key={i}
+              className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5"
+            >
               <div className="skeleton h-8 w-8 shrink-0 rounded-lg" />
               <div className="flex-1 space-y-1.5">
                 <div className="skeleton h-5 w-10 rounded" />
@@ -229,7 +263,9 @@ export function DashboardView() {
       >
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{greeting}.</p>
+            <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+              {greeting}.
+            </p>
             <h1 className="mt-1 text-3xl font-semibold tracking-tight">
               {tasksToday.length > 0
                 ? `You have ${tasksToday.length} task${tasksToday.length > 1 ? "s" : ""} due today.`
@@ -238,7 +274,11 @@ export function DashboardView() {
                   : "Your day is open. What matters most?"}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              {today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+              {today.toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })}
               {stats?.completedToday ? ` · ${stats.completedToday} completed today` : ""}
             </p>
           </div>
@@ -276,7 +316,10 @@ export function DashboardView() {
                   Cần xếp lại lịch ({needsReplan.length})
                   <Icon
                     name="ChevronDown"
-                    className={cn("h-4 w-4 text-muted-foreground transition-transform", replanOpen && "rotate-180")}
+                    className={cn(
+                      "h-4 w-4 text-muted-foreground transition-transform",
+                      replanOpen && "rotate-180",
+                    )}
                   />
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -345,16 +388,36 @@ export function DashboardView() {
       {/* Stat pills */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <button onClick={() => setView("inbox")} className="text-left">
-          <StatPill label="In inbox" value={stats?.inboxCount ?? "—"} color="#f59e0b" icon="Inbox" />
+          <StatPill
+            label="In inbox"
+            value={stats?.inboxCount ?? "—"}
+            color="#f59e0b"
+            icon="Inbox"
+          />
         </button>
         <button onClick={() => setView("agenda")} className="text-left">
-          <StatPill label="Due today" value={stats?.tasksToday ?? "—"} color="#10b981" icon="CalendarClock" />
+          <StatPill
+            label="Due today"
+            value={stats?.tasksToday ?? "—"}
+            color="#10b981"
+            icon="CalendarClock"
+          />
         </button>
         <button onClick={() => setReplanOpen((v) => !v)} className="text-left">
-          <StatPill label="Needs re-plan" value={needsReplan.length} color="#f59e0b" icon="RefreshCw" />
+          <StatPill
+            label="Needs re-plan"
+            value={needsReplan.length}
+            color="#f59e0b"
+            icon="RefreshCw"
+          />
         </button>
         <button onClick={() => setView("projects")} className="text-left">
-          <StatPill label="Active projects" value={stats?.activeProjects ?? "—"} color="#06b6d4" icon="FolderKanban" />
+          <StatPill
+            label="Active projects"
+            value={stats?.activeProjects ?? "—"}
+            color="#06b6d4"
+            icon="FolderKanban"
+          />
         </button>
       </div>
 
@@ -386,20 +449,34 @@ export function DashboardView() {
               <div className="space-y-4">
                 {tasksToday.length > 0 && (
                   <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-500">Today</p>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-500">
+                      Today
+                    </p>
                     <div className="space-y-2">
                       {tasksToday.map((t) => (
-                        <ItemCard key={t.id} item={t} showProject onClick={() => openItemDetail(t.id)} />
+                        <ItemCard
+                          key={t.id}
+                          item={t}
+                          showProject
+                          onClick={() => openItemDetail(t.id)}
+                        />
                       ))}
                     </div>
                   </div>
                 )}
                 {upcoming.length > 0 && (
                   <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Coming up</p>
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Coming up
+                    </p>
                     <div className="space-y-2">
                       {upcoming.map((t) => (
-                        <ItemCard key={t.id} item={t} showProject onClick={() => openItemDetail(t.id)} />
+                        <ItemCard
+                          key={t.id}
+                          item={t}
+                          showProject
+                          onClick={() => openItemDetail(t.id)}
+                        />
                       ))}
                     </div>
                   </div>
@@ -412,7 +489,11 @@ export function DashboardView() {
           <SectionCard
             title="Active threads"
             icon="FolderKanban"
-            action={<Button variant="ghost" size="sm" onClick={() => setView("projects")}>View all</Button>}
+            action={
+              <Button variant="ghost" size="sm" onClick={() => setView("projects")}>
+                View all
+              </Button>
+            }
           >
             {projects.length === 0 ? (
               <EmptyState
@@ -436,10 +517,14 @@ export function DashboardView() {
                         className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
                       />
                     </div>
-                    <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{p.description || "No description"}</p>
+                    <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
+                      {p.description || "No description"}
+                    </p>
                     <div className="mt-3">
                       <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span>{p.taskDone}/{p.taskTotal || p.itemCount} done</span>
+                        <span>
+                          {p.taskDone}/{p.taskTotal || p.itemCount} done
+                        </span>
                         <span>{p.progress}%</span>
                       </div>
                       <Progress value={p.progress} className="h-1.5" />
@@ -473,7 +558,8 @@ export function DashboardView() {
           <SectionCard title="4-Domain Pulse" icon="Compass">
             <div className="grid grid-cols-2 gap-2">
               {DOMAINS.map((d) => {
-                const count = stats?.byDomain?.find((b: DomainCount) => b.domain === d.key)?.count || 0;
+                const count =
+                  stats?.byDomain?.find((b: DomainCount) => b.domain === d.key)?.count || 0;
                 const isFinance = d.key === "finance";
                 return (
                   <button
@@ -522,7 +608,9 @@ export function DashboardView() {
               </div>
             ) : (
               <div>
-                <p className="text-sm">You reflected {reviewAge === 0 ? "today" : "yesterday"}. Beautiful.</p>
+                <p className="text-sm">
+                  You reflected {reviewAge === 0 ? "today" : "yesterday"}. Beautiful.
+                </p>
                 {lastReview?.wins && (
                   <p className="mt-2 rounded-lg bg-background/60 p-2 text-xs italic text-muted-foreground">
                     “{lastReview.wins}”

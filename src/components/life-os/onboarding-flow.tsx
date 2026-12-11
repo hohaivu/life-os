@@ -81,7 +81,12 @@ export function OnboardingFlow() {
   const current = STEPS[step];
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) skip(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) skip();
+      }}
+    >
       <DialogContent className="max-w-md overflow-hidden p-0">
         <DialogHeader className="sr-only">
           <DialogTitle>Welcome to Life OS</DialogTitle>
@@ -139,11 +144,21 @@ export function OnboardingFlow() {
               </div>
               <div className="flex items-center gap-2">
                 {step < STEPS.length - 1 && (
-                  <Button variant="ghost" size="sm" onClick={skip}>Skip</Button>
+                  <Button variant="ghost" size="sm" onClick={skip}>
+                    Skip
+                  </Button>
                 )}
-                <Button size="sm" onClick={next} className="gap-1.5" style={{ background: current.color, color: "white" }}>
+                <Button
+                  size="sm"
+                  onClick={next}
+                  className="gap-1.5"
+                  style={{ background: current.color, color: "white" }}
+                >
                   {step < STEPS.length - 1 ? "Next" : "Get started"}
-                  <Icon name={step < STEPS.length - 1 ? "ArrowRight" : "Check"} className="h-3.5 w-3.5" />
+                  <Icon
+                    name={step < STEPS.length - 1 ? "ArrowRight" : "Check"}
+                    className="h-3.5 w-3.5"
+                  />
                 </Button>
               </div>
             </div>

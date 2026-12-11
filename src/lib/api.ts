@@ -1,18 +1,91 @@
 // Life OS — shared server-side helpers
-import { NextResponse } from "next/server";
 import type { z } from "zod";
 import type { ItemMetadata, JsonValue } from "@/types/life-os";
 
-export function ok<T>(data: T, init?: ResponseInit) {
-  return NextResponse.json(data, init);
+export interface SerializeCookieOptions {
+  httpOnly?: boolean;
+  sameSite?: "lax" | "strict" | "none";
+  secure?: boolean;
+  path?: string;
+  maxAge?: number;
 }
 
-export function bad(msg: string, status = 400) {
-  return NextResponse.json({ error: msg }, { status });
+export function ok<T>(data: T, init?: ResponseInit): Response {
+  return Response.json(data, init);
 }
 
-export function notFound(msg = "Not found") {
-  return NextResponse.json({ error: msg }, { status: 404 });
+export function bad(msg: string, status = 400): Response {
+  return Response.json({ error: msg }, { status });
+}
+
+export function notFound(msg = "Not found"): Response {
+  return Response.json({ error: msg }, { status: 404 });
+}
+
+export function getSearchParams(req: Request): URLSearchParams {
+  return new URL(req.url).searchParams;
+}
+
+export function getRequestOrigin(req: Request): string {
+  const forwardedHost = req.headers.get("x-forwarded-host");
+  const host = forwardedHost || req.headers.get("host");
+  if (host) {
+    const cleanHost = host.split(",")[0].trim();
+    const forwardedProto = req.headers.get("x-forwarded-proto");
+    const proto = forwardedProto
+      ? forwardedProto.split(",")[0].trim()
+      : new URL(req.url).protocol.replace(/:$/, "");
+    return `${proto}://${cleanHost}`;
+  }
+  return new URL(req.url).origin;
+}
+
+export function getCookie(req: Request, name: string): string | null {
+  const cookieHeader = req.headers.get("cookie");
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      const rawValue = part.slice(eqIdx + 1).trim();
+      try {
+        return decodeURIComponent(rawValue);
+      } catch {
+        return rawValue;
+      }
+    }
+  }
+  return null;
+}
+
+export function serializeCookie(
+  name: string,
+  value: string,
+  opts?: SerializeCookieOptions,
+): string {
+  const parts = [`${name}=${encodeURIComponent(value)}`];
+  parts.push(`Path=${opts?.path ?? "/"}`);
+  if (opts?.maxAge !== undefined) {
+    parts.push(`Max-Age=${Math.floor(opts.maxAge)}`);
+  }
+  if (opts?.httpOnly) {
+    parts.push("HttpOnly");
+  }
+  if (opts?.sameSite) {
+    const sameSiteMap = { lax: "Lax", strict: "Strict", none: "None" } as const;
+    parts.push(`SameSite=${sameSiteMap[opts.sameSite]}`);
+  }
+  if (opts?.secure) {
+    parts.push("Secure");
+  }
+  return parts.join("; ");
+}
+
+export function redirect(url: string | URL, status = 307, headers?: HeadersInit): Response {
+  const outHeaders = new Headers(headers);
+  outHeaders.set("Location", url instanceof URL ? url.toString() : url);
+  return new Response(null, { status, headers: outHeaders });
 }
 
 export function getErrorMessage(err: unknown, fallback = "Unexpected error"): string {

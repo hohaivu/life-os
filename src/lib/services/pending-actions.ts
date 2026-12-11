@@ -46,7 +46,9 @@ export function canonicalizeDomainKey(raw?: string | null): DomainKey | null {
   return LEGACY_DOMAIN_REMAP[key] ?? null;
 }
 
-function asPendingActionPayload(val: Prisma.JsonValue | PendingActionPayload | null | undefined): PendingActionPayload {
+function asPendingActionPayload(
+  val: Prisma.JsonValue | PendingActionPayload | null | undefined,
+): PendingActionPayload {
   if (val && typeof val === "object" && !Array.isArray(val)) {
     return val as PendingActionPayload;
   }
@@ -60,7 +62,9 @@ function asPayloadEntry(val: PendingActionPayloadEntry | string): PendingActionP
   return typeof val === "string" ? { title: val } : {};
 }
 
-function asSlackChannelRef(val: Prisma.JsonValue | SlackChannelRef | null | undefined): SlackChannelRef {
+function asSlackChannelRef(
+  val: Prisma.JsonValue | SlackChannelRef | null | undefined,
+): SlackChannelRef {
   if (val && typeof val === "object" && !Array.isArray(val)) {
     return val as SlackChannelRef;
   }
@@ -280,10 +284,7 @@ async function executeActionPayload(
         const timeBlockEnd = parseOptionalDate(u.timeBlockEnd);
         if (timeBlockEnd !== undefined) data.timeBlockEnd = timeBlockEnd;
 
-        const reason =
-          typeof u.lastSlipReason === "string"
-            ? u.lastSlipReason
-            : defaultReason;
+        const reason = typeof u.lastSlipReason === "string" ? u.lastSlipReason : defaultReason;
         if (reason !== undefined) {
           data.lastSlipReason = reason;
         }
@@ -309,8 +310,15 @@ async function executeActionPayload(
         const limitAmount = Number(b.limitAmount);
         const currency = b.currency === "USD" ? "USD" : "VND";
 
-        if (!/^\d{4}-\d{2}$/.test(month) || !category || !Number.isFinite(limitAmount) || limitAmount < 0) {
-          throw new Error("budget_update requires valid month (YYYY-MM), category, and non-negative limitAmount");
+        if (
+          !/^\d{4}-\d{2}$/.test(month) ||
+          !category ||
+          !Number.isFinite(limitAmount) ||
+          limitAmount < 0
+        ) {
+          throw new Error(
+            "budget_update requires valid month (YYYY-MM), category, and non-negative limitAmount",
+          );
         }
 
         const upserted = await tx.financeBudget.upsert({

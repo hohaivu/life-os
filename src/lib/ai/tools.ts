@@ -129,7 +129,10 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
                 { dueDate: null, priority: { gte: 2 } },
               ],
             },
-            include: { domain: { select: { key: true, name: true } }, project: { select: { id: true, name: true } } },
+            include: {
+              domain: { select: { key: true, name: true } },
+              project: { select: { id: true, name: true } },
+            },
             orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
             take: 25,
           }),
@@ -487,15 +490,39 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         "Create, contribute to, update, or archive a savings goal ('Mục tiêu tiết kiệm') in Finance. For 'contribute', adds contributeAmount to the goal's current balance and optionally logs a saving FinanceTransaction.",
       inputSchema: z.object({
         action: z.enum(["create", "contribute", "update", "archive"]),
-        goalId: z.string().min(1).optional().describe("Existing savings goal Item ID (optional if title matches)"),
-        title: z.string().trim().min(1).max(200).optional().describe("Goal title (required for create; fallback lookup or rename)"),
-        target: z.number().positive().optional().describe("Target amount (required for create; optional for update)"),
-        current: z.number().nonnegative().optional().describe("Current saved amount (optional for create/update)"),
-        contributeAmount: z.number().positive().optional().describe("Amount to add when action is 'contribute'"),
+        goalId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Existing savings goal Item ID (optional if title matches)"),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Goal title (required for create; fallback lookup or rename)"),
+        target: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Target amount (required for create; optional for update)"),
+        current: z
+          .number()
+          .nonnegative()
+          .optional()
+          .describe("Current saved amount (optional for create/update)"),
+        contributeAmount: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Amount to add when action is 'contribute'"),
         recordTransaction: z
           .boolean()
           .optional()
-          .describe("When action is 'contribute', also log a 'saving' FinanceTransaction (default true)"),
+          .describe(
+            "When action is 'contribute', also log a 'saving' FinanceTransaction (default true)",
+          ),
         currency: z.enum(["VND", "USD"]).optional(),
       }),
       execute: async (args) => {
@@ -523,7 +550,14 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           const percent = args.target > 0 ? Math.round((current / args.target) * 100) : 0;
           return {
             action: "create",
-            goal: { id: item.id, title: item.title, target: args.target, current, currency, percent },
+            goal: {
+              id: item.id,
+              title: item.title,
+              target: args.target,
+              current,
+              currency,
+              percent,
+            },
           };
         }
 
@@ -553,7 +587,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
         if (args.action === "contribute") {
           if (!args.contributeAmount || args.contributeAmount <= 0) {
-            throw new Error("Contributing to a savings goal requires a positive 'contributeAmount'.");
+            throw new Error(
+              "Contributing to a savings goal requires a positive 'contributeAmount'.",
+            );
           }
           const nextCurrent = existingCurrent + args.contributeAmount;
           const nextMetadata = buildSavingsGoalMetadata({
@@ -634,14 +670,20 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         "Create, update, or delete a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
       inputSchema: z.object({
         action: z.enum(["create", "update", "delete"]),
-        transactionId: z.string().min(1).optional().describe("Existing recurring expense transaction ID (optional if title matches)"),
+        transactionId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Existing recurring expense transaction ID (optional if title matches)"),
         title: z
           .string()
           .trim()
           .min(1)
           .max(200)
           .optional()
-          .describe("Subscription/expense name stored in note (required for create; fallback lookup or rename)"),
+          .describe(
+            "Subscription/expense name stored in note (required for create; fallback lookup or rename)",
+          ),
         category: z
           .string()
           .trim()
@@ -649,7 +691,11 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(80)
           .optional()
           .describe("Category e.g. Hóa đơn, Giải trí, Nhà cửa (required for create)"),
-        amount: z.number().positive().optional().describe("Recurring amount per cycle (required for create)"),
+        amount: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Recurring amount per cycle (required for create)"),
         recurringRule: z
           .enum(["daily", "weekly", "monthly", "yearly"])
           .optional()

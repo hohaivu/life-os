@@ -102,7 +102,14 @@ export interface ItemTypeMeta {
 }
 
 export const ITEM_TYPES: ItemTypeMeta[] = [
-  { type: "task", name: "Task", icon: "CheckSquare", color: "#f59e0b", hasDate: true, completable: true },
+  {
+    type: "task",
+    name: "Task",
+    icon: "CheckSquare",
+    color: "#f59e0b",
+    hasDate: true,
+    completable: true,
+  },
   { type: "note", name: "Note", icon: "StickyNote", color: "#eab308" },
   { type: "journal", name: "Journal", icon: "BookHeart", color: "#a78bfa", hasDate: true },
   { type: "habit", name: "Habit", icon: "Repeat", color: "#10b981" },
@@ -113,7 +120,14 @@ export const ITEM_TYPES: ItemTypeMeta[] = [
   { type: "goal", name: "Goal", icon: "Target", color: "#f43f5e", hasDate: true },
   { type: "document", name: "Document", icon: "FileText", color: "#71717a" },
   { type: "bookmark", name: "Bookmark", icon: "Bookmark", color: "#3b82f6" },
-  { type: "milestone", name: "Milestone", icon: "Flag", color: "#f59e0b", hasDate: true, completable: true },
+  {
+    type: "milestone",
+    name: "Milestone",
+    icon: "Flag",
+    color: "#f59e0b",
+    hasDate: true,
+    completable: true,
+  },
   { type: "routine", name: "Routine", icon: "ListChecks", color: "#eab308" },
   { type: "symptom", name: "Symptom", icon: "Thermometer", color: "#f43f5e", hasDate: true },
   { type: "medication", name: "Medication", icon: "Pill", color: "#f43f5e", hasDate: true },

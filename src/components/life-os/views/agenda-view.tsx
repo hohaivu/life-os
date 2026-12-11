@@ -69,7 +69,13 @@ export function AgendaView() {
   });
 
   const weekStart = useMemo(() => startOfWeek(cursorDate, { weekStartsOn: 1 }), [cursorDate]);
-  const rangeFrom = useMemo(() => (mode === "week" ? weekStart : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate())), [mode, weekStart, cursorDate]);
+  const rangeFrom = useMemo(
+    () =>
+      mode === "week"
+        ? weekStart
+        : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate()),
+    [mode, weekStart, cursorDate],
+  );
   const rangeTo = useMemo(() => addDays(rangeFrom, mode === "week" ? 7 : 1), [rangeFrom, mode]);
 
   const { data: calendarData, isLoading: calLoading } = useCalendar({
@@ -94,12 +100,25 @@ export function AgendaView() {
 
   const visibleDays = useMemo(() => {
     const count = mode === "week" ? 7 : 1;
-    const base = mode === "week" ? weekStart : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate());
+    const base =
+      mode === "week"
+        ? weekStart
+        : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate());
     return Array.from({ length: count }, (_, i) => addDays(base, i));
   }, [mode, weekStart, cursorDate]);
 
   const { dayBlocks, dayAllDay } = useMemo(() => {
-    const blocks: Record<string, Array<{ item: ItemDTO; top: number; height: number; start: Date; end: Date; durationMins: number }>> = {};
+    const blocks: Record<
+      string,
+      Array<{
+        item: ItemDTO;
+        top: number;
+        height: number;
+        start: Date;
+        end: Date;
+        durationMins: number;
+      }>
+    > = {};
     const allDay: Record<string, ItemDTO[]> = {};
 
     for (const day of visibleDays) {
@@ -161,7 +180,15 @@ export function AgendaView() {
   }, [activeItemsData?.items]);
 
   function navigate(dir: -1 | 1) {
-    setCursorDate((d) => (mode === "week" ? (dir === 1 ? addWeeks(d, 1) : subWeeks(d, 1)) : dir === 1 ? addDays(d, 1) : subDays(d, 1)));
+    setCursorDate((d) =>
+      mode === "week"
+        ? dir === 1
+          ? addWeeks(d, 1)
+          : subWeeks(d, 1)
+        : dir === 1
+          ? addDays(d, 1)
+          : subDays(d, 1),
+    );
   }
 
   function handlePlanDay() {
@@ -171,7 +198,9 @@ export function AgendaView() {
         onSuccess: (res) => {
           notify.success(
             "AI đã lên lịch gợi ý",
-            res.pendingActions?.length ? "Duyệt đề xuất ở khung bên trên hoặc trong AI Trợ lý" : res.reply,
+            res.pendingActions?.length
+              ? "Duyệt đề xuất ở khung bên trên hoặc trong AI Trợ lý"
+              : res.reply,
           );
           if (!res.pendingActions?.length) setAiDrawerOpen(true);
         },
@@ -199,7 +228,10 @@ export function AgendaView() {
   function handleSyncGoogle() {
     syncGoogle.mutate(undefined, {
       onSuccess: (res) => {
-        notify.success("Đã đồng bộ Google Calendar", `Kéo về ${res.pulled} · Đẩy lên ${res.pushed}`);
+        notify.success(
+          "Đã đồng bộ Google Calendar",
+          `Kéo về ${res.pulled} · Đẩy lên ${res.pushed}`,
+        );
       },
       onError: (err) => notify.error(getErrorMessage(err, "Đồng bộ Google Calendar thất bại")),
     });
@@ -208,7 +240,15 @@ export function AgendaView() {
   function handleSnoozeTomorrow(e: React.MouseEvent, task: ItemDTO) {
     e.stopPropagation();
     const now = new Date();
-    const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+    const tomorrowStart = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      9,
+      0,
+      0,
+      0,
+    );
     const duration = Number(task.durationMinutes) || 30;
     const tomorrowEnd = new Date(tomorrowStart.getTime() + duration * 60000);
     updateItem.mutate(
@@ -287,7 +327,9 @@ export function AgendaView() {
                 onClick={() => setMode("day")}
                 className={cn(
                   "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  mode === "day" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  mode === "day"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 Day
@@ -297,7 +339,9 @@ export function AgendaView() {
                 onClick={() => setMode("week")}
                 className={cn(
                   "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  mode === "week" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                  mode === "week"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 Week
@@ -306,13 +350,30 @@ export function AgendaView() {
 
             {/* Date navigation */}
             <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => navigate(-1)} aria-label="Previous">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => navigate(-1)}
+                aria-label="Previous"
+              >
                 <Icon name="ChevronLeft" className="h-4 w-4" />
               </Button>
-              <Button variant="outline" size="sm" className="h-8" onClick={() => setCursorDate(new Date())}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8"
+                onClick={() => setCursorDate(new Date())}
+              >
                 Today
               </Button>
-              <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => navigate(1)} aria-label="Next">
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => navigate(1)}
+                aria-label="Next"
+              >
                 <Icon name="ChevronRight" className="h-4 w-4" />
               </Button>
             </div>
@@ -331,13 +392,10 @@ export function AgendaView() {
               : format(cursorDate, "EEEE, MMM d, yyyy")}
           </p>
           <p className="text-xs text-muted-foreground">
-            {visibleDays.reduce(
-              (sum, d) => {
-                const k = format(d, "yyyy-MM-dd");
-                return sum + (dayBlocks[k]?.length || 0) + (dayAllDay[k]?.length || 0);
-              },
-              0,
-            )}{" "}
+            {visibleDays.reduce((sum, d) => {
+              const k = format(d, "yyyy-MM-dd");
+              return sum + (dayBlocks[k]?.length || 0) + (dayAllDay[k]?.length || 0);
+            }, 0)}{" "}
             scheduled items · {unscheduledOrSlipped.length} unscheduled / slipped
           </p>
         </div>
@@ -451,7 +509,9 @@ export function AgendaView() {
                             );
                           })}
                           {dueItems.length > 3 && (
-                            <p className="text-[9px] text-muted-foreground">+{dueItems.length - 3} more</p>
+                            <p className="text-[9px] text-muted-foreground">
+                              +{dueItems.length - 3} more
+                            </p>
                           )}
                         </div>
                       )}
@@ -520,7 +580,9 @@ export function AgendaView() {
                               top: `${top + 1}px`,
                               height: `${Math.max(20, height - 2)}px`,
                               borderColor: isGoogle ? "#0284c7" : m.color,
-                              backgroundColor: isGoogle ? "rgba(14, 165, 233, 0.12)" : `${m.color}16`,
+                              backgroundColor: isGoogle
+                                ? "rgba(14, 165, 233, 0.12)"
+                                : `${m.color}16`,
                             }}
                             className={cn(
                               "group absolute right-1 left-1 z-10 flex cursor-pointer flex-col justify-between overflow-hidden rounded-lg border-l-3 px-2 py-1 text-left transition-shadow hover:z-20 hover:shadow-md",

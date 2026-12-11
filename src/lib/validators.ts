@@ -133,7 +133,10 @@ export const createReviewSchema = z.object({
   wins: z.string().nullable().optional(),
   challenges: z.string().nullable().optional(),
   learnings: z.string().nullable().optional(),
-  priorities: z.union([z.array(z.string()), z.string()]).nullable().optional(),
+  priorities: z
+    .union([z.array(z.string()), z.string()])
+    .nullable()
+    .optional(),
   gratitude: z.string().nullable().optional(),
   mood: z.number().int().min(0).max(10).nullable().optional(),
   energy: z.number().int().min(0).max(10).nullable().optional(),
@@ -235,7 +238,10 @@ export const pendingActionPayloadSchema = z.object({
   learnings: z.string().nullable().optional(),
   gratitude: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
-  priorities: z.union([z.array(z.string()), z.string()]).nullable().optional(),
+  priorities: z
+    .union([z.array(z.string()), z.string()])
+    .nullable()
+    .optional(),
   mood: z.number().nullable().optional(),
   energyLevel: z.number().nullable().optional(),
   blocks: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),

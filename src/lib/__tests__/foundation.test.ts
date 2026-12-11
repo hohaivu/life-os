@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CORE_ITEM_TYPES, DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { mapLegacyDomainKey, migrateDomainsToFour } from "../../../scripts/migrate-domains-4";

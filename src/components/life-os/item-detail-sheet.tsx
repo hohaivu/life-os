@@ -12,7 +12,15 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useLifeOS } from "@/store/life-os";
-import { useItem, useUpdateItem, useDeleteItem, useCreateLink, useDeleteLink, useItems, useToggleHabit } from "@/lib/hooks";
+import {
+  useItem,
+  useUpdateItem,
+  useDeleteItem,
+  useCreateLink,
+  useDeleteLink,
+  useItems,
+  useToggleHabit,
+} from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
 import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
@@ -126,7 +134,10 @@ export function ItemDetailSheet() {
                     <>
                       <Icon name="ChevronRight" className="h-3 w-3 opacity-40" />
                       <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: domain.color }} />
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ background: domain.color }}
+                        />
                         {domain.name}
                       </span>
                     </>
@@ -134,7 +145,10 @@ export function ItemDetailSheet() {
                   {item.project && (
                     <>
                       <Icon name="ChevronRight" className="h-3 w-3 opacity-40" />
-                      <span className="inline-flex items-center gap-1" style={{ color: item.project.color }}>
+                      <span
+                        className="inline-flex items-center gap-1"
+                        style={{ color: item.project.color }}
+                      >
                         <Icon name="Folder" className="h-3 w-3" />
                         {item.project.name}
                       </span>
@@ -169,20 +183,31 @@ export function ItemDetailSheet() {
                       color: statusMeta.color,
                     }}
                   >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusMeta.color }} />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ background: statusMeta.color }}
+                    />
                     {statusMeta.name}
                   </span>
                   {item.priority > 0 && (
                     <span
                       className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                      style={{ background: `${PRIORITY_META[item.priority]?.color}20`, color: PRIORITY_META[item.priority]?.color }}
+                      style={{
+                        background: `${PRIORITY_META[item.priority]?.color}20`,
+                        color: PRIORITY_META[item.priority]?.color,
+                      }}
                     >
                       <Icon name="Flag" className="h-2.5 w-2.5" />
                       {PRIORITY_META[item.priority]?.name}
                     </span>
                   )}
                   {item.dueDate && (
-                    <span className={cn("inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium", dateColor(item.dueDate))}>
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium",
+                        dateColor(item.dueDate),
+                      )}
+                    >
                       <Icon name="CalendarClock" className="h-2.5 w-2.5" />
                       {smartDate(item.dueDate)}
                     </span>
@@ -218,7 +243,10 @@ export function ItemDetailSheet() {
                         className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
                         style={{ background: `${t.tag.color}18`, color: t.tag.color }}
                       >
-                        <span className="h-1 w-1 rounded-full" style={{ background: t.tag.color }} />
+                        <span
+                          className="h-1 w-1 rounded-full"
+                          style={{ background: t.tag.color }}
+                        />
                         {t.tag.name}
                       </span>
                     ))}
@@ -231,7 +259,10 @@ export function ItemDetailSheet() {
                     content={item.content}
                     editing={editingContent}
                     draft={contentDraft}
-                    onEdit={() => { setContentDraft(item.content || ""); setEditingContent(true); }}
+                    onEdit={() => {
+                      setContentDraft(item.content || "");
+                      setEditingContent(true);
+                    }}
                     onCancel={() => setEditingContent(false)}
                     onSave={saveContent}
                     onChange={setContentDraft}
@@ -239,48 +270,72 @@ export function ItemDetailSheet() {
                     itemId={item.id}
                   />
                 ) : (
-                <div className="rounded-xl border border-border/50 bg-card/30 p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      <Icon name="FileText" className="h-3 w-3" />
-                      {item.type === "note" ? "Content" : item.type === "idea" ? "Description" : "Notes"}
-                    </h4>
-                    {!editingContent ? (
-                      <button
-                        onClick={() => { setContentDraft(item.content || ""); setEditingContent(true); }}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                      >
-                        <Icon name="Pencil" className="h-3 w-3" /> Edit
-                      </button>
-                    ) : (
-                      <div className="flex gap-1">
-                        <button onClick={() => setEditingContent(false)} className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted">Cancel</button>
-                        <button onClick={saveContent} className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90">Save</button>
+                  <div className="rounded-xl border border-border/50 bg-card/30 p-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <Icon name="FileText" className="h-3 w-3" />
+                        {item.type === "note"
+                          ? "Content"
+                          : item.type === "idea"
+                            ? "Description"
+                            : "Notes"}
+                      </h4>
+                      {!editingContent ? (
+                        <button
+                          onClick={() => {
+                            setContentDraft(item.content || "");
+                            setEditingContent(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <Icon name="Pencil" className="h-3 w-3" /> Edit
+                        </button>
+                      ) : (
+                        <div className="flex gap-1">
+                          <button
+                            onClick={() => setEditingContent(false)}
+                            className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            onClick={saveContent}
+                            className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+                          >
+                            Save
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {editingContent ? (
+                      <Textarea
+                        rows={6}
+                        value={contentDraft}
+                        onChange={(e) => setContentDraft(e.target.value)}
+                        className="resize-none border-0 bg-transparent p-0 text-sm focus-visible:ring-0"
+                        placeholder="Write your notes… (Markdown supported)"
+                        autoFocus
+                      />
+                    ) : item.content ? (
+                      <div className="prose prose-sm max-w-none dark:prose-invert prose-p:my-1 prose-li:my-0 prose-headings:mb-1 prose-headings:mt-2">
+                        <ReactMarkdown>{item.content}</ReactMarkdown>
                       </div>
+                    ) : (
+                      <p className="text-sm italic text-muted-foreground/60">
+                        No notes yet. Click edit to add context.
+                      </p>
                     )}
                   </div>
-                  {editingContent ? (
-                    <Textarea
-                      rows={6}
-                      value={contentDraft}
-                      onChange={(e) => setContentDraft(e.target.value)}
-                      className="resize-none border-0 bg-transparent p-0 text-sm focus-visible:ring-0"
-                      placeholder="Write your notes… (Markdown supported)"
-                      autoFocus
-                    />
-                  ) : item.content ? (
-                    <div className="prose prose-sm max-w-none dark:prose-invert prose-p:my-1 prose-li:my-0 prose-headings:mb-1 prose-headings:mt-2">
-                      <ReactMarkdown>{item.content}</ReactMarkdown>
-                    </div>
-                  ) : (
-                    <p className="text-sm italic text-muted-foreground/60">No notes yet. Click edit to add context.</p>
-                  )}
-                </div>
                 )}
 
                 {/* Habit tracker */}
                 {item.type === "habit" && (
-                  <HabitSection itemId={item.id} logs={item.habitLogs || []} meta={item.metadata} accentColor={typeMeta.color} />
+                  <HabitSection
+                    itemId={item.id}
+                    logs={item.habitLogs || []}
+                    meta={item.metadata}
+                    accentColor={typeMeta.color}
+                  />
                 )}
 
                 {/* Connections */}
@@ -297,7 +352,10 @@ export function ItemDetailSheet() {
 
                   {/* Search to link */}
                   <div className="relative mb-3">
-                    <Icon name="Search" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Icon
+                      name="Search"
+                      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                    />
                     <Input
                       value={linkSearch}
                       onChange={(e) => setLinkSearch(e.target.value)}
@@ -312,22 +370,31 @@ export function ItemDetailSheet() {
                           exit={{ opacity: 0, y: -4 }}
                           className="absolute z-10 mt-1 max-h-52 w-full overflow-y-auto rounded-lg border border-border bg-popover shadow-lg"
                         >
-                          {linkResults.filter((i) => i.id !== item.id).slice(0, 8).map((i) => {
-                            const m = ITEM_TYPE_MAP[i.type] || { icon: "Circle", color: "#71717a" };
-                            return (
-                              <button
-                                key={i.id}
-                                onClick={() => addLink(i.id)}
-                                className="flex w-full items-center gap-2 border-b border-border/40 p-2 text-left text-sm last:border-0 hover:bg-muted/50"
-                              >
-                                <span className="flex h-6 w-6 items-center justify-center rounded" style={{ background: `${m.color}18`, color: m.color }}>
-                                  <Icon name={m.icon} className="h-3 w-3" />
-                                </span>
-                                <span className="flex-1 truncate">{i.title}</span>
-                                <Icon name="Plus" className="h-3.5 w-3.5 text-muted-foreground" />
-                              </button>
-                            );
-                          })}
+                          {linkResults
+                            .filter((i) => i.id !== item.id)
+                            .slice(0, 8)
+                            .map((i) => {
+                              const m = ITEM_TYPE_MAP[i.type] || {
+                                icon: "Circle",
+                                color: "#71717a",
+                              };
+                              return (
+                                <button
+                                  key={i.id}
+                                  onClick={() => addLink(i.id)}
+                                  className="flex w-full items-center gap-2 border-b border-border/40 p-2 text-left text-sm last:border-0 hover:bg-muted/50"
+                                >
+                                  <span
+                                    className="flex h-6 w-6 items-center justify-center rounded"
+                                    style={{ background: `${m.color}18`, color: m.color }}
+                                  >
+                                    <Icon name={m.icon} className="h-3 w-3" />
+                                  </span>
+                                  <span className="flex-1 truncate">{i.title}</span>
+                                  <Icon name="Plus" className="h-3.5 w-3.5 text-muted-foreground" />
+                                </button>
+                              );
+                            })}
                         </motion.div>
                       )}
                     </AnimatePresence>
@@ -369,7 +436,9 @@ export function ItemDetailSheet() {
                       <div className="flex flex-col items-center py-4 text-center">
                         <Icon name="Link2" className="mb-1 h-6 w-6 text-muted-foreground/30" />
                         <p className="text-xs text-muted-foreground">No connections yet</p>
-                        <p className="text-[10px] text-muted-foreground/60">Search above to link this item to others</p>
+                        <p className="text-[10px] text-muted-foreground/60">
+                          Search above to link this item to others
+                        </p>
                       </div>
                     )}
                   </div>
@@ -387,11 +456,16 @@ export function ItemDetailSheet() {
             {/* ── Sticky action bar ── */}
             <div className="flex-shrink-0 border-t border-border/60 bg-background/80 px-6 py-3 backdrop-blur-md">
               <div className="flex items-center gap-2">
-                {(item.type === "task" || item.type === "milestone" || item.type === "bookmark") && (
+                {(item.type === "task" ||
+                  item.type === "milestone" ||
+                  item.type === "bookmark") && (
                   <Button
                     size="sm"
                     variant={isDone ? "outline" : "default"}
-                    onClick={() => { update.mutate({ id: item.id, status: isDone ? "active" : "done" }); notify.success(isDone ? "Reopened" : "Completed"); }}
+                    onClick={() => {
+                      update.mutate({ id: item.id, status: isDone ? "active" : "done" });
+                      notify.success(isDone ? "Reopened" : "Completed");
+                    }}
                     className="gap-1.5"
                   >
                     <Icon name={isDone ? "RotateCcw" : "Check"} className="h-3.5 w-3.5" />
@@ -401,7 +475,10 @@ export function ItemDetailSheet() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => { openItemEditor(item); closeItemDetail(); }}
+                  onClick={() => {
+                    openItemEditor(item);
+                    closeItemDetail();
+                  }}
                   className="gap-1.5"
                 >
                   <Icon name="Pencil" className="h-3.5 w-3.5" />
@@ -409,7 +486,11 @@ export function ItemDetailSheet() {
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button size="sm" variant="ghost" className="ml-auto gap-1.5 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto gap-1.5 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
+                    >
                       <Icon name="Trash2" className="h-3.5 w-3.5" />
                     </Button>
                   </AlertDialogTrigger>
@@ -417,12 +498,18 @@ export function ItemDetailSheet() {
                     <AlertDialogHeader>
                       <AlertDialogTitle>Delete this item?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        This will permanently remove &ldquo;{item.title}&rdquo; and all its connections. This cannot be undone.
+                        This will permanently remove &ldquo;{item.title}&rdquo; and all its
+                        connections. This cannot be undone.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={handleDelete} className="bg-rose-500 hover:bg-rose-600">Delete</AlertDialogAction>
+                      <AlertDialogAction
+                        onClick={handleDelete}
+                        className="bg-rose-500 hover:bg-rose-600"
+                      >
+                        Delete
+                      </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
@@ -457,7 +544,9 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         className="rounded-xl p-4"
-        style={{ background: `linear-gradient(135deg, ${isIncome ? "#10b981" : isGoal ? "#3b82f6" : "#f43f5e"}15, transparent)` }}
+        style={{
+          background: `linear-gradient(135deg, ${isIncome ? "#10b981" : isGoal ? "#3b82f6" : "#f43f5e"}15, transparent)`,
+        }}
       >
         <div className="flex items-end justify-between">
           <div>
@@ -468,7 +557,8 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
               className="mt-0.5 text-3xl font-bold tabular-nums"
               style={{ color: isIncome ? "#10b981" : isGoal ? "#3b82f6" : "#f43f5e" }}
             >
-              {isIncome ? "+" : isGoal ? "" : "−"}{formatCurrency(amount, itemCurrency)}
+              {isIncome ? "+" : isGoal ? "" : "−"}
+              {formatCurrency(amount, itemCurrency)}
             </p>
           </div>
           {m.recurring && m.recurring !== "one-time" && (
@@ -502,12 +592,27 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
   if (item.type === "bookmark" && (m.rating || m.author || m.medium)) {
     const isBook = m.medium === "book";
     const isMedia = m.medium === "movie" || m.medium === "video" || m.medium === "podcast";
-    const statusLabel = m.status === "reading" ? "Reading" : m.status === "finished" ? "Finished" : isMedia ? "To watch" : "Queued";
-    const statusColor = m.status === "finished" ? "#10b981" : m.status === "reading" ? "#3b82f6" : isMedia ? "#ec4899" : "#71717a";
+    const statusLabel =
+      m.status === "reading"
+        ? "Reading"
+        : m.status === "finished"
+          ? "Finished"
+          : isMedia
+            ? "To watch"
+            : "Queued";
+    const statusColor =
+      m.status === "finished"
+        ? "#10b981"
+        : m.status === "reading"
+          ? "#3b82f6"
+          : isMedia
+            ? "#ec4899"
+            : "#71717a";
     const totalPages = m.totalPages ?? 0;
     const currentPage = m.currentPage ?? 0;
     const rating = m.rating ?? 0;
-    const readingPct = isBook && totalPages > 0 ? Math.min(100, Math.round((currentPage / totalPages) * 100)) : 0;
+    const readingPct =
+      isBook && totalPages > 0 ? Math.min(100, Math.round((currentPage / totalPages) * 100)) : 0;
 
     return (
       <motion.div
@@ -516,8 +621,26 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
         className="rounded-xl border border-border/50 bg-card/30 p-4"
       >
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: `${typeMeta.color}18`, color: typeMeta.color }}>
-            <Icon name={m.medium === "book" ? "BookOpen" : m.medium === "movie" ? "Film" : m.medium === "podcast" ? "Mic" : m.medium === "article" ? "FileText" : m.medium === "course" ? "GraduationCap" : "Bookmark"} className="h-5 w-5" />
+          <span
+            className="flex h-10 w-10 items-center justify-center rounded-lg"
+            style={{ background: `${typeMeta.color}18`, color: typeMeta.color }}
+          >
+            <Icon
+              name={
+                m.medium === "book"
+                  ? "BookOpen"
+                  : m.medium === "movie"
+                    ? "Film"
+                    : m.medium === "podcast"
+                      ? "Mic"
+                      : m.medium === "article"
+                        ? "FileText"
+                        : m.medium === "course"
+                          ? "GraduationCap"
+                          : "Bookmark"
+              }
+              className="h-5 w-5"
+            />
           </span>
           <div className="flex-1">
             {m.author && <p className="text-sm font-medium">{m.author}</p>}
@@ -539,7 +662,9 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
               <span className="text-muted-foreground">
                 Page {currentPage} of {totalPages}
               </span>
-              <span className="font-semibold" style={{ color: typeMeta.color }}>{readingPct}%</span>
+              <span className="font-semibold" style={{ color: typeMeta.color }}>
+                {readingPct}%
+              </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <motion.div
@@ -555,7 +680,12 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
 
         {/* Book quick progress update */}
         {isBook && totalPages > 0 && m.status !== "finished" && (
-          <ReadingProgressUpdater item={item} currentPage={currentPage} totalPages={totalPages} accentColor={typeMeta.color} />
+          <ReadingProgressUpdater
+            item={item}
+            currentPage={currentPage}
+            totalPages={totalPages}
+            accentColor={typeMeta.color}
+          />
         )}
 
         {/* Rating */}
@@ -567,7 +697,10 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
                 <Icon
                   key={i}
                   name="Star"
-                  className={cn("h-3.5 w-3.5", i < rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30")}
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    i < rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30",
+                  )}
                 />
               ))}
             </div>
@@ -592,14 +725,22 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
 
   // Contact: relationship + birthday
   if (item.type === "contact" && (m.relationship || m.birthday)) {
-    const initials = item.title.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase();
+    const initials = item.title
+      .split(" ")
+      .map((w: string) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
     return (
       <motion.div
         initial={{ opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/30 p-3"
       >
-        <span className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold" style={{ background: `${typeMeta.color}20`, color: typeMeta.color }}>
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full text-sm font-bold"
+          style={{ background: `${typeMeta.color}20`, color: typeMeta.color }}
+        >
           {initials}
         </span>
         <div className="flex-1">
@@ -630,13 +771,19 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
         style={{ background: `linear-gradient(135deg, ${typeMeta.color}15, transparent)` }}
       >
         <div className="text-center">
-          <p className="text-2xl font-bold" style={{ color: typeMeta.color }}>{m.streak || 0}</p>
+          <p className="text-2xl font-bold" style={{ color: typeMeta.color }}>
+            {m.streak || 0}
+          </p>
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">day streak</p>
         </div>
         <div className="h-10 w-px bg-border/40" />
         <div className="flex-1">
           <p className="text-sm font-medium capitalize">{m.cadence || "daily"}</p>
-          {m.target && <p className="text-[11px] text-muted-foreground">Goal: {m.target} {m.unit || ""}</p>}
+          {m.target && (
+            <p className="text-[11px] text-muted-foreground">
+              Goal: {m.target} {m.unit || ""}
+            </p>
+          )}
         </div>
       </motion.div>
     );
@@ -652,14 +799,21 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
         animate={{ opacity: 1, y: 0 }}
         className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/30 p-3"
       >
-        <span className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ background: `${sevColor}18`, color: sevColor }}>
+        <span
+          className="flex h-10 w-10 items-center justify-center rounded-lg"
+          style={{ background: `${sevColor}18`, color: sevColor }}
+        >
           <Icon name="Activity" className="h-5 w-5" />
         </span>
         <div className="flex-1">
           <p className="text-sm font-medium">Severity: {severity}/5</p>
           <div className="mt-1 flex gap-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < severity ? sevColor : "var(--muted)" }} />
+              <div
+                key={i}
+                className="h-1.5 flex-1 rounded-full"
+                style={{ background: i < severity ? sevColor : "var(--muted)" }}
+              />
             ))}
           </div>
         </div>
@@ -672,7 +826,15 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
 
 // ── Journal editor — large writing-focused area ──
 function JournalEditor({
-  content, editing, draft, onEdit, onCancel, onSave, onChange, accentColor, itemId,
+  content,
+  editing,
+  draft,
+  onEdit,
+  onCancel,
+  onSave,
+  onChange,
+  accentColor,
+  itemId,
 }: {
   content: string | null;
   editing: boolean;
@@ -689,7 +851,10 @@ function JournalEditor({
 
   if (editing) {
     return (
-      <div className="overflow-hidden rounded-xl border" style={{ borderColor: `${accentColor}40` }}>
+      <div
+        className="overflow-hidden rounded-xl border"
+        style={{ borderColor: `${accentColor}40` }}
+      >
         {/* Editor toolbar */}
         <div className="flex items-center justify-between border-b border-border/50 bg-muted/30 px-3 py-1.5">
           <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -701,8 +866,19 @@ function JournalEditor({
             <span>{readTime} min read</span>
           </div>
           <div className="flex gap-1">
-            <button onClick={onCancel} className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted">Cancel</button>
-            <button onClick={onSave} className="rounded px-2 py-0.5 text-[11px] font-medium text-white" style={{ background: accentColor }}>Save</button>
+            <button
+              onClick={onCancel}
+              className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={onSave}
+              className="rounded px-2 py-0.5 text-[11px] font-medium text-white"
+              style={{ background: accentColor }}
+            >
+              Save
+            </button>
           </div>
         </div>
         <Textarea
@@ -775,7 +951,12 @@ interface ReadingProgressUpdaterProps {
 }
 
 // ── Reading progress updater (for books) ──
-function ReadingProgressUpdater({ item, currentPage, totalPages, accentColor }: ReadingProgressUpdaterProps) {
+function ReadingProgressUpdater({
+  item,
+  currentPage,
+  totalPages,
+  accentColor,
+}: ReadingProgressUpdaterProps) {
   const update = useUpdateItem();
   const [pageInput, setPageInput] = useState(String(currentPage));
 
@@ -869,7 +1050,9 @@ function MetadataGrid({ metadata, type }: MetadataGridProps) {
     <div className="grid grid-cols-2 gap-2">
       {entries.map(([k, v]) => (
         <div key={k} className="rounded-lg border border-border/40 bg-card/20 p-2.5">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{k.replace(/_/g, " ")}</p>
+          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            {k.replace(/_/g, " ")}
+          </p>
           <p className="mt-0.5 truncate text-sm font-medium">{String(v)}</p>
         </div>
       ))}
@@ -879,9 +1062,21 @@ function MetadataGrid({ metadata, type }: MetadataGridProps) {
 
 // ── Compact connection row ──
 function ConnectionRow({
-  icon, color, title, type, direction, onClick, onRemove,
+  icon,
+  color,
+  title,
+  type,
+  direction,
+  onClick,
+  onRemove,
 }: {
-  icon: string; color: string; title: string; type: string; direction: "in" | "out"; onClick: () => void; onRemove: () => void;
+  icon: string;
+  color: string;
+  title: string;
+  type: string;
+  direction: "in" | "out";
+  onClick: () => void;
+  onRemove: () => void;
 }) {
   return (
     <motion.div
@@ -892,7 +1087,10 @@ function ConnectionRow({
       className="group flex items-center gap-2 rounded-lg border border-border/40 bg-background/40 p-2 transition-all hover:border-border hover:bg-background"
     >
       <button onClick={onClick} className="flex flex-1 items-center gap-2 text-left">
-        <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md" style={{ background: `${color}18`, color }}>
+        <span
+          className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md"
+          style={{ background: `${color}18`, color }}
+        >
           <Icon name={icon} className="h-3.5 w-3.5" />
         </span>
         <div className="min-w-0 flex-1">
@@ -945,7 +1143,9 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
             <Icon name="CalendarCheck" className="h-3 w-3" />
             Last 5 weeks
           </h4>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">{doneCount}/35 days · streak {meta?.streak || 0}</p>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {doneCount}/35 days · streak {meta?.streak || 0}
+          </p>
         </div>
         <Button
           size="sm"
@@ -958,7 +1158,10 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
           {doneToday ? "Done today" : "Mark today"}
         </Button>
       </div>
-      <div className="grid grid-flow-col grid-rows-7 gap-1" style={{ gridAutoColumns: "minmax(0, 1fr)" }}>
+      <div
+        className="grid grid-flow-col grid-rows-7 gap-1"
+        style={{ gridAutoColumns: "minmax(0, 1fr)" }}
+      >
         {days.map((d) => {
           const key = d.toISOString().slice(0, 10);
           const done = logSet.has(key);
@@ -970,7 +1173,10 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.2 }}
               title={fmtDate(d, "EEE, MMM d")}
-              className={cn("aspect-square rounded-sm transition-colors", isToday && "ring-1 ring-offset-1 ring-offset-background")}
+              className={cn(
+                "aspect-square rounded-sm transition-colors",
+                isToday && "ring-1 ring-offset-1 ring-offset-background",
+              )}
               style={{
                 background: done ? accentColor : "var(--muted)",
                 opacity: done ? 1 : 0.4,

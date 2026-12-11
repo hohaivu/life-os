@@ -32,14 +32,13 @@ export interface JournalDraft {
 /**
  * Recursively converts Date fields to ISO strings for JSON-serialized API DTOs.
  */
-export type Serialized<T> =
-  T extends Date
-    ? string
-    : T extends Array<infer U>
-      ? Array<Serialized<U>>
-      : T extends object
-        ? { [K in keyof T]: Serialized<T[K]> }
-        : T;
+export type Serialized<T> = T extends Date
+  ? string
+  : T extends Array<infer U>
+    ? Array<Serialized<U>>
+    : T extends object
+      ? { [K in keyof T]: Serialized<T[K]> }
+      : T;
 
 export type ProjectStatus = "active" | "paused" | "completed" | "archived";
 export type ReviewType = "daily" | "weekly" | "monthly";
@@ -116,7 +115,8 @@ export interface JournalMetadata {
 }
 
 export interface ItemMetadata
-  extends TaskMetadata,
+  extends
+    TaskMetadata,
     HabitMetadata,
     FinanceMetadata,
     BookmarkMetadata,
