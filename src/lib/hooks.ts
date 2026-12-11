@@ -545,6 +545,35 @@ export function useCreateFinanceTransaction() {
   });
 }
 
+export function useUpdateFinanceTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      kind?: "income" | "expense" | "transfer" | "saving";
+      amount?: number;
+      currency?: "VND" | "USD";
+      category?: string;
+      note?: string;
+      occurredAt?: string;
+      accountId?: string | null;
+      projectId?: string | null;
+      recurringRule?: "one-time" | "daily" | "weekly" | "monthly" | "yearly";
+    }) =>
+      jfetch<{ transaction: any }>(`/api/finance/transactions/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+    },
+  });
+}
+
 export function useDeleteFinanceTransaction() {
   const qc = useQueryClient();
   return useMutation({

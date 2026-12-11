@@ -13,6 +13,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
     },
     item: {
+      findUnique: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -27,8 +28,11 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
     },
     financeTransaction: {
+      findUnique: vi.fn(),
       findMany: vi.fn(),
       create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
       aggregate: vi.fn(),
     },
     financeBudget: {
@@ -180,19 +184,21 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 14 tools via tools/list", async () => {
+  it("lists all 16 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
-    expect(toolNames).toHaveLength(14);
+    expect(toolNames).toHaveLength(16);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
         "searchItems",
         "quickCaptureItem",
         "logFinanceTransaction",
+        "manageSavingsGoal",
+        "manageRecurringExpense",
         "completeTask",
         "toggleHabit",
         "saveUserMemory",
@@ -420,5 +426,277 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(goalsPayload.counts).toEqual({ projects: 1, goals: 1 });
     expect(goalsPayload.projects[0].name).toBe("Launch MCP Server");
     expect(goalsPayload.goals[0].title).toBe("Ship Life OS MCP");
+  });
+
+  it("executes manageSavingsGoal (create and contribute with transaction)", async () => {
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-fin" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "goal-new-1",
+      title: "Quỹ khẩn cấp",
+      type: "finance",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        target: 50_000_000,
+        amount: 50_000_000,
+        current: 10_000_000,
+        currency: "VND",
+      }),
+    });
+
+    const createRes = await POST(
+      makeJsonRpcPost({
+        id: 9,
+        method: "tools/call",
+        params: {
+          name: "manageSavingsGoal",
+          arguments: {
+            action: "create",
+            title: "Quỹ khẩn cấp",
+            target: 50_000_000,
+            current: 10_000_000,
+          },
+        },
+      }),
+    );
+    const createJson = await createRes.json();
+    expect(createRes.status).toBe(200);
+    expect(createJson.result.isError).not.toBe(true);
+    expect(mockDb.item.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        title: "Quỹ khẩn cấp",
+        type: "finance",
+        status: "active",
+        domainId: "dom-fin",
+        metadata: JSON.stringify({
+          kind: "goal",
+          target: 50_000_000,
+          amount: 50_000_000,
+          current: 10_000_000,
+          currency: "VND",
+        }),
+      }),
+    });
+    expect(JSON.parse(createJson.result.content[0].text)).toMatchObject({
+      action: "create",
+      goal: { id: "goal-new-1", target: 50_000_000, current: 10_000_000, percent: 20 },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "goal-new-1",
+      title: "Quỹ khẩn cấp",
+      type: "finance",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        target: 50_000_000,
+        amount: 50_000_000,
+        current: 10_000_000,
+        currency: "VND",
+      }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "goal-new-1" });
+    mockDb.financeTransaction.create.mockResolvedValueOnce({ id: "tx-save-1" });
+
+    const contribRes = await POST(
+      makeJsonRpcPost({
+        id: 10,
+        method: "tools/call",
+        params: {
+          name: "manageSavingsGoal",
+          arguments: {
+            action: "contribute",
+            goalId: "goal-new-1",
+            contributeAmount: 5_000_000,
+            recordTransaction: true,
+          },
+        },
+      }),
+    );
+    const contribJson = await contribRes.json();
+    expect(contribRes.status).toBe(200);
+    expect(contribJson.result.isError).not.toBe(true);
+    expect(mockDb.item.update).toHaveBeenCalledWith({
+      where: { id: "goal-new-1" },
+      data: {
+        metadata: JSON.stringify({
+          kind: "goal",
+          target: 50_000_000,
+          amount: 50_000_000,
+          current: 15_000_000,
+          currency: "VND",
+        }),
+      },
+    });
+    expect(mockDb.financeTransaction.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        kind: "saving",
+        amount: 5_000_000,
+        currency: "VND",
+        category: "Tiết kiệm",
+        note: "Nạp mục tiêu: Quỹ khẩn cấp",
+      }),
+    });
+    expect(JSON.parse(contribJson.result.content[0].text)).toMatchObject({
+      action: "contribute",
+      goal: { id: "goal-new-1", current: 15_000_000, percent: 30 },
+      transactionId: "tx-save-1",
+    });
+  });
+
+  it("executes manageRecurringExpense (create, update, delete) and logFinanceTransaction recurringRule", async () => {
+    mockDb.financeTransaction.create.mockResolvedValueOnce({
+      id: "sub-1",
+      kind: "expense",
+      amount: 1_200_000,
+      currency: "VND",
+      category: "Hóa đơn",
+      note: "iCloud",
+      recurringRule: "yearly",
+    });
+
+    const createSubRes = await POST(
+      makeJsonRpcPost({
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "manageRecurringExpense",
+          arguments: {
+            action: "create",
+            title: "iCloud",
+            category: "Hóa đơn",
+            amount: 1_200_000,
+            recurringRule: "yearly",
+          },
+        },
+      }),
+    );
+    const createSubJson = await createSubRes.json();
+    expect(createSubRes.status).toBe(200);
+    expect(JSON.parse(createSubJson.result.content[0].text)).toMatchObject({
+      action: "create",
+      subscription: {
+        id: "sub-1",
+        title: "iCloud",
+        amount: 1_200_000,
+        recurringRule: "yearly",
+        monthlyEquivalent: 100_000,
+      },
+    });
+
+    mockDb.financeTransaction.findUnique.mockResolvedValueOnce({
+      id: "sub-1",
+      kind: "expense",
+      amount: 1_200_000,
+      currency: "VND",
+      category: "Hóa đơn",
+      note: "iCloud",
+      recurringRule: "yearly",
+    });
+    mockDb.financeTransaction.update.mockResolvedValueOnce({
+      id: "sub-1",
+      kind: "expense",
+      amount: 260_000,
+      currency: "VND",
+      category: "Giải trí",
+      note: "Netflix",
+      recurringRule: "monthly",
+    });
+
+    const updateSubRes = await POST(
+      makeJsonRpcPost({
+        id: 12,
+        method: "tools/call",
+        params: {
+          name: "manageRecurringExpense",
+          arguments: {
+            action: "update",
+            transactionId: "sub-1",
+            title: "Netflix",
+            category: "Giải trí",
+            amount: 260_000,
+            recurringRule: "monthly",
+          },
+        },
+      }),
+    );
+    const updateSubJson = await updateSubRes.json();
+    expect(updateSubRes.status).toBe(200);
+    expect(JSON.parse(updateSubJson.result.content[0].text)).toMatchObject({
+      action: "update",
+      subscription: {
+        id: "sub-1",
+        title: "Netflix",
+        amount: 260_000,
+        recurringRule: "monthly",
+        monthlyEquivalent: 260_000,
+      },
+    });
+
+    mockDb.financeTransaction.findUnique.mockResolvedValueOnce({
+      id: "sub-1",
+      category: "Giải trí",
+      note: "Netflix",
+    });
+    mockDb.financeTransaction.delete.mockResolvedValueOnce({ id: "sub-1" });
+
+    const deleteSubRes = await POST(
+      makeJsonRpcPost({
+        id: 13,
+        method: "tools/call",
+        params: {
+          name: "manageRecurringExpense",
+          arguments: { action: "delete", transactionId: "sub-1" },
+        },
+      }),
+    );
+    const deleteSubJson = await deleteSubRes.json();
+    expect(deleteSubRes.status).toBe(200);
+    expect(JSON.parse(deleteSubJson.result.content[0].text)).toMatchObject({
+      action: "delete",
+      deleted: true,
+      id: "sub-1",
+    });
+
+    mockDb.financeTransaction.create.mockResolvedValueOnce({
+      id: "tx-rec-1",
+      kind: "expense",
+      amount: 500_000,
+      currency: "VND",
+      category: "Gym",
+      note: "Thẻ tập tháng",
+      recurringRule: "monthly",
+      occurredAt: new Date("2026-12-11T02:00:00.000Z"),
+    });
+    mockDb.financeBudget.findUnique.mockResolvedValueOnce(null);
+    mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 500_000 } });
+
+    const logRes = await POST(
+      makeJsonRpcPost({
+        id: 14,
+        method: "tools/call",
+        params: {
+          name: "logFinanceTransaction",
+          arguments: {
+            kind: "expense",
+            amount: 500_000,
+            category: "Gym",
+            note: "Thẻ tập tháng",
+            recurringRule: "monthly",
+          },
+        },
+      }),
+    );
+    const logJson = await logRes.json();
+    expect(logRes.status).toBe(200);
+    expect(mockDb.financeTransaction.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        recurringRule: "monthly",
+      }),
+    });
+    expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
+      logged: true,
+      transaction: { id: "tx-rec-1", recurringRule: "monthly" },
+    });
   });
 });

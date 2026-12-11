@@ -4,6 +4,12 @@ import type { PendingAction } from "@prisma/client";
 import { db } from "@/lib/db";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import {
+  buildSavingsGoalMetadata,
+  normalizeMonthlyEquivalent,
+  parseItemMetadata,
+  toFinanceNumber,
+} from "@/lib/services/finance";
+import {
   canonicalizeDomainKey,
   createPendingAction,
   type SlackChannelRef,
@@ -32,6 +38,59 @@ async function resolveCanonicalDomainId(domainKey?: string | null): Promise<stri
     select: { id: true },
   });
   return domain?.id ?? null;
+}
+
+async function findSavingsGoal(goalId?: string, title?: string) {
+  if (goalId) {
+    const item = await db.item.findUnique({ where: { id: goalId } });
+    if (!item || item.type !== "finance") return null;
+    const meta = parseItemMetadata(item.metadata);
+    if (!meta || meta.kind !== "goal") return null;
+    return { item, meta };
+  }
+
+  if (title) {
+    const normalizedTitle = title.trim().toLowerCase();
+    const candidates = await db.item.findMany({
+      where: { type: "finance", status: { not: "archived" } },
+      orderBy: { createdAt: "asc" },
+    });
+    for (const item of candidates) {
+      const meta = parseItemMetadata(item.metadata);
+      if (meta?.kind === "goal" && item.title.trim().toLowerCase() === normalizedTitle) {
+        return { item, meta };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function findRecurringExpense(transactionId?: string, title?: string) {
+  if (transactionId) {
+    return db.financeTransaction.findUnique({ where: { id: transactionId } });
+  }
+
+  if (title) {
+    const normalized = title.trim().toLowerCase();
+    const candidates = await db.financeTransaction.findMany({
+      where: {
+        kind: "expense",
+        recurringRule: { in: ["daily", "weekly", "monthly", "yearly"] },
+      },
+      orderBy: { occurredAt: "desc" },
+      take: 100,
+    });
+    return (
+      candidates.find(
+        (tx) =>
+          (tx.note && tx.note.trim().toLowerCase() === normalized) ||
+          tx.category.trim().toLowerCase() === normalized,
+      ) ?? null
+    );
+  }
+
+  return null;
 }
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
@@ -340,7 +399,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     logFinanceTransaction: tool({
       description:
-        "Directly log an expense, income, saving, or transfer transaction in VND or USD and return remaining monthly budget for that category.",
+        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category.",
       inputSchema: z.object({
         kind: z.enum(["expense", "income", "saving", "transfer"]),
         amount: z.number().positive(),
@@ -350,6 +409,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         occurredAt: z.string().optional(),
         accountId: z.string().optional(),
         projectId: z.string().optional(),
+        recurringRule: z.enum(["one-time", "daily", "weekly", "monthly", "yearly"]).optional(),
       }),
       execute: async (args) => {
         const currency = args.currency ?? defaultCurrency;
@@ -366,6 +426,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             occurredAt: safeDate,
             accountId: args.accountId ?? null,
             projectId: args.projectId ?? null,
+            recurringRule: args.recurringRule ?? null,
           },
         });
 
@@ -397,6 +458,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             currency: tx.currency,
             category: tx.category,
             note: tx.note,
+            recurringRule: tx.recurringRule,
             occurredAt: tx.occurredAt.toISOString(),
           },
           budgetSummary: budget
@@ -416,6 +478,263 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
                 remaining: null,
                 currency,
               },
+        };
+      },
+    }),
+
+    manageSavingsGoal: tool({
+      description:
+        "Create, contribute to, update, or archive a savings goal ('Mục tiêu tiết kiệm') in Finance. For 'contribute', adds contributeAmount to the goal's current balance and optionally logs a saving FinanceTransaction.",
+      inputSchema: z.object({
+        action: z.enum(["create", "contribute", "update", "archive"]),
+        goalId: z.string().min(1).optional().describe("Existing savings goal Item ID (optional if title matches)"),
+        title: z.string().trim().min(1).max(200).optional().describe("Goal title (required for create; fallback lookup or rename)"),
+        target: z.number().positive().optional().describe("Target amount (required for create; optional for update)"),
+        current: z.number().nonnegative().optional().describe("Current saved amount (optional for create/update)"),
+        contributeAmount: z.number().positive().optional().describe("Amount to add when action is 'contribute'"),
+        recordTransaction: z
+          .boolean()
+          .optional()
+          .describe("When action is 'contribute', also log a 'saving' FinanceTransaction (default true)"),
+        currency: z.enum(["VND", "USD"]).optional(),
+      }),
+      execute: async (args) => {
+        if (args.action === "create") {
+          if (!args.title || !args.target) {
+            throw new Error("Creating a savings goal requires both 'title' and 'target'.");
+          }
+          const currency = args.currency ?? defaultCurrency;
+          const current = args.current ?? 0;
+          const financeDomainId = await resolveCanonicalDomainId("finance");
+          const metadata = buildSavingsGoalMetadata({
+            target: args.target,
+            current,
+            currency,
+          });
+          const item = await db.item.create({
+            data: {
+              title: args.title,
+              type: "finance",
+              status: "active",
+              domainId: financeDomainId,
+              metadata: JSON.stringify(metadata),
+            },
+          });
+          const percent = args.target > 0 ? Math.round((current / args.target) * 100) : 0;
+          return {
+            action: "create",
+            goal: { id: item.id, title: item.title, target: args.target, current, currency, percent },
+          };
+        }
+
+        const found = await findSavingsGoal(args.goalId, args.title);
+        if (!found) {
+          throw new Error("Savings goal not found.");
+        }
+        const { item: goal, meta } = found;
+        const existingTarget = toFinanceNumber(meta.target ?? meta.amount);
+        const existingCurrent = toFinanceNumber(meta.current);
+        const goalCurrency =
+          args.currency ??
+          (typeof meta.currency === "string" && meta.currency ? meta.currency : defaultCurrency);
+
+        if (args.action === "archive") {
+          await db.item.update({
+            where: { id: goal.id },
+            data: { status: "archived" },
+          });
+          return {
+            action: "archive",
+            archived: true,
+            goalId: goal.id,
+            title: goal.title,
+          };
+        }
+
+        if (args.action === "contribute") {
+          if (!args.contributeAmount || args.contributeAmount <= 0) {
+            throw new Error("Contributing to a savings goal requires a positive 'contributeAmount'.");
+          }
+          const nextCurrent = existingCurrent + args.contributeAmount;
+          const nextMetadata = buildSavingsGoalMetadata({
+            target: existingTarget,
+            current: nextCurrent,
+            currency: goalCurrency,
+            existing: meta,
+          });
+          await db.item.update({
+            where: { id: goal.id },
+            data: { metadata: JSON.stringify(nextMetadata) },
+          });
+
+          let transactionId: string | null = null;
+          if (args.recordTransaction !== false) {
+            const tx = await db.financeTransaction.create({
+              data: {
+                kind: "saving",
+                amount: args.contributeAmount,
+                currency: goalCurrency,
+                category: "Tiết kiệm",
+                note: `Nạp mục tiêu: ${goal.title}`,
+                occurredAt: new Date(),
+              },
+            });
+            transactionId = tx.id;
+          }
+
+          const percent = existingTarget > 0 ? Math.round((nextCurrent / existingTarget) * 100) : 0;
+          return {
+            action: "contribute",
+            goal: {
+              id: goal.id,
+              title: goal.title,
+              target: existingTarget,
+              current: nextCurrent,
+              currency: goalCurrency,
+              percent,
+            },
+            transactionId,
+          };
+        }
+
+        // action === "update"
+        const nextTitle = args.title ?? goal.title;
+        const nextTarget = args.target ?? existingTarget;
+        const nextCurrent = args.current ?? existingCurrent;
+        const nextMetadata = buildSavingsGoalMetadata({
+          target: nextTarget,
+          current: nextCurrent,
+          currency: goalCurrency,
+          existing: meta,
+        });
+        const updated = await db.item.update({
+          where: { id: goal.id },
+          data: {
+            title: nextTitle,
+            metadata: JSON.stringify(nextMetadata),
+          },
+        });
+        const percent = nextTarget > 0 ? Math.round((nextCurrent / nextTarget) * 100) : 0;
+        return {
+          action: "update",
+          goal: {
+            id: updated.id,
+            title: updated.title,
+            target: nextTarget,
+            current: nextCurrent,
+            currency: goalCurrency,
+            percent,
+          },
+        };
+      },
+    }),
+
+    manageRecurringExpense: tool({
+      description:
+        "Create, update, or delete a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
+      inputSchema: z.object({
+        action: z.enum(["create", "update", "delete"]),
+        transactionId: z.string().min(1).optional().describe("Existing recurring expense transaction ID (optional if title matches)"),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Subscription/expense name stored in note (required for create; fallback lookup or rename)"),
+        category: z
+          .string()
+          .trim()
+          .min(1)
+          .max(80)
+          .optional()
+          .describe("Category e.g. Hóa đơn, Giải trí, Nhà cửa (required for create)"),
+        amount: z.number().positive().optional().describe("Recurring amount per cycle (required for create)"),
+        recurringRule: z
+          .enum(["daily", "weekly", "monthly", "yearly"])
+          .optional()
+          .describe("Billing cycle (required for create)"),
+        currency: z.enum(["VND", "USD"]).optional(),
+        occurredAt: z.string().optional().describe("Optional ISO date (defaults to now)"),
+      }),
+      execute: async (args) => {
+        if (args.action === "create") {
+          if (!args.title || !args.category || !args.amount || !args.recurringRule) {
+            throw new Error(
+              "Creating a recurring expense requires 'title', 'category', 'amount', and 'recurringRule'.",
+            );
+          }
+          const currency = args.currency ?? defaultCurrency;
+          const parsedDate = args.occurredAt ? new Date(args.occurredAt) : new Date();
+          const safeDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+
+          const tx = await db.financeTransaction.create({
+            data: {
+              kind: "expense",
+              amount: args.amount,
+              currency,
+              category: args.category,
+              note: args.title,
+              recurringRule: args.recurringRule,
+              occurredAt: safeDate,
+            },
+          });
+          const amount = Number(tx.amount);
+          const rule = tx.recurringRule ?? args.recurringRule;
+          return {
+            action: "create",
+            subscription: {
+              id: tx.id,
+              title: tx.note?.trim() || tx.category,
+              category: tx.category,
+              amount,
+              currency: tx.currency,
+              recurringRule: rule,
+              monthlyEquivalent: normalizeMonthlyEquivalent(amount, rule),
+            },
+          };
+        }
+
+        const existing = await findRecurringExpense(args.transactionId, args.title);
+        if (!existing) {
+          throw new Error("Recurring expense transaction not found.");
+        }
+
+        if (args.action === "delete") {
+          await db.financeTransaction.delete({ where: { id: existing.id } });
+          return {
+            action: "delete",
+            deleted: true,
+            id: existing.id,
+            title: existing.note || existing.category,
+          };
+        }
+
+        // action === "update"
+        const updateData: Record<string, unknown> = {};
+        if (args.title !== undefined) updateData.note = args.title;
+        if (args.category !== undefined) updateData.category = args.category;
+        if (args.amount !== undefined) updateData.amount = args.amount;
+        if (args.recurringRule !== undefined) updateData.recurringRule = args.recurringRule;
+        if (args.currency !== undefined) updateData.currency = args.currency;
+
+        const updated = await db.financeTransaction.update({
+          where: { id: existing.id },
+          data: updateData,
+        });
+        const amount = Number(updated.amount);
+        const rule = updated.recurringRule ?? "monthly";
+        return {
+          action: "update",
+          subscription: {
+            id: updated.id,
+            title: updated.note?.trim() || updated.category,
+            category: updated.category,
+            amount,
+            currency: updated.currency,
+            recurringRule: rule,
+            monthlyEquivalent: normalizeMonthlyEquivalent(amount, rule),
+          },
         };
       },
     }),
