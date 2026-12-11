@@ -77,13 +77,11 @@ export const Route = createFileRoute("/api/items/$id/")({
                 ? metadata
                 : JSON.stringify(metadata);
 
-        const tagsUpdate = buildItemTagsReplace(tagNames);
         const item = await db.item.update({
           where: { id },
           data: {
             ...data,
             ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
-            ...(tagsUpdate ? { tags: tagsUpdate } : {}),
           },
           include: {
             tags: { include: { tag: true } },
@@ -91,6 +89,14 @@ export const Route = createFileRoute("/api/items/$id/")({
             project: { select: { id: true, name: true, color: true } },
           },
         });
+
+        const tagsUpdate = buildItemTagsReplace(tagNames);
+        if (tagsUpdate) {
+          await db.item.update({
+            where: { id },
+            data: { tags: tagsUpdate },
+          });
+        }
 
         return ok(parseMeta(item));
       },

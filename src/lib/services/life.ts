@@ -250,8 +250,7 @@ export function buildItemTagsCreate(
   tags: string[] | undefined,
 ): { create: Prisma.TagOnItemCreateWithoutItemInput[] } | undefined {
   if (!tags?.length) return undefined;
-  const names = normalizeTagNames(tags);
-  return names.length > 0 ? { create: buildNestedTagCreates(names) } : undefined;
+  return { create: buildNestedTagCreates(tags) };
 }
 
 export function buildItemTagsReplace(tags: string[] | undefined):
@@ -261,9 +260,8 @@ export function buildItemTagsReplace(tags: string[] | undefined):
     }
   | undefined {
   if (tags === undefined) return undefined;
-  const names = normalizeTagNames(tags);
-  return names.length > 0
-    ? { deleteMany: {}, create: buildNestedTagCreates(names) }
+  return tags.length > 0
+    ? { deleteMany: {}, create: buildNestedTagCreates(tags) }
     : { deleteMany: {} };
 }
 
@@ -320,11 +318,17 @@ export async function findTypedItem(
   return null;
 }
 
-export async function archiveTypedItem(type: string, id?: string, title?: string) {
+export async function archiveTypedItem(
+  type: string,
+  id?: string,
+  title?: string,
+  beforeArchive?: () => void,
+) {
   const existing = await findTypedItem(type, { id, title });
   if (!existing) {
     throw new Error(`${type} item not found.`);
   }
+  beforeArchive?.();
   await db.item.update({
     where: { id: existing.id },
     data: { status: "archived" },
@@ -606,20 +610,26 @@ export function serializeTask(item: LifeItemLike) {
   };
 }
 
-export function serializeProject(project: LifeProjectLike) {
+export function serializeProjectSummary(project: LifeProjectLike) {
   return {
     id: project.id,
     name: project.name,
     description: project.description ?? null,
-    color: project.color ?? "#71717a",
-    icon: project.icon ?? null,
     domain: project.domain?.key ?? null,
     status: project.status,
     progress: project.progress ?? 0,
-    startDate: toIsoOrNull(project.startDate),
-    targetDate: toIsoOrNull(project.targetDate),
-    completedAt: toIsoOrNull(project.completedAt),
     itemCount: project._count?.items ?? 0,
+    targetDate: toIsoOrNull(project.targetDate),
+  };
+}
+
+export function serializeProject(project: LifeProjectLike) {
+  return {
+    ...serializeProjectSummary(project),
+    color: project.color ?? "#71717a",
+    icon: project.icon ?? null,
+    startDate: toIsoOrNull(project.startDate),
+    completedAt: toIsoOrNull(project.completedAt),
     createdAt: toIsoOrNull(project.createdAt),
     updatedAt: toIsoOrNull(project.updatedAt),
   };

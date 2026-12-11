@@ -554,60 +554,92 @@ describe("manageItem tool", () => {
   });
 
   it("handles milestone complete and completedAt lifecycle transitions", async () => {
-    const created = await runItemAction({
-      action: "create",
-      type: "milestone",
-      title: "Launch Beta",
-      domainKey: "work",
-    });
-    expect(created.item.completedAt).toBeNull();
+    vi.useFakeTimers();
+    try {
+      const firstCompletionTime = new Date("2026-12-10T10:00:00.000Z");
+      vi.setSystemTime(new Date("2026-12-09T09:00:00.000Z"));
 
-    const completed = await runItemAction({
-      action: "complete",
-      type: "milestone",
-      itemId: created.item.id,
-    });
-    expect(completed.action).toBe("complete");
-    expect(completed.item.status).toBe("done");
-    expect(completed.item.completedAt).toEqual(expect.any(String));
-    const firstCompletedAt = completed.item.completedAt;
+      const created = await runItemAction({
+        action: "create",
+        type: "milestone",
+        title: "Launch Beta",
+        domainKey: "work",
+      });
+      expect(created.item.completedAt).toBeNull();
 
-    // Repeated done keeps the original completedAt timestamp
-    const repeatedDone = await runItemAction({
-      action: "update",
-      type: "milestone",
-      itemId: created.item.id,
-      status: "done",
-      newTitle: "Launch Beta v1",
-    });
-    expect(repeatedDone.item.completedAt).toBe(firstCompletedAt);
-    expect(repeatedDone.item.title).toBe("Launch Beta v1");
-
-    // Archiving leaves completedAt unchanged
-    const archivedWhileDone = await runItemAction({
-      action: "update",
-      type: "milestone",
-      itemId: created.item.id,
-      status: "archived",
-    });
-    expect(archivedWhileDone.item.status).toBe("archived");
-    expect(archivedWhileDone.item.completedAt).toBe(firstCompletedAt);
-
-    // Restoring to active/inbox/snoozed clears completedAt
-    for (const resetStatus of ["active", "inbox", "snoozed"] as const) {
-      await runItemAction({
+      vi.setSystemTime(firstCompletionTime);
+      const completed = await runItemAction({
         action: "complete",
         type: "milestone",
         itemId: created.item.id,
       });
-      const reset = await runItemAction({
+      expect(completed.action).toBe("complete");
+      expect(completed.item.status).toBe("done");
+      expect(completed.item.completedAt).toBe(firstCompletionTime.toISOString());
+      expect(store.items.get(created.item.id)?.completedAt?.toISOString()).toBe(
+        firstCompletionTime.toISOString(),
+      );
+
+      // Repeated done at a distinct later time keeps the original completedAt timestamp
+      vi.setSystemTime(new Date("2026-12-11T15:30:00.000Z"));
+      const repeatedDone = await runItemAction({
         action: "update",
         type: "milestone",
         itemId: created.item.id,
-        status: resetStatus,
+        status: "done",
+        newTitle: "Launch Beta v1",
       });
-      expect(reset.item.status).toBe(resetStatus);
-      expect(reset.item.completedAt).toBeNull();
+      expect(repeatedDone.item.completedAt).toBe(firstCompletionTime.toISOString());
+      expect(store.items.get(created.item.id)?.completedAt?.toISOString()).toBe(
+        firstCompletionTime.toISOString(),
+      );
+      expect(repeatedDone.item.title).toBe("Launch Beta v1");
+
+      // Repeated complete action at a later time also keeps the original completedAt timestamp
+      vi.setSystemTime(new Date("2026-12-12T08:00:00.000Z"));
+      const repeatedComplete = await runItemAction({
+        action: "complete",
+        type: "milestone",
+        itemId: created.item.id,
+      });
+      expect(repeatedComplete.item.completedAt).toBe(firstCompletionTime.toISOString());
+      expect(store.items.get(created.item.id)?.completedAt?.toISOString()).toBe(
+        firstCompletionTime.toISOString(),
+      );
+
+      // Archiving leaves completedAt unchanged
+      vi.setSystemTime(new Date("2026-12-13T09:00:00.000Z"));
+      const archivedWhileDone = await runItemAction({
+        action: "update",
+        type: "milestone",
+        itemId: created.item.id,
+        status: "archived",
+      });
+      expect(archivedWhileDone.item.status).toBe("archived");
+      expect(archivedWhileDone.item.completedAt).toBe(firstCompletionTime.toISOString());
+      expect(store.items.get(created.item.id)?.completedAt?.toISOString()).toBe(
+        firstCompletionTime.toISOString(),
+      );
+
+      // Restoring to active/inbox/snoozed clears completedAt
+      for (const resetStatus of ["active", "inbox", "snoozed"] as const) {
+        await runItemAction({
+          action: "complete",
+          type: "milestone",
+          itemId: created.item.id,
+        });
+        const reset = await runItemAction({
+          action: "update",
+          type: "milestone",
+          itemId: created.item.id,
+          status: resetStatus,
+        });
+        expect(reset.item.status).toBe(resetStatus);
+        expect(reset.item.completedAt).toBeNull();
+        expect(store.items.get(created.item.id)?.completedAt).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -668,6 +700,17 @@ describe("manageItem tool", () => {
   });
 
   it("rejects invalid metadata keys for a type before any db write", async () => {
+    const tools = buildItemTools();
+    const schema = tools.manageItem.inputSchema as unknown as z.ZodType;
+    expect(
+      schema.safeParse({
+        action: "create",
+        type: "goal",
+        title: "Goal with unknown metadata key",
+        metadata: { measure: "Target", ratingTypo: 3 },
+      }).success,
+    ).toBe(false);
+
     await expect(
       runManageItem({
         action: "create",
@@ -684,6 +727,12 @@ describe("manageItem tool", () => {
       title: "Valid bookmark",
       metadata: { author: "Someone" },
     });
+    const goal = await runItemAction({
+      action: "create",
+      type: "goal",
+      title: "Valid goal",
+      metadata: { measure: "Ship" },
+    });
 
     vi.clearAllMocks();
     await expect(
@@ -694,6 +743,27 @@ describe("manageItem tool", () => {
         metadata: { measure: "still invalid" },
       }),
     ).rejects.toThrow("metadata.measure is not valid for bookmark");
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+
+    await expect(
+      runManageItem({
+        action: "archive",
+        type: "goal",
+        itemId: goal.item.id,
+        metadata: { author: "Ada" },
+      }),
+    ).rejects.toThrow("metadata.author is not valid for goal");
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(store.items.get(goal.item.id)?.status).toBe("active");
+
+    await expect(
+      runManageItem({
+        action: "archive",
+        type: "goal",
+        itemId: bookmark.item.id,
+        metadata: { author: "Ada" },
+      }),
+    ).rejects.toThrow("goal item not found.");
     expect(mockDb.item.update).not.toHaveBeenCalled();
 
     await expect(
@@ -764,6 +834,11 @@ describe("manageItem tool", () => {
       type: "note",
       title: "A note",
     });
+    const milestone = await runItemAction({
+      action: "create",
+      type: "milestone",
+      title: "A milestone",
+    });
 
     vi.clearAllMocks();
 
@@ -777,6 +852,9 @@ describe("manageItem tool", () => {
       runManageItem({ action: "complete", type: "milestone", itemId: note.item.id }),
     ).rejects.toThrow("milestone item not found.");
     await expect(
+      runManageItem({ action: "complete", type: "note", itemId: milestone.item.id }),
+    ).rejects.toThrow("note item not found.");
+    await expect(
       runManageItem({ action: "archive", type: "idea", itemId: "task-1" }),
     ).rejects.toThrow("idea item not found.");
 
@@ -784,6 +862,8 @@ describe("manageItem tool", () => {
     expect(mockDb.item.create).not.toHaveBeenCalled();
     expect(mockDb.item.delete).not.toHaveBeenCalled();
     expect(store.items.get("task-1")?.title).toBe("Regular task");
+    expect(store.items.get(milestone.item.id)?.status).toBe("active");
+    expect(store.items.get(milestone.item.id)?.completedAt).toBeNull();
   });
 
   it("normalizes, deduplicates, idempotently replaces, and clears tags", async () => {
@@ -983,16 +1063,33 @@ describe("manageProject tool", () => {
       },
     });
 
+    const staleNameUpdate = await runManageProject({
+      action: "update",
+      projectId: created.project.id,
+      name: "Old Stale Title",
+      progress: 55,
+    });
+    expect(staleNameUpdate.project.name).toBe("Q1 Product Launch");
+    expect(staleNameUpdate.project.progress).toBe(55);
+    expect(store.projects.get(created.project.id)?.name).toBe("Q1 Product Launch");
+
+    const explicitRenameById = await runManageProject({
+      action: "update",
+      projectId: created.project.id,
+      newName: "Q1 Product Launch v2",
+    });
+    expect(explicitRenameById.project.name).toBe("Q1 Product Launch v2");
+
     const completed = await runManageProject({
       action: "update",
-      name: "q1 product launch",
+      name: "q1 product launch v2",
       newName: "Q1 Product Launch Shipped",
       status: "completed",
     });
     expect(completed.project.name).toBe("Q1 Product Launch Shipped");
     expect(completed.project.status).toBe("completed");
     expect(completed.project.completedAt).toBeNull();
-    expect(completed.project.progress).toBe(40);
+    expect(completed.project.progress).toBe(55);
 
     vi.clearAllMocks();
     const archived = await runManageProject({

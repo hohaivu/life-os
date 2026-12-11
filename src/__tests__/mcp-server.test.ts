@@ -398,11 +398,17 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         id: "proj-1",
         name: "Launch MCP Server",
         description: "Connect OpenBot",
+        color: "#2563eb",
+        icon: "rocket",
         domain: { key: "work", name: "Công việc" },
         status: "active",
         progress: 60,
         _count: { items: 3 },
+        startDate: new Date("2026-11-01T00:00:00.000Z"),
         targetDate: null,
+        completedAt: null,
+        createdAt: new Date("2026-11-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-12-01T00:00:00.000Z"),
       },
     ]);
     mockDb.item.findMany.mockResolvedValueOnce([
@@ -431,7 +437,16 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(goalsRes.status).toBe(200);
     const goalsPayload = JSON.parse(goalsJson.result.content[0].text);
     expect(goalsPayload.counts).toEqual({ projects: 1, goals: 1 });
-    expect(goalsPayload.projects[0].name).toBe("Launch MCP Server");
+    expect(goalsPayload.projects[0]).toEqual({
+      id: "proj-1",
+      name: "Launch MCP Server",
+      description: "Connect OpenBot",
+      domain: "work",
+      status: "active",
+      progress: 60,
+      itemCount: 3,
+      targetDate: null,
+    });
     expect(goalsPayload.goals[0].title).toBe("Ship Life OS MCP");
   });
 
@@ -1836,6 +1851,66 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         data: { status: "archived" },
       });
       expect(store.items.get(symptomId)?.status).toBe("archived");
+    });
+
+    it("rejects unknown metadata keys and archive with wrong-type metadata through MCP dispatch without writing", async () => {
+      const unknownKeyRes = await POST(
+        makeJsonRpcPost({
+          id: 701,
+          method: "tools/call",
+          params: {
+            name: "manageItem",
+            arguments: {
+              action: "create",
+              type: "goal",
+              title: "Bad Goal",
+              metadata: { measure: "Target", ratingTypo: 3 },
+            },
+          },
+        }),
+      );
+      expect(unknownKeyRes.status).toBe(200);
+      const unknownKeyJson = await unknownKeyRes.json();
+      expect(unknownKeyJson.result.isError).toBe(true);
+      expect(unknownKeyJson.result.content[0].text).toContain("ratingTypo");
+      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(store.items.size).toBe(0);
+
+      await mockDb.item.create({
+        data: {
+          id: "goal-archive-check",
+          type: "goal",
+          title: "Valid Goal",
+          status: "active",
+          metadata: JSON.stringify({ measure: "Ship" }),
+        },
+      });
+      mockDb.item.create.mockClear();
+      mockDb.item.update.mockClear();
+
+      const archiveBadMetaRes = await POST(
+        makeJsonRpcPost({
+          id: 702,
+          method: "tools/call",
+          params: {
+            name: "manageItem",
+            arguments: {
+              action: "archive",
+              type: "goal",
+              itemId: "goal-archive-check",
+              metadata: { author: "Ada" },
+            },
+          },
+        }),
+      );
+      expect(archiveBadMetaRes.status).toBe(200);
+      const archiveBadMetaJson = await archiveBadMetaRes.json();
+      expect(archiveBadMetaJson.result.isError).toBe(true);
+      expect(archiveBadMetaJson.result.content[0].text).toContain(
+        "metadata.author is not valid for goal",
+      );
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(store.items.get("goal-archive-check")?.status).toBe("active");
     });
   });
 });

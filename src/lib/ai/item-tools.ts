@@ -12,6 +12,7 @@ import {
   findProject,
   findTypedItem,
   ITEM_DETAIL_INCLUDE,
+  normalizeTagNames,
   parseIsoDateInput,
   PROJECT_DETAIL_INCLUDE,
   resolveCanonicalDomainId,
@@ -51,6 +52,7 @@ const ITEM_METADATA_INPUT_SCHEMA = z
     ...GOAL_METADATA_SHAPE,
     ...BOOKMARK_METADATA_SHAPE,
   })
+  .strict()
   .optional();
 
 function validateMetadataForType(
@@ -126,7 +128,9 @@ export function buildItemTools() {
           const startDate = parseIsoDateInput(args.startDate, "startDate") ?? null;
           const domainId = await resolveCanonicalDomainId(args.domainKey);
           const status = args.status ?? "active";
-          const tagsCreate = buildItemTagsCreate(args.tags);
+          const tagsCreate = buildItemTagsCreate(
+            args.tags ? normalizeTagNames(args.tags) : undefined,
+          );
 
           const created = await db.item.create({
             data: {
@@ -153,17 +157,15 @@ export function buildItemTools() {
         }
 
         if (args.action === "archive") {
-          const archived = await archiveTypedItem(args.type, args.itemId, args.title);
+          const archived = await archiveTypedItem(args.type, args.itemId, args.title, () => {
+            validateMetadataForType(args.type, args.metadata);
+          });
           return {
             action: "archive",
             archived: true,
             itemId: archived.id,
             title: archived.title,
           };
-        }
-
-        if (args.action === "complete" && !ITEM_TYPE_MAP[args.type]?.completable) {
-          throw new Error(`${args.type} items are not completable`);
         }
 
         const existing = await findTypedItem(args.type, {
@@ -173,6 +175,10 @@ export function buildItemTools() {
         });
         if (!existing) {
           throw new Error(`${args.type} item not found.`);
+        }
+
+        if (args.action === "complete" && !ITEM_TYPE_MAP[args.type]?.completable) {
+          throw new Error(`${args.type} items are not completable`);
         }
 
         const cleanedMeta = validateMetadataForType(args.type, args.metadata);
@@ -216,7 +222,9 @@ export function buildItemTools() {
           });
         }
 
-        const tagsUpdate = buildItemTagsReplace(args.tags);
+        const tagsUpdate = buildItemTagsReplace(
+          args.tags !== undefined ? normalizeTagNames(args.tags) : undefined,
+        );
         if (tagsUpdate) {
           updateData.tags = tagsUpdate;
         }
@@ -318,9 +326,8 @@ export function buildItemTools() {
         }
 
         const updateData: Prisma.ProjectUncheckedUpdateInput = {};
-        const rawNextName = args.newName ?? (args.projectId && args.name ? args.name : undefined);
-        if (rawNextName !== undefined) {
-          const trimmedNextName = rawNextName.trim();
+        if (args.newName !== undefined) {
+          const trimmedNextName = args.newName.trim();
           if (!trimmedNextName) {
             throw new Error("Project name cannot be empty.");
           }

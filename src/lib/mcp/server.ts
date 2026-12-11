@@ -5,7 +5,12 @@ import { buildManagerTools } from "@/lib/ai/tools";
 import { DOMAINS, type DomainKey } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { getMonthlyFinanceSummary } from "@/lib/services/finance";
-import { DOMAIN_PROJECT_INCLUDE, PROJECT_DETAIL_INCLUDE, toIsoOrNull } from "@/lib/services/life";
+import {
+  DOMAIN_PROJECT_INCLUDE,
+  PROJECT_DETAIL_INCLUDE,
+  serializeProjectSummary,
+  toIsoOrNull,
+} from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 
 export interface LifeOsMcpServerOptions {
@@ -100,16 +105,7 @@ async function queryGoalsAndProjects(domainKey?: DomainKey) {
       projects: projects.length,
       goals: goals.length,
     },
-    projects: projects.map((project) => ({
-      id: project.id,
-      name: project.name,
-      description: project.description,
-      domain: project.domain?.key ?? null,
-      status: project.status,
-      progress: project.progress,
-      itemCount: project._count?.items ?? 0,
-      targetDate: toIsoOrNull(project.targetDate),
-    })),
+    projects: projects.map(serializeProjectSummary),
     goals: goals.map((goal) => ({
       id: goal.id,
       title: goal.title,
