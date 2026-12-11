@@ -19,6 +19,7 @@ type ManagedItemType = (typeof MANAGED_ITEM_TYPES)[number];
 
 const MANAGED_ITEM_TYPE_ENUM = z.enum(MANAGED_ITEM_TYPES);
 const ITEM_STATUS_ENUM = z.enum(["inbox", "active", "done", "snoozed", "archived"]);
+const PROJECT_STATUS_ENUM = z.enum(["active", "paused", "completed", "archived"]);
 const BOOKMARK_MEDIUM_ENUM = z.enum(["book", "article", "course", "movie", "video", "podcast"]);
 const BOOKMARK_STATUS_ENUM = z.enum(["queued", "reading", "finished"]);
 
@@ -29,6 +30,11 @@ const ITEM_DETAIL_INCLUDE = {
       tag: { select: { name: true } },
     },
   },
+} as const;
+
+const PROJECT_DETAIL_INCLUDE = {
+  domain: { select: { key: true, name: true } },
+  _count: { select: { items: true } },
 } as const;
 
 const ALLOWED_METADATA_KEYS: Record<ManagedItemType, ReadonlySet<string>> = {
@@ -131,8 +137,83 @@ function serializeItem(item: SerializableItem) {
   };
 }
 
+interface SerializableProject {
+  id: string;
+  name: string;
+  description?: string | null;
+  color?: string;
+  icon?: string | null;
+  status: string;
+  progress?: number;
+  startDate?: Date | string | null;
+  targetDate?: Date | string | null;
+  completedAt?: Date | string | null;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+  domain?: { key: string; name?: string | null } | null;
+  _count?: { items?: number } | null;
+}
+
+function serializeProject(project: SerializableProject) {
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description ?? null,
+    color: project.color ?? "#71717a",
+    icon: project.icon ?? null,
+    domain: project.domain?.key ?? null,
+    status: project.status,
+    progress: project.progress ?? 0,
+    startDate: toIsoOrNull(project.startDate),
+    targetDate: toIsoOrNull(project.targetDate),
+    completedAt: toIsoOrNull(project.completedAt),
+    itemCount: project._count?.items ?? 0,
+    createdAt: toIsoOrNull(project.createdAt),
+    updatedAt: toIsoOrNull(project.updatedAt),
+  };
+}
+
+async function findProject(opts: { id?: string; name?: string }) {
+  if (opts.id) {
+    return (
+      (await db.project.findUnique({
+        where: { id: opts.id },
+        include: PROJECT_DETAIL_INCLUDE,
+      })) ?? null
+    );
+  }
+
+  if (opts.name) {
+    const trimmedName = opts.name.trim();
+    if (!trimmedName) return null;
+    const normalized = trimmedName.toLowerCase();
+    const candidates = await db.project.findMany({
+      where: {
+        name: { contains: trimmedName, mode: "insensitive" },
+      },
+      include: PROJECT_DETAIL_INCLUDE,
+      orderBy: { updatedAt: "desc" },
+    });
+    const matches = candidates.filter(
+      (project) => project.name.trim().toLowerCase() === normalized,
+    );
+    if (matches.length > 1) {
+      const ids = matches
+        .slice(0, 5)
+        .map((m) => m.id)
+        .join(", ");
+      throw new Error(
+        `Multiple projects match name "${trimmedName}" (${ids}). Please provide projectId.`,
+      );
+    }
+    return matches[0] ?? null;
+  }
+
+  return null;
+}
+
 /**
- * Build AI/MCP item management tools (goals, milestones, notes, ideas, bookmarks).
+ * Build AI/MCP item and project management tools (goals, milestones, notes, ideas, bookmarks, and projects).
  */
 export function buildItemTools(_opts: { timezone: string }) {
   return {
@@ -302,6 +383,121 @@ export function buildItemTools(_opts: { timezone: string }) {
         return {
           action: args.action,
           item: serializeItem(updated),
+        };
+      },
+    }),
+
+    manageProject: tool({
+      description:
+        'Read full project details (`get`), create a project, or update project fields (name via `newName`, description, color, icon, domain, status, progress, startDate, targetDate). Archive a project via `update` with `status: "archived"` (no delete action).',
+      inputSchema: z.object({
+        action: z.enum(["get", "create", "update"]),
+        projectId: z.string().min(1).optional(),
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe(
+            "Project name (required on create; lookup key for get/update when projectId is omitted)",
+          ),
+        newName: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("New project name when renaming on update"),
+        description: z.string().nullable().optional(),
+        color: z.string().max(50).optional(),
+        icon: z.string().max(50).nullable().optional(),
+        domainKey: CANONICAL_DOMAIN_ENUM.optional(),
+        status: PROJECT_STATUS_ENUM.optional(),
+        progress: z.number().int().min(0).max(100).optional(),
+        startDate: z.string().nullable().optional().describe("ISO date/datetime or null to clear"),
+        targetDate: z.string().nullable().optional().describe("ISO date/datetime or null to clear"),
+      }),
+      execute: async (args) => {
+        if (args.action === "get") {
+          const found = await findProject({ id: args.projectId, name: args.name });
+          if (!found) {
+            throw new Error("Project not found.");
+          }
+          return {
+            action: "get",
+            project: serializeProject(found),
+          };
+        }
+
+        if (args.action === "create") {
+          const trimmedName = args.name?.trim();
+          if (!trimmedName) {
+            throw new Error("Creating a project requires 'name'.");
+          }
+          const startDate = parseIsoDateInput(args.startDate, "startDate") ?? null;
+          const targetDate = parseIsoDateInput(args.targetDate, "targetDate") ?? null;
+          const domainId = await resolveCanonicalDomainId(args.domainKey);
+
+          const data: Prisma.ProjectUncheckedCreateInput = {
+            name: trimmedName,
+            description: args.description ?? null,
+            icon: args.icon ?? null,
+            domainId,
+            startDate,
+            targetDate,
+            ...(args.color !== undefined ? { color: args.color } : {}),
+            ...(args.status !== undefined ? { status: args.status } : {}),
+            ...(args.progress !== undefined ? { progress: args.progress } : {}),
+          };
+
+          const created = await db.project.create({
+            data,
+            include: PROJECT_DETAIL_INCLUDE,
+          });
+          return {
+            action: "create",
+            project: serializeProject(created),
+          };
+        }
+
+        const existing = await findProject({ id: args.projectId, name: args.name });
+        if (!existing) {
+          throw new Error("Project not found.");
+        }
+
+        const updateData: Prisma.ProjectUncheckedUpdateInput = {};
+        const rawNextName = args.newName ?? (args.projectId && args.name ? args.name : undefined);
+        if (rawNextName !== undefined) {
+          const trimmedNextName = rawNextName.trim();
+          if (!trimmedNextName) {
+            throw new Error("Project name cannot be empty.");
+          }
+          updateData.name = trimmedNextName;
+        }
+        if (args.description !== undefined) updateData.description = args.description;
+        if (args.color !== undefined) updateData.color = args.color;
+        if (args.icon !== undefined) updateData.icon = args.icon;
+        if (args.domainKey !== undefined) {
+          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+        }
+        if (args.status !== undefined) updateData.status = args.status;
+        if (args.progress !== undefined) updateData.progress = args.progress;
+        if (args.startDate !== undefined) {
+          updateData.startDate = parseIsoDateInput(args.startDate, "startDate");
+        }
+        if (args.targetDate !== undefined) {
+          updateData.targetDate = parseIsoDateInput(args.targetDate, "targetDate");
+        }
+
+        const updated = await db.project.update({
+          where: { id: existing.id },
+          data: updateData,
+          include: PROJECT_DETAIL_INCLUDE,
+        });
+        return {
+          action: "update",
+          project: serializeProject(updated),
         };
       },
     }),

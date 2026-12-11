@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { z } from "zod";
 
 interface StoredItem {
   id: string;
@@ -38,12 +39,41 @@ interface ItemIncludeSpec {
   tags?: unknown;
 }
 
+interface StoredProject {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string;
+  icon: string | null;
+  domainId: string | null;
+  status: string;
+  progress: number;
+  startDate: Date | null;
+  targetDate: Date | null;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface ProjectIncludeSpec {
+  domain?: unknown;
+  _count?: unknown;
+}
+
 const { mockDb } = vi.hoisted(() => ({
   mockDb: {
     domain: {
       findUnique: vi.fn(),
     },
     item: {
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+      delete: vi.fn(),
+    },
+    project: {
       create: vi.fn(),
       findUnique: vi.fn(),
       findMany: vi.fn(),
@@ -70,9 +100,28 @@ function installInMemoryItemDb() {
     finance: { id: "dom-finance", key: "finance", name: "Tài chính" },
   };
 
-  const projects: Record<string, { id: string; name: string }> = {
-    "proj-1": { id: "proj-1", name: "Q4 Launch" },
-  };
+  const seedTimestamp = new Date("2026-12-01T00:00:00.000Z");
+  const projects = new Map<string, StoredProject>([
+    [
+      "proj-1",
+      {
+        id: "proj-1",
+        name: "Q4 Launch",
+        description: null,
+        color: "#71717a",
+        icon: null,
+        domainId: null,
+        status: "active",
+        progress: 0,
+        startDate: null,
+        targetDate: null,
+        completedAt: null,
+        createdAt: seedTimestamp,
+        updatedAt: seedTimestamp,
+      },
+    ],
+  ]);
+  let projectSeq = 1;
 
   function resolveDomain(domainId: string | null) {
     if (!domainId) return null;
@@ -99,10 +148,27 @@ function installInMemoryItemDb() {
       out.domain = dom ? { key: dom.key, name: dom.name } : null;
     }
     if (include?.project) {
-      out.project = item.projectId ? (projects[item.projectId] ?? null) : null;
+      const proj = item.projectId ? projects.get(item.projectId) : undefined;
+      out.project = proj ? { id: proj.id, name: proj.name } : null;
     }
     if (include?.tags) {
       out.tags = item.tags.map((name) => ({ tag: { name } }));
+    }
+    return out;
+  }
+
+  function serializeProjectWithInclude(project: StoredProject, include?: ProjectIncludeSpec) {
+    const out: Record<string, unknown> = { ...project };
+    if (include?.domain) {
+      const dom = resolveDomain(project.domainId);
+      out.domain = dom ? { key: dom.key, name: dom.name } : null;
+    }
+    if (include?._count) {
+      let itemCount = 0;
+      for (const item of items.values()) {
+        if (item.projectId === project.id) itemCount += 1;
+      }
+      out._count = { items: itemCount };
     }
     return out;
   }
@@ -222,11 +288,104 @@ function installInMemoryItemDb() {
     },
   );
 
-  return { items };
+  mockDb.project.create.mockImplementation(
+    async ({ data, include }: { data: Partial<StoredProject>; include?: ProjectIncludeSpec }) => {
+      const id = data.id ?? `proj-${++projectSeq}`;
+      const now = new Date(Date.now() + projectSeq);
+      const created: StoredProject = {
+        id,
+        name: data.name ?? "",
+        description: data.description ?? null,
+        color: data.color ?? "#71717a",
+        icon: data.icon ?? null,
+        domainId: data.domainId ?? null,
+        status: data.status ?? "active",
+        progress: data.progress ?? 0,
+        startDate: data.startDate ?? null,
+        targetDate: data.targetDate ?? null,
+        completedAt: data.completedAt ?? null,
+        createdAt: data.createdAt ?? now,
+        updatedAt: data.updatedAt ?? now,
+      };
+      projects.set(created.id, created);
+      return serializeProjectWithInclude(created, include);
+    },
+  );
+
+  mockDb.project.findUnique.mockImplementation(
+    async ({ where, include }: { where: { id: string }; include?: ProjectIncludeSpec }) => {
+      const found = projects.get(where.id);
+      return found ? serializeProjectWithInclude(found, include) : null;
+    },
+  );
+
+  mockDb.project.findMany.mockImplementation(
+    async ({
+      where,
+      include,
+    }: {
+      where?: {
+        name?: { contains?: string };
+      };
+      include?: ProjectIncludeSpec;
+    } = {}) => {
+      const result: StoredProject[] = [];
+      for (const project of projects.values()) {
+        if (
+          where?.name?.contains &&
+          !project.name.toLowerCase().includes(where.name.contains.toLowerCase())
+        ) {
+          continue;
+        }
+        result.push(project);
+      }
+      result.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+      return result.map((project) => serializeProjectWithInclude(project, include));
+    },
+  );
+
+  mockDb.project.update.mockImplementation(
+    async ({
+      where,
+      data,
+      include,
+    }: {
+      where: { id: string };
+      data: Partial<StoredProject>;
+      include?: ProjectIncludeSpec;
+    }) => {
+      const existing = projects.get(where.id);
+      if (!existing) {
+        throw new Error(`Project not found: ${where.id}`);
+      }
+      const updated: StoredProject = {
+        ...existing,
+        ...(data.name !== undefined ? { name: data.name } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.color !== undefined ? { color: data.color } : {}),
+        ...(data.icon !== undefined ? { icon: data.icon } : {}),
+        ...(data.domainId !== undefined ? { domainId: data.domainId } : {}),
+        ...(data.status !== undefined ? { status: data.status } : {}),
+        ...(data.progress !== undefined ? { progress: data.progress } : {}),
+        ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+        ...(data.targetDate !== undefined ? { targetDate: data.targetDate } : {}),
+        ...(data.completedAt !== undefined ? { completedAt: data.completedAt } : {}),
+        updatedAt: new Date(existing.updatedAt.getTime() + 1000),
+      };
+      projects.set(updated.id, updated);
+      return serializeProjectWithInclude(updated, include);
+    },
+  );
+
+  return { items, projects };
 }
 
 type ManageItemArgs = Parameters<
   NonNullable<ReturnType<typeof buildItemTools>["manageItem"]["execute"]>
+>[0];
+
+type ManageProjectArgs = Parameters<
+  NonNullable<ReturnType<typeof buildItemTools>["manageProject"]["execute"]>
 >[0];
 
 async function runManageItem(args: ManageItemArgs) {
@@ -236,6 +395,19 @@ async function runManageItem(args: ManageItemArgs) {
     throw new Error("manageItem execute handler is missing");
   }
   return execute(args, { toolCallId: "t", messages: [], context: {} });
+}
+
+async function runManageProject(args: ManageProjectArgs) {
+  const tools = buildItemTools({ timezone: "Asia/Ho_Chi_Minh" });
+  const execute = tools.manageProject.execute;
+  if (!execute) {
+    throw new Error("manageProject execute handler is missing");
+  }
+  const result = await execute(args, { toolCallId: "t", messages: [], context: {} });
+  if (!("project" in result) || !result.project) {
+    throw new Error("Expected project in manageProject result");
+  }
+  return { action: result.action, project: result.project };
 }
 
 async function runItemAction(args: ManageItemArgs) {
@@ -673,5 +845,320 @@ describe("manageItem tool", () => {
       title: "Run 50K Ultra",
     });
     expect(renamedWithItemIdAndTitle.item.title).toBe("Run 50K Ultra");
+  });
+});
+
+describe("manageProject tool", () => {
+  let store: ReturnType<typeof installInMemoryItemDb>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    store = installInMemoryItemDb();
+  });
+
+  it("round-trips create with full fields or DB defaults and gets by trimmed case-insensitive name", async () => {
+    const created = await runManageProject({
+      action: "create",
+      name: "Work Platform Migration",
+      description: "Migrate legacy services to TanStack Start",
+      color: "#2563eb",
+      icon: "rocket",
+      domainKey: "work",
+      status: "active",
+      progress: 25,
+      startDate: "2026-12-01T00:00:00.000Z",
+      targetDate: "2027-01-15T00:00:00.000Z",
+    });
+
+    expect(created.action).toBe("create");
+    expect(created.project).toMatchObject({
+      id: created.project.id,
+      name: "Work Platform Migration",
+      description: "Migrate legacy services to TanStack Start",
+      color: "#2563eb",
+      icon: "rocket",
+      domain: "work",
+      status: "active",
+      progress: 25,
+      startDate: "2026-12-01T00:00:00.000Z",
+      targetDate: "2027-01-15T00:00:00.000Z",
+      completedAt: null,
+      itemCount: 0,
+    });
+    expect(created.project.createdAt).toEqual(expect.any(String));
+    expect(created.project.updatedAt).toEqual(expect.any(String));
+
+    const fetched = await runManageProject({
+      action: "get",
+      name: "  work platform migration  ",
+    });
+    expect(fetched).toEqual({
+      action: "get",
+      project: created.project,
+    });
+
+    const minimal = await runManageProject({
+      action: "create",
+      name: "Defaults Check",
+    });
+    expect(minimal.project).toMatchObject({
+      name: "Defaults Check",
+      description: null,
+      color: "#71717a",
+      icon: null,
+      domain: null,
+      status: "active",
+      progress: 0,
+      startDate: null,
+      targetDate: null,
+      completedAt: null,
+      itemCount: 0,
+    });
+  });
+
+  it("partially updates supplied fields, renames via newName, never derives completedAt, and archives without deleting or unlinking items", async () => {
+    const created = await runManageProject({
+      action: "create",
+      name: "Q1 Product Launch",
+      description: "Coordinate launch checklist",
+      color: "#16a34a",
+      icon: "flag",
+      domainKey: "work",
+      progress: 10,
+      startDate: "2026-12-10T00:00:00.000Z",
+      targetDate: "2027-02-01T00:00:00.000Z",
+    });
+
+    await runManageItem({
+      action: "create",
+      type: "goal",
+      title: "Zero P0 bugs at launch",
+      projectId: created.project.id,
+      domainKey: "work",
+    });
+
+    const beforeUpdate = await runManageProject({
+      action: "get",
+      projectId: created.project.id,
+    });
+    expect(beforeUpdate.project.itemCount).toBe(1);
+
+    const partial = await runManageProject({
+      action: "update",
+      projectId: created.project.id,
+      progress: 40,
+      status: "paused",
+    });
+    expect(partial).toMatchObject({
+      action: "update",
+      project: {
+        id: created.project.id,
+        name: "Q1 Product Launch",
+        description: "Coordinate launch checklist",
+        color: "#16a34a",
+        icon: "flag",
+        domain: "work",
+        status: "paused",
+        progress: 40,
+        startDate: "2026-12-10T00:00:00.000Z",
+        targetDate: "2027-02-01T00:00:00.000Z",
+        completedAt: null,
+        itemCount: 1,
+      },
+    });
+
+    const completed = await runManageProject({
+      action: "update",
+      name: "q1 product launch",
+      newName: "Q1 Product Launch Shipped",
+      status: "completed",
+    });
+    expect(completed.project.name).toBe("Q1 Product Launch Shipped");
+    expect(completed.project.status).toBe("completed");
+    expect(completed.project.completedAt).toBeNull();
+    expect(completed.project.progress).toBe(40);
+
+    vi.clearAllMocks();
+    const archived = await runManageProject({
+      action: "update",
+      projectId: created.project.id,
+      status: "archived",
+    });
+    expect(archived.project.status).toBe("archived");
+    expect(archived.project.itemCount).toBe(1);
+    expect(mockDb.project.delete).not.toHaveBeenCalled();
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(mockDb.item.updateMany).not.toHaveBeenCalled();
+    expect(Array.from(store.items.values())[0]?.projectId).toBe(created.project.id);
+
+    const fetchedArchived = await runManageProject({
+      action: "get",
+      projectId: created.project.id,
+    });
+    expect(fetchedArchived.project.status).toBe("archived");
+
+    const cleared = await runManageProject({
+      action: "update",
+      projectId: created.project.id,
+      description: null,
+      icon: null,
+      startDate: null,
+      targetDate: null,
+    });
+    expect(cleared.project).toMatchObject({
+      description: null,
+      icon: null,
+      startDate: null,
+      targetDate: null,
+      color: "#16a34a",
+      domain: "work",
+    });
+  });
+
+  it("throws when multiple projects match a name, succeeds by projectId, and rejects substring-only name lookup", async () => {
+    const first = await runManageProject({
+      action: "create",
+      name: "Website Redesign",
+      domainKey: "work",
+    });
+    const second = await runManageProject({
+      action: "create",
+      name: "website redesign",
+      domainKey: "growth",
+    });
+
+    await expect(
+      runManageProject({
+        action: "get",
+        name: "Website Redesign",
+      }),
+    ).rejects.toThrow(
+      new RegExp(
+        `^Multiple projects match name "Website Redesign" \\((?:${first.project.id}, ${second.project.id}|${second.project.id}, ${first.project.id})\\)\\. Please provide projectId\\.$`,
+      ),
+    );
+
+    vi.clearAllMocks();
+    await expect(
+      runManageProject({
+        action: "update",
+        name: "Website Redesign",
+        progress: 50,
+      }),
+    ).rejects.toThrow("Please provide projectId.");
+    expect(mockDb.project.update).not.toHaveBeenCalled();
+
+    const byFirstId = await runManageProject({
+      action: "get",
+      projectId: first.project.id,
+    });
+    const bySecondId = await runManageProject({
+      action: "get",
+      projectId: second.project.id,
+    });
+    expect(byFirstId.project.domain).toBe("work");
+    expect(bySecondId.project.domain).toBe("growth");
+
+    await expect(
+      runManageProject({
+        action: "get",
+        name: "Website",
+      }),
+    ).rejects.toThrow("Project not found.");
+  });
+
+  it("rejects unknown projectId and missing create name before writing", async () => {
+    await expect(
+      runManageProject({
+        action: "get",
+        projectId: "proj-does-not-exist",
+      }),
+    ).rejects.toThrow("Project not found.");
+
+    await expect(
+      runManageProject({
+        action: "update",
+        projectId: "proj-does-not-exist",
+        progress: 80,
+      }),
+    ).rejects.toThrow("Project not found.");
+    expect(mockDb.project.update).not.toHaveBeenCalled();
+
+    await expect(
+      runManageProject({
+        action: "create",
+      }),
+    ).rejects.toThrow("Creating a project requires 'name'.");
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+  });
+
+  it("validates manageProject inputSchema bounds and allowed values", () => {
+    const tools = buildItemTools({ timezone: "Asia/Ho_Chi_Minh" });
+    const schema = tools.manageProject.inputSchema as unknown as z.ZodType;
+    expect(typeof schema.safeParse).toBe("function");
+
+    expect(
+      schema.safeParse({
+        action: "create",
+        name: "Valid Project",
+        domainKey: "work",
+        progress: 100,
+        status: "active",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      schema.safeParse({
+        action: "create",
+        name: "Bad Progress Over",
+        progress: 101,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "update",
+        projectId: "proj-1",
+        progress: -1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "update",
+        projectId: "proj-1",
+        progress: 12.5,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "delete",
+        projectId: "proj-1",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "create",
+        name: "x".repeat(201),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "create",
+        name: "Color too long",
+        color: "c".repeat(51),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      schema.safeParse({
+        action: "create",
+        name: "Icon too long",
+        icon: "i".repeat(51),
+      }).success,
+    ).toBe(false);
   });
 });
