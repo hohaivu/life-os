@@ -1,52 +1,23 @@
+import { generateText } from "ai";
 import { db } from "@/lib/db";
 import { ok, bad } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import { decryptSecret } from "@/lib/crypto";
-import { getAIPrefs, aiChatCompletion, type AIPrefs } from "@/lib/ai-provider";
+import { aiChatCompletion, type AIPrefs } from "@/lib/ai-provider";
+import { loadDecryptedAiPreferences, resolveLanguageModel } from "@/lib/ai/provider";
+import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
 
 export const dynamic = "force-dynamic";
-
-async function loadDecryptedAIPrefs(req: Request, via: "session" | "api-token", userId: string): Promise<AIPrefs> {
-  let rawPrefs: AIPrefs;
-  if (via === "session") {
-    rawPrefs = await getAIPrefs(req as any);
-  } else {
-    const primaryUser = await db.user.findFirst({ orderBy: { createdAt: "asc" }, select: { id: true } });
-    const setting = primaryUser
-      ? await db.setting.findUnique({ where: { id: `prefs-${primaryUser.id}` } })
-      : null;
-    rawPrefs = setting
-      ? {
-          aiEnabled: true,
-          aiProvider: "z-ai-sdk",
-          aiApiKey: "",
-          aiBaseUrl: "",
-          aiModel: "",
-          ...JSON.parse(setting.value),
-        }
-      : {
-          aiEnabled: true,
-          aiProvider: "z-ai-sdk",
-          aiApiKey: "",
-          aiBaseUrl: "",
-          aiModel: "",
-        };
-    void userId;
-  }
-
-  return {
-    ...rawPrefs,
-    aiApiKey: rawPrefs.aiApiKey ? decryptSecret(rawPrefs.aiApiKey) : "",
-  };
-}
+export const runtime = "nodejs";
 
 // POST /api/ai/smart-inbox — AI suggests type, domain, and project for inbox items
 export async function POST(req: Request) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const prefs = await loadDecryptedAIPrefs(req, auth.via, auth.userId);
-  if (!prefs.aiEnabled) return ok({ suggestions: [], error: "AI features are disabled. Enable them in Settings." });
+  const prefs = await loadDecryptedAiPreferences(auth.userId);
+  if (!prefs.aiEnabled) {
+    return ok({ suggestions: [], error: "AI features are disabled. Enable them in Settings." });
+  }
 
   const inboxItems = await db.item.findMany({
     where: { status: "inbox" },
@@ -58,7 +29,9 @@ export async function POST(req: Request) {
   const domains = await db.domain.findMany();
   const projects = await db.project.findMany({ where: { status: "active" } });
 
-  const itemsText = inboxItems.map((i, idx) => `${idx + 1}. "${i.title}"${i.content ? ` — ${i.content.slice(0, 100)}` : ""}`).join("\n");
+  const itemsText = inboxItems
+    .map((i, idx) => `${idx + 1}. "${i.title}"${i.content ? ` — ${i.content.slice(0, 100)}` : ""}`)
+    .join("\n");
   const domainsText = domains.map((d) => `${d.key} (${d.name})`).join(", ");
   const projectsText = projects.map((p) => `${p.id}: ${p.name}`).join(", ");
 
@@ -71,39 +44,98 @@ If no project fits, use null.
 
 Respond with ONLY a JSON array. Each element: { "index": number, "type": string, "domainKey": string, "projectId": string|null, "reason": string }`;
 
-  try {
-    const response = await aiChatCompletion(prefs, [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: `Please categorize these ${inboxItems.length} inbox items:\n\n${itemsText}` },
-    ]);
+  const userPrompt = `Please categorize these ${inboxItems.length} inbox items:\n\n${itemsText}`;
 
-    let suggestions: any[] = [];
+  try {
+    let responseText = "";
+    const usesVercelSdk =
+      prefs.aiProvider === "google" ||
+      prefs.aiProvider === "openai" ||
+      prefs.aiProvider === "anthropic" ||
+      prefs.aiProvider === "openai-compatible" ||
+      Boolean(
+        process.env.AI_PROVIDER ||
+          process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+          process.env.OPENAI_API_KEY ||
+          process.env.ANTHROPIC_API_KEY,
+      );
+
+    if (usesVercelSdk && prefs.aiProvider !== "z-ai-sdk" && prefs.aiProvider !== "custom") {
+      const { model } = await resolveLanguageModel(auth.userId);
+      const result = await generateText({
+        model,
+        system: systemPrompt,
+        prompt: userPrompt,
+      });
+      responseText = result.text;
+    } else if (usesVercelSdk && !prefs.aiApiKey && !prefs.aiBaseUrl) {
+      // No DB z-ai-sdk/custom overrides; use configured env Vercel AI SDK provider if available
+      try {
+        const { model } = await resolveLanguageModel(auth.userId);
+        const result = await generateText({
+          model,
+          system: systemPrompt,
+          prompt: userPrompt,
+        });
+        responseText = result.text;
+      } catch {
+        const legacyPrefs: AIPrefs = {
+          aiEnabled: prefs.aiEnabled,
+          aiProvider: prefs.aiProvider === "custom" ? "custom" : "z-ai-sdk",
+          aiApiKey: prefs.aiApiKey,
+          aiBaseUrl: prefs.aiBaseUrl,
+          aiModel: prefs.aiModel,
+        };
+        responseText = await aiChatCompletion(legacyPrefs, [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ]);
+      }
+    } else {
+      const legacyPrefs: AIPrefs = {
+        aiEnabled: prefs.aiEnabled,
+        aiProvider: prefs.aiProvider === "custom" ? "custom" : "z-ai-sdk",
+        aiApiKey: prefs.aiApiKey,
+        aiBaseUrl: prefs.aiBaseUrl,
+        aiModel: prefs.aiModel,
+      };
+      responseText = await aiChatCompletion(legacyPrefs, [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ]);
+    }
+
+    let suggestions: Array<Record<string, unknown>> = [];
     try {
-      const jsonMatch = response.match(/\[[\s\S]*\]/);
-      suggestions = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(response);
+      const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+      suggestions = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(responseText);
     } catch {
-      return ok({ suggestions: [], error: "Failed to parse AI response", raw: response.slice(0, 200) });
+      return ok({ suggestions: [], error: "Failed to parse AI response", raw: responseText.slice(0, 200) });
     }
 
     const result = suggestions
-      .map((s: any) => {
-        const item = inboxItems[s.index - 1];
+      .map((s) => {
+        const idx = typeof s.index === "number" ? s.index : Number(s.index);
+        const item = inboxItems[idx - 1];
         if (!item) return null;
-        const domain = domains.find((d) => d.key === s.domainKey);
+        const rawDomainKey = typeof s.domainKey === "string" ? s.domainKey : "";
+        const canonicalKey = canonicalizeDomainKey(rawDomainKey) ?? rawDomainKey;
+        const domain = domains.find((d) => d.key === canonicalKey);
         return {
           itemId: item.id,
           title: item.title,
-          suggestedType: s.type,
-          suggestedDomainKey: s.domainKey,
+          suggestedType: typeof s.type === "string" ? s.type : "task",
+          suggestedDomainKey: canonicalKey,
           suggestedDomainId: domain?.id || null,
-          suggestedProjectId: s.projectId || null,
-          reason: s.reason,
+          suggestedProjectId: typeof s.projectId === "string" ? s.projectId : null,
+          reason: typeof s.reason === "string" ? s.reason : "",
         };
       })
       .filter(Boolean);
 
     return ok({ suggestions: result, count: result.length });
-  } catch (e: any) {
-    return ok({ suggestions: [], error: e.message || "AI processing failed" });
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "AI processing failed";
+    return ok({ suggestions: [], error: msg });
   }
 }

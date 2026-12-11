@@ -13,6 +13,7 @@ import { CommandPalette } from "./command-palette";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { NotificationManager } from "./notifications";
 import { OnboardingFlow } from "./onboarding-flow";
+import { AiAssistantDrawer } from "./ai-assistant-drawer";
 import { AnimatePresence, motion } from "framer-motion";
 import { DashboardView } from "./views/dashboard-view";
 import { InboxView } from "./views/inbox-view";
@@ -127,6 +128,7 @@ export function Shell() {
   const searchParams = useSearchParams();
   const hydratedRef = useRef(false);
   const lastSyncedRef = useRef<string>("");
+  const googleConnectedNotifiedRef = useRef(false);
 
   // Initial URL -> Zustand hydration + popstate listener
   useEffect(() => {
@@ -154,6 +156,20 @@ export function Shell() {
     window.addEventListener("popstate", applyCurrentUrl);
     return () => window.removeEventListener("popstate", applyCurrentUrl);
   }, [syncFromUrl]);
+
+  // Notify once if ?google=connected is present on load
+  useEffect(() => {
+    if (googleConnectedNotifiedRef.current) return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("google") === "connected") {
+      googleConnectedNotifiedRef.current = true;
+      notify.success("Google Calendar connected");
+      sp.delete("google");
+      const qs = sp.toString();
+      const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, []);
 
   // Zustand -> URL pushState on navigation changes
   useEffect(() => {
@@ -259,6 +275,7 @@ export function Shell() {
       </div>
 
       <FocusTimerRunner />
+      <AiAssistantDrawer />
       <QuickCapture />
       <ItemEditor />
       <ItemDetailSheet />

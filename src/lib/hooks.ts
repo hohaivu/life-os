@@ -18,7 +18,102 @@ export const qk = {
   insights: ["insights"] as const,
   graph: (params?: Record<string, string>) => ["graph", params] as const,
   onThisDay: ["onThisDay"] as const,
+  actions: (status = "pending") => ["actions", status] as const,
+  aiChat: (threadId = "web-main") => ["aiChat", threadId] as const,
+  slackStatus: ["slackStatus"] as const,
+  financeSummary: (month: string) => ["finance", "summary", month] as const,
+  googleStatus: ["googleStatus"] as const,
 };
+
+export interface PendingActionItem {
+  id: string;
+  source: string;
+  channelRef?: any;
+  actionType: string;
+  summary: string;
+  payload: any;
+  status: string;
+  expiresAt?: string | null;
+  resolvedAt?: string | null;
+  resolvedBy?: string | null;
+  error?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface AgentToolCall {
+  name: string;
+  summary?: string;
+}
+
+export interface AgentMessageItem {
+  id: string;
+  channel: string;
+  threadId: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  toolCalls?: AgentToolCall[] | null;
+  createdAt: string;
+}
+
+export interface SlackStatus {
+  configured: boolean;
+  hasBotToken: boolean;
+  hasSigningSecret: boolean;
+  hasAllowedUser: boolean;
+  eventsUrl: string;
+  interactionsUrl: string;
+}
+
+export interface FinanceBudgetItem {
+  id: string;
+  category: string;
+  limitAmount: number;
+  spent: number;
+  remaining: number;
+  percent: number;
+}
+
+export interface FinanceSubscriptionItem {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  recurringRule: string;
+  monthlyEquivalent: number;
+}
+
+export interface FinanceSavingsGoal {
+  id: string;
+  title: string;
+  target: number;
+  current: number;
+  currency: string;
+}
+
+export interface FinanceSummary {
+  month: string;
+  currency: string;
+  totals: {
+    income: number;
+    expense: number;
+    saving: number;
+    net: number;
+  };
+  budgets: FinanceBudgetItem[];
+  subscriptions: FinanceSubscriptionItem[];
+  transactions: any[];
+  savingsGoals: FinanceSavingsGoal[];
+  accounts: any[];
+}
+
+export interface GoogleCalendarStatus {
+  configured: boolean;
+  connected: boolean;
+  calendarId: string | null;
+  lastSyncedAt: string | null;
+  enabled: boolean;
+}
 
 async function jfetch<T>(url: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -58,7 +153,9 @@ export function useCreateItem() {
       qc.invalidateQueries({ queryKey: qk.inbox });
       qc.invalidateQueries({ queryKey: qk.stats });
       qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: qk.calendar() });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
     },
   });
 }
@@ -74,7 +171,9 @@ export function useUpdateItem() {
       qc.invalidateQueries({ queryKey: qk.inbox });
       qc.invalidateQueries({ queryKey: qk.stats });
       qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: qk.calendar() });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
     },
   });
 }
@@ -88,7 +187,9 @@ export function useDeleteItem() {
       qc.invalidateQueries({ queryKey: qk.inbox });
       qc.invalidateQueries({ queryKey: qk.stats });
       qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: qk.calendar() });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
     },
   });
 }
@@ -255,6 +356,14 @@ export function useSearch(q: string) {
 }
 
 // ── Habit logs ──
+export function useHabitLogs(id: string | null) {
+  return useQuery({
+    queryKey: qk.habitLogs(id!),
+    queryFn: () => jfetch<{ logs: any[] }>(`/api/items/${id}/habit-logs`),
+    enabled: !!id,
+  });
+}
+
 export function useToggleHabit() {
   const qc = useQueryClient();
   return useMutation({
@@ -288,6 +397,221 @@ export function useDeleteLink() {
       jfetch<any>(`/api/items/${fromId}/links?toId=${toId}&type=${type || "related"}`, { method: "DELETE" }),
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: qk.item(vars.fromId) });
+    },
+  });
+}
+
+// ── Pending Actions (HITL) ──
+export function usePendingActions(status = "pending") {
+  return useQuery({
+    queryKey: qk.actions(status),
+    queryFn: () => jfetch<{ actions: PendingActionItem[] }>(`/api/actions?status=${encodeURIComponent(status)}`),
+  });
+}
+
+export function useResolvePendingAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      decision,
+      editedPayload,
+    }: {
+      id: string;
+      decision: "approve" | "reject" | "edit";
+      editedPayload?: Record<string, unknown>;
+    }) =>
+      jfetch<{ action: PendingActionItem; result?: any }>(`/api/actions/${id}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ decision, ...(editedPayload ? { editedPayload } : {}) }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["aiChat"] });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["project"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+// ── Web AI Assistant ──
+export function useAiChatHistory(threadId = "web-main") {
+  return useQuery({
+    queryKey: qk.aiChat(threadId),
+    queryFn: () =>
+      jfetch<{ messages: AgentMessageItem[]; pendingActions: PendingActionItem[] }>(
+        `/api/ai/chat?threadId=${encodeURIComponent(threadId)}`,
+      ),
+  });
+}
+
+export function useSendAiMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ message, threadId = "web-main" }: { message: string; threadId?: string }) =>
+      jfetch<{ reply: string; pendingActions: PendingActionItem[]; toolCalls: AgentToolCall[] }>("/api/ai/chat", {
+        method: "POST",
+        body: JSON.stringify({ message, threadId }),
+      }),
+    onSuccess: (_d, vars) => {
+      qc.invalidateQueries({ queryKey: ["aiChat", vars.threadId || "web-main"] });
+      qc.invalidateQueries({ queryKey: ["aiChat"] });
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function useTriggerAiProposal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      type: "plan_day" | "reflow_slipped" | "decompose_goal" | "weekly_review";
+      goalText?: string;
+      slipReason?: string;
+    }) =>
+      jfetch<{ reply: string; pendingActions: PendingActionItem[] }>("/api/ai/propose", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["actions"] });
+      qc.invalidateQueries({ queryKey: ["aiChat"] });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+// ── Slack Integration Status ──
+export function useSlackStatus() {
+  return useQuery({
+    queryKey: qk.slackStatus,
+    queryFn: () => jfetch<SlackStatus>("/api/slack/status"),
+  });
+}
+
+// ── Finance (Monthly VND) ──
+export function useFinanceSummary(month: string) {
+  return useQuery({
+    queryKey: qk.financeSummary(month),
+    queryFn: () => jfetch<FinanceSummary>(`/api/finance/summary?month=${encodeURIComponent(month)}`),
+    enabled: !!month,
+  });
+}
+
+export function useCreateFinanceTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      kind: "income" | "expense" | "transfer" | "saving";
+      amount: number;
+      currency?: "VND" | "USD";
+      category: string;
+      note?: string;
+      occurredAt?: string;
+      accountId?: string | null;
+      projectId?: string | null;
+      recurringRule?: "one-time" | "daily" | "weekly" | "monthly" | "yearly";
+    }) =>
+      jfetch<{ transaction: any }>("/api/finance/transactions", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+    },
+  });
+}
+
+export function useDeleteFinanceTransaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jfetch<{ ok: boolean }>(`/api/finance/transactions/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+    },
+  });
+}
+
+export function useUpsertFinanceBudget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      month: string;
+      category: string;
+      limitAmount: number;
+      currency?: "VND" | "USD";
+    }) =>
+      jfetch<{ budget: any }>("/api/finance/budgets", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function useDeleteFinanceBudget() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jfetch<{ ok: boolean }>(`/api/finance/budgets?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+// ── Google Calendar Integration ──
+export function useGoogleCalendarStatus() {
+  return useQuery({
+    queryKey: qk.googleStatus,
+    queryFn: () => jfetch<GoogleCalendarStatus>("/api/integrations/google/status"),
+  });
+}
+
+export function useSyncGoogleCalendar() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      jfetch<{ pulled: number; pushed: number; deleted: number; lastSyncedAt: string }>(
+        "/api/integrations/google/sync",
+        { method: "POST" },
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.googleStatus });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
+      qc.invalidateQueries({ queryKey: qk.stats });
+    },
+  });
+}
+
+export function useDisconnectGoogleCalendar() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      jfetch<{ ok: boolean }>("/api/integrations/google/disconnect", { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.googleStatus });
+      qc.invalidateQueries({ queryKey: ["items"] });
+      qc.invalidateQueries({ queryKey: ["calendar"] });
     },
   });
 }
