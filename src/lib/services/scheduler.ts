@@ -12,7 +12,8 @@ export function normalizeRecurrenceRule(rule: string | null | undefined): Recurr
   if (normalized === "daily" || normalized.includes("freq=daily")) return "daily";
   if (normalized === "weekly" || normalized.includes("freq=weekly")) return "weekly";
   if (normalized === "monthly" || normalized.includes("freq=monthly")) return "monthly";
-  if (normalized === "yearly" || normalized === "annual" || normalized.includes("freq=yearly")) return "yearly";
+  if (normalized === "yearly" || normalized === "annual" || normalized.includes("freq=yearly"))
+    return "yearly";
   return null;
 }
 
@@ -43,7 +44,10 @@ export function advanceRecurringDate(from: Date, rule: string, now: Date = new D
 /**
  * Gentle 7-day habit consistency percentage (0-100) without punitive streak resets.
  */
-export function computeSevenDayConsistency(logDates: (Date | string)[], now: Date = new Date()): number {
+export function computeSevenDayConsistency(
+  logDates: (Date | string)[],
+  now: Date = new Date(),
+): number {
   const validDays = new Set<string>();
   for (let i = 0; i < 7; i++) {
     const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
@@ -73,7 +77,10 @@ export interface SchedulerResult {
   };
 }
 
-export async function runScheduler(prisma: PrismaClient = db, now: Date = new Date()): Promise<SchedulerResult> {
+export async function runScheduler(
+  prisma: PrismaClient = db,
+  now: Date = new Date(),
+): Promise<SchedulerResult> {
   const results: { type: string; created: number; details: string[] }[] = [];
 
   // 1. Recurring finance items past their due date
@@ -88,7 +95,9 @@ export async function runScheduler(prisma: PrismaClient = db, now: Date = new Da
   const financeDetails: string[] = [];
   for (const f of recurringFinances) {
     const meta = parseJsonObject(f.metadata) ?? {};
-    const rule = normalizeRecurrenceRule(f.recurrenceRule ?? (typeof meta.recurring === "string" ? meta.recurring : null));
+    const rule = normalizeRecurrenceRule(
+      f.recurrenceRule ?? (typeof meta.recurring === "string" ? meta.recurring : null),
+    );
     if (!rule) continue;
 
     const oldDue = f.dueDate ? new Date(f.dueDate) : now;
@@ -133,7 +142,9 @@ export async function runScheduler(prisma: PrismaClient = db, now: Date = new Da
   }
 
   // 3. Gentle 7-day habit consistency (never reset streak to 0)
-  const sevenDaysAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6));
+  const sevenDaysAgo = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6),
+  );
   const habits = await prisma.item.findMany({
     where: { type: "habit", status: "active" },
     include: { habitLogs: { where: { date: { gte: sevenDaysAgo } }, orderBy: { date: "desc" } } },
@@ -156,7 +167,11 @@ export async function runScheduler(prisma: PrismaClient = db, now: Date = new Da
     habitDetails.push(`${h.title}: ${consistency7d}% (7d)`);
   }
   if (habitDetails.length) {
-    results.push({ type: "habit-consistency", created: habitDetails.length, details: habitDetails });
+    results.push({
+      type: "habit-consistency",
+      created: habitDetails.length,
+      details: habitDetails,
+    });
   }
 
   return {

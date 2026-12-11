@@ -80,7 +80,10 @@ export function BucketList({ domainId }: { domainId?: string }) {
                 className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border-2 border-purple-400/50 transition-all hover:border-purple-500 hover:bg-purple-500/10"
                 title="Mark as done"
               >
-                <Icon name="Check" className="h-3 w-3 text-transparent transition-colors group-hover:text-purple-500" />
+                <Icon
+                  name="Check"
+                  className="h-3 w-3 text-transparent transition-colors group-hover:text-purple-500"
+                />
               </button>
               <button
                 onClick={() => openItemDetail(item.id)}

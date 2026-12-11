@@ -1,42 +1,43 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { mockEventsList, mockEventsInsert, mockEventsPatch, mockOAuth2Instance, mockDb } = vi.hoisted(() => {
-  const eventsList = vi.fn();
-  const eventsInsert = vi.fn();
-  const eventsPatch = vi.fn();
-  const oauth2Instance = {
-    generateAuthUrl: vi.fn(() => "https://accounts.google.com/o/oauth2/v2/auth"),
-    setCredentials: vi.fn(),
-    on: vi.fn(),
-    getToken: vi.fn(),
-  };
+const { mockEventsList, mockEventsInsert, mockEventsPatch, mockOAuth2Instance, mockDb } =
+  vi.hoisted(() => {
+    const eventsList = vi.fn();
+    const eventsInsert = vi.fn();
+    const eventsPatch = vi.fn();
+    const oauth2Instance = {
+      generateAuthUrl: vi.fn(() => "https://accounts.google.com/o/oauth2/v2/auth"),
+      setCredentials: vi.fn(),
+      on: vi.fn(),
+      getToken: vi.fn(),
+    };
 
-  const dbMock = {
-    calendarSyncState: {
-      findUnique: vi.fn(),
-      findFirst: vi.fn(),
-      update: vi.fn(async () => ({})),
-    },
-    item: {
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-      create: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    },
-    domain: {
-      findFirst: vi.fn(),
-    },
-  };
+    const dbMock = {
+      calendarSyncState: {
+        findUnique: vi.fn(),
+        findFirst: vi.fn(),
+        update: vi.fn(async () => ({})),
+      },
+      item: {
+        findUnique: vi.fn(),
+        findMany: vi.fn(),
+        create: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+      },
+      domain: {
+        findFirst: vi.fn(),
+      },
+    };
 
-  return {
-    mockEventsList: eventsList,
-    mockEventsInsert: eventsInsert,
-    mockEventsPatch: eventsPatch,
-    mockOAuth2Instance: oauth2Instance,
-    mockDb: dbMock,
-  };
-});
+    return {
+      mockEventsList: eventsList,
+      mockEventsInsert: eventsInsert,
+      mockEventsPatch: eventsPatch,
+      mockOAuth2Instance: oauth2Instance,
+      mockDb: dbMock,
+    };
+  });
 
 vi.mock("googleapis", () => ({
   google: {

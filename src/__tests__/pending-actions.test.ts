@@ -28,21 +28,31 @@ function createInMemoryPrisma(initialRow?: MockPendingRow) {
 
   const tx = {
     pendingAction: {
-      updateMany: vi.fn(async ({ where, data }: { where: { id: string; status: string }; data: Partial<MockPendingRow> }) => {
-        if (row && row.id === where.id && row.status === where.status) {
-          row = { ...row, ...data };
-          return { count: 1 };
-        }
-        return { count: 0 };
-      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string; status: string };
+          data: Partial<MockPendingRow>;
+        }) => {
+          if (row && row.id === where.id && row.status === where.status) {
+            row = { ...row, ...data };
+            return { count: 1 };
+          }
+          return { count: 0 };
+        },
+      ),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         return row && row.id === where.id ? { ...row } : null;
       }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<MockPendingRow> }) => {
-        if (!row || row.id !== where.id) throw new Error("Not found");
-        row = { ...row, ...data };
-        return { ...row };
-      }),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Partial<MockPendingRow> }) => {
+          if (!row || row.id !== where.id) throw new Error("Not found");
+          row = { ...row, ...data };
+          return { ...row };
+        },
+      ),
     },
     domain: {
       findUnique: vi.fn(async ({ where }: { where: { key: string } }) => ({
@@ -63,11 +73,13 @@ function createInMemoryPrisma(initialRow?: MockPendingRow) {
         items.push(created);
         return created;
       }),
-      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
-        const upd = { id: where.id, ...data };
-        itemUpdates.push(upd);
-        return upd;
-      }),
+      update: vi.fn(
+        async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          const upd = { id: where.id, ...data };
+          itemUpdates.push(upd);
+          return upd;
+        },
+      ),
     },
     financeBudget: {
       upsert: vi.fn(async (args: Record<string, unknown>) => {
@@ -171,8 +183,16 @@ describe("pending-actions service", () => {
     });
 
     const results = await Promise.allSettled([
-      resolvePendingAction("pa-concurrent", { decision: "approve", resolvedBy: "web" }, prisma as never),
-      resolvePendingAction("pa-concurrent", { decision: "approve", resolvedBy: "slack" }, prisma as never),
+      resolvePendingAction(
+        "pa-concurrent",
+        { decision: "approve", resolvedBy: "web" },
+        prisma as never,
+      ),
+      resolvePendingAction(
+        "pa-concurrent",
+        { decision: "approve", resolvedBy: "slack" },
+        prisma as never,
+      ),
     ]);
 
     const fulfilled = results.filter((r) => r.status === "fulfilled");
@@ -180,7 +200,9 @@ describe("pending-actions service", () => {
 
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
-    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(PendingActionConflictError);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
+      PendingActionConflictError,
+    );
     expect((rejected[0] as PromiseRejectedResult).reason.statusCode).toBe(409);
     expect(budgetUpserts).toHaveLength(1);
   });
@@ -189,7 +211,11 @@ describe("pending-actions service", () => {
     const { prisma } = createInMemoryPrisma();
 
     await expect(
-      resolvePendingAction("missing-id", { decision: "approve", resolvedBy: "web" }, prisma as never),
+      resolvePendingAction(
+        "missing-id",
+        { decision: "approve", resolvedBy: "web" },
+        prisma as never,
+      ),
     ).rejects.toBeInstanceOf(PendingActionNotFoundError);
   });
 

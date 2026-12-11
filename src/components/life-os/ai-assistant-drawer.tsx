@@ -2,11 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  useAiChatHistory,
-  useSendAiMessage,
-  type AgentMessageItem,
-} from "@/lib/hooks";
+import { useAiChatHistory, useSendAiMessage, type AgentMessageItem } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { PendingActionCard } from "./pending-actions-panel";
 import { Button } from "@/components/ui/button";
@@ -59,10 +55,7 @@ export function AiAssistantDrawer() {
 
   return (
     <Sheet open={aiDrawerOpen} onOpenChange={setAiDrawerOpen}>
-      <SheetContent
-        side="right"
-        className="flex w-full flex-col gap-0 p-0 sm:max-w-lg"
-      >
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
         <SheetHeader className="border-b border-border/60 bg-gradient-to-r from-emerald-500/10 via-teal-500/5 to-transparent px-5 py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
@@ -118,10 +111,7 @@ export function AiAssistantDrawer() {
                 return (
                   <div
                     key={msg.id}
-                    className={cn(
-                      "flex flex-col gap-1",
-                      isUser ? "items-end" : "items-start",
-                    )}
+                    className={cn("flex flex-col gap-1", isUser ? "items-end" : "items-start")}
                   >
                     <div
                       className={cn(

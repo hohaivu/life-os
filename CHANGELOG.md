@@ -7,6 +7,7 @@ All notable changes to Life OS will be documented in this file.
 ## [1.0.0] — 2026-06-19
 
 ### Added
+
 - Digital Brain with bi-directional linking (17 item types)
 - Master Calendar with layer filtering
 - Quick Capture (⌘K) with inbox processing

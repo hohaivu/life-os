@@ -274,8 +274,8 @@ export function McpSettingsCard() {
                       <AlertDialogHeader>
                         <AlertDialogTitle>Revoke API token?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          This will immediately disconnect any client using &ldquo;{token.name}&rdquo;.
-                          This action cannot be undone.
+                          This will immediately disconnect any client using &ldquo;{token.name}
+                          &rdquo;. This action cannot be undone.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

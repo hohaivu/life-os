@@ -18,7 +18,10 @@ function parseKeyMaterial(raw: string): Buffer | null {
   // Accept standard base64 / base64url encoding of 32 bytes
   try {
     const decoded = Buffer.from(trimmed, "base64");
-    if (decoded.length === 32 && decoded.toString("base64").replace(/=+$/, "") === trimmed.replace(/=+$/, "")) {
+    if (
+      decoded.length === 32 &&
+      decoded.toString("base64").replace(/=+$/, "") === trimmed.replace(/=+$/, "")
+    ) {
       return decoded;
     }
     if (decoded.length === 32) {
@@ -49,7 +52,9 @@ export function getEncryptionKey(): Buffer {
 
   if (!warnedDevKey) {
     warnedDevKey = true;
-    console.warn("[crypto] APP_ENCRYPTION_KEY missing or invalid; using deterministic dev fallback key.");
+    console.warn(
+      "[crypto] APP_ENCRYPTION_KEY missing or invalid; using deterministic dev fallback key.",
+    );
   }
 
   return crypto.createHash("sha256").update(DEV_FALLBACK_SEED).digest();

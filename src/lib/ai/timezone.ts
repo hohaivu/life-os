@@ -13,7 +13,10 @@ export function getEffectiveTimezone(preferred?: string | null): string {
 /**
  * Returns YYYY-MM-DD in the given IANA timezone.
  */
-export function formatDateKeyInTimezone(date: Date = new Date(), timeZone = getEffectiveTimezone()): string {
+export function formatDateKeyInTimezone(
+  date: Date = new Date(),
+  timeZone = getEffectiveTimezone(),
+): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -25,14 +28,20 @@ export function formatDateKeyInTimezone(date: Date = new Date(), timeZone = getE
 /**
  * Returns YYYY-MM in the given IANA timezone.
  */
-export function formatMonthKeyInTimezone(date: Date = new Date(), timeZone = getEffectiveTimezone()): string {
+export function formatMonthKeyInTimezone(
+  date: Date = new Date(),
+  timeZone = getEffectiveTimezone(),
+): string {
   return formatDateKeyInTimezone(date, timeZone).slice(0, 7);
 }
 
 /**
  * Returns Monday YYYY-MM-DD of the ISO week containing `date` in `timeZone`.
  */
-export function formatWeekKeyInTimezone(date: Date = new Date(), timeZone = getEffectiveTimezone()): string {
+export function formatWeekKeyInTimezone(
+  date: Date = new Date(),
+  timeZone = getEffectiveTimezone(),
+): string {
   const localDateKey = formatDateKeyInTimezone(date, timeZone);
   const utcDate = new Date(`${localDateKey}T00:00:00.000Z`);
   const day = utcDate.getUTCDay(); // 0=Sun..6=Sat

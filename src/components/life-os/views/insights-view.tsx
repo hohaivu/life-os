@@ -8,8 +8,15 @@ import { PageHeader, SectionCard, EmptyState } from "../layout";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid,
-  AreaChart, Area,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  AreaChart,
+  Area,
 } from "recharts";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { formatCurrency } from "@/lib/currency";
@@ -23,10 +30,18 @@ export function InsightsView() {
   if (isLoading) {
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading insights">
-        <PageHeader title="Insights" subtitle="Patterns and trends across your life — mood, habits, activity, and finances." icon="TrendingUp" color="#10b981" />
+        <PageHeader
+          title="Insights"
+          subtitle="Patterns and trends across your life — mood, habits, activity, and finances."
+          icon="TrendingUp"
+          color="#10b981"
+        />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5">
+            <div
+              key={i}
+              className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5"
+            >
               <div className="skeleton h-8 w-8 shrink-0 rounded-lg" />
               <div className="flex-1 space-y-1.5">
                 <div className="skeleton h-5 w-12 rounded" />
@@ -76,22 +91,48 @@ export function InsightsView() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { runScheduler.mutate(); notify.info("Running scheduler…"); }}
+              onClick={() => {
+                runScheduler.mutate();
+                notify.info("Running scheduler…");
+              }}
               disabled={runScheduler.isPending}
               className="gap-1.5"
               title="Advance recurring items and reset stale habit streaks"
             >
-              <Icon name={runScheduler.isPending ? "Loader2" : "RefreshCw"} className={`h-3.5 w-3.5 ${runScheduler.isPending ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">{runScheduler.isPending ? "Running…" : "Sync"}</span>
+              <Icon
+                name={runScheduler.isPending ? "Loader2" : "RefreshCw"}
+                className={`h-3.5 w-3.5 ${runScheduler.isPending ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">
+                {runScheduler.isPending ? "Running…" : "Sync"}
+              </span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => downloadCSV("finance")} className="gap-1.5">
-              <Icon name="Download" className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Finances</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => downloadCSV("finance")}
+              className="gap-1.5"
+            >
+              <Icon name="Download" className="h-3.5 w-3.5" />{" "}
+              <span className="hidden sm:inline">Finances</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => downloadCSV("reviews")} className="gap-1.5">
-              <Icon name="Download" className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Reviews</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => downloadCSV("reviews")}
+              className="gap-1.5"
+            >
+              <Icon name="Download" className="h-3.5 w-3.5" />{" "}
+              <span className="hidden sm:inline">Reviews</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => downloadCSV("items")} className="gap-1.5">
-              <Icon name="Download" className="h-3.5 w-3.5" /> <span className="hidden sm:inline">All items</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => downloadCSV("items")}
+              className="gap-1.5"
+            >
+              <Icon name="Download" className="h-3.5 w-3.5" />{" "}
+              <span className="hidden sm:inline">All items</span>
             </Button>
           </div>
         }
@@ -99,10 +140,30 @@ export function InsightsView() {
 
       {/* Top stat row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Reviews (30d)" value={data.reviewCount} icon="NotebookPen" color="#a78bfa" />
-        <StatTile label="Avg consistency" value={`${Math.round(data.habitMatrix.reduce((s, h) => s + h.consistency, 0) / (data.habitMatrix.length || 1))}%`} icon="Repeat" color="#10b981" />
-        <StatTile label="Monthly net" value={formatCurrency(data.finance.net, currency)} icon="Wallet" color={data.finance.net >= 0 ? "#10b981" : "#f43f5e"} />
-        <StatTile label="Active projects" value={data.projectHealth.length} icon="FolderKanban" color="#06b6d4" />
+        <StatTile
+          label="Reviews (30d)"
+          value={data.reviewCount}
+          icon="NotebookPen"
+          color="#a78bfa"
+        />
+        <StatTile
+          label="Avg consistency"
+          value={`${Math.round(data.habitMatrix.reduce((s, h) => s + h.consistency, 0) / (data.habitMatrix.length || 1))}%`}
+          icon="Repeat"
+          color="#10b981"
+        />
+        <StatTile
+          label="Monthly net"
+          value={formatCurrency(data.finance.net, currency)}
+          icon="Wallet"
+          color={data.finance.net >= 0 ? "#10b981" : "#f43f5e"}
+        />
+        <StatTile
+          label="Active projects"
+          value={data.projectHealth.length}
+          icon="FolderKanban"
+          color="#06b6d4"
+        />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -114,21 +175,58 @@ export function InsightsView() {
             <ResponsiveContainer width="100%" height={220}>
               <LineChart data={moodData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} />
-                <YAxis domain={[0, 5]} ticks={[1, 2, 3, 4, 5]} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} width={28} />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  domain={[0, 5]}
+                  ticks={[1, 2, 3, 4, 5]}
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                  tickLine={false}
+                  axisLine={false}
+                  width={28}
+                />
                 <Tooltip
-                  contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 12, fontSize: 12, color: "var(--foreground)" }}
+                  contentStyle={{
+                    background: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 12,
+                    fontSize: 12,
+                    color: "var(--foreground)",
+                  }}
                   labelStyle={{ color: "var(--muted-foreground)" }}
                   itemStyle={{ color: "var(--foreground)" }}
                 />
-                <Line type="monotone" dataKey="mood" stroke="#ec4899" strokeWidth={2.5} dot={{ r: 3, fill: "#ec4899" }} activeDot={{ r: 5 }} />
-                <Line type="monotone" dataKey="energy" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3, fill: "#f59e0b" }} activeDot={{ r: 5 }} strokeDasharray="4 3" />
+                <Line
+                  type="monotone"
+                  dataKey="mood"
+                  stroke="#ec4899"
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: "#ec4899" }}
+                  activeDot={{ r: 5 }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="energy"
+                  stroke="#f59e0b"
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: "#f59e0b" }}
+                  activeDot={{ r: 5 }}
+                  strokeDasharray="4 3"
+                />
               </LineChart>
             </ResponsiveContainer>
           )}
           <div className="mt-2 flex justify-center gap-4 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-pink-500" /> Mood</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-amber-500" /> Energy</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-3 rounded-full bg-pink-500" /> Mood
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-3 rounded-full bg-amber-500" /> Energy
+            </span>
           </div>
         </SectionCard>
 
@@ -147,20 +245,54 @@ export function InsightsView() {
                 </linearGradient>
               </defs>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" opacity={0.4} />
-              <XAxis dataKey="date" tick={{ fontSize: 10, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} interval={4} />
-              <YAxis tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} tickLine={false} axisLine={false} width={28} allowDecimals={false} />
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                interval={4}
+              />
+              <YAxis
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                tickLine={false}
+                axisLine={false}
+                width={28}
+                allowDecimals={false}
+              />
               <Tooltip
-                contentStyle={{ background: "var(--popover)", border: "1px solid var(--border)", borderRadius: 12, fontSize: 12, color: "var(--foreground)" }}
+                contentStyle={{
+                  background: "var(--popover)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 12,
+                  fontSize: 12,
+                  color: "var(--foreground)",
+                }}
                 labelStyle={{ color: "var(--muted-foreground)" }}
                 itemStyle={{ color: "var(--foreground)" }}
               />
-              <Area type="monotone" dataKey="created" stroke="#06b6d4" strokeWidth={2} fill="url(#gCreated)" />
-              <Area type="monotone" dataKey="completed" stroke="#10b981" strokeWidth={2} fill="url(#gCompleted)" />
+              <Area
+                type="monotone"
+                dataKey="created"
+                stroke="#06b6d4"
+                strokeWidth={2}
+                fill="url(#gCreated)"
+              />
+              <Area
+                type="monotone"
+                dataKey="completed"
+                stroke="#10b981"
+                strokeWidth={2}
+                fill="url(#gCompleted)"
+              />
             </AreaChart>
           </ResponsiveContainer>
           <div className="mt-2 flex justify-center gap-4 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-cyan-500" /> Created</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-emerald-500" /> Completed</span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-3 rounded-full bg-cyan-500" /> Created
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-3 rounded-full bg-emerald-500" /> Completed
+            </span>
           </div>
         </SectionCard>
 
@@ -189,11 +321,15 @@ export function InsightsView() {
                       />
                     ))}
                   </div>
-                  <div className="w-10 text-right text-xs font-semibold tabular-nums text-muted-foreground">{h.consistency}%</div>
+                  <div className="w-10 text-right text-xs font-semibold tabular-nums text-muted-foreground">
+                    {h.consistency}%
+                  </div>
                 </div>
               ))}
               <div className="flex justify-end gap-1 pt-1 text-[10px] text-muted-foreground">
-                <span>14 days ago</span><span>→</span><span>today</span>
+                <span>14 days ago</span>
+                <span>→</span>
+                <span>today</span>
               </div>
             </div>
           )}
@@ -204,16 +340,23 @@ export function InsightsView() {
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-xl bg-emerald-500/10 p-3">
               <div className="text-[10px] uppercase tracking-wide text-emerald-600">Income</div>
-              <div className="mt-1 text-xl font-bold text-emerald-600">{formatCurrency(data.finance.income, currency)}</div>
+              <div className="mt-1 text-xl font-bold text-emerald-600">
+                {formatCurrency(data.finance.income, currency)}
+              </div>
             </div>
             <div className="rounded-xl bg-rose-500/10 p-3">
               <div className="text-[10px] uppercase tracking-wide text-rose-500">Expenses</div>
-              <div className="mt-1 text-xl font-bold text-rose-500">{formatCurrency(data.finance.expenses, currency)}</div>
+              <div className="mt-1 text-xl font-bold text-rose-500">
+                {formatCurrency(data.finance.expenses, currency)}
+              </div>
             </div>
             <div className="rounded-xl bg-muted p-3">
               <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Net</div>
-              <div className={`mt-1 text-xl font-bold ${data.finance.net >= 0 ? "text-emerald-600" : "text-rose-500"}`}>
-                {data.finance.net >= 0 ? "+" : "−"}{formatCurrency(Math.abs(data.finance.net), currency)}
+              <div
+                className={`mt-1 text-xl font-bold ${data.finance.net >= 0 ? "text-emerald-600" : "text-rose-500"}`}
+              >
+                {data.finance.net >= 0 ? "+" : "−"}
+                {formatCurrency(Math.abs(data.finance.net), currency)}
               </div>
             </div>
           </div>
@@ -222,17 +365,23 @@ export function InsightsView() {
               <span className="inline-flex items-center gap-1.5 text-amber-600">
                 <Icon name="Repeat" className="h-3.5 w-3.5" /> Monthly subscriptions
               </span>
-              <span className="font-semibold">{formatCurrency(data.finance.subscriptions, currency)}/mo</span>
+              <span className="font-semibold">
+                {formatCurrency(data.finance.subscriptions, currency)}/mo
+              </span>
             </div>
           )}
           {data.finance.savingsGoals.length > 0 && (
             <div className="mt-3 space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Savings goals</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Savings goals
+              </div>
               {data.finance.savingsGoals.map((g, i) => (
                 <div key={i}>
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="font-medium">{g.title}</span>
-                    <span className="text-muted-foreground">{formatCurrency(g.current, currency)} / {formatCurrency(g.target, currency)}</span>
+                    <span className="text-muted-foreground">
+                      {formatCurrency(g.current, currency)} / {formatCurrency(g.target, currency)}
+                    </span>
                   </div>
                   <Progress value={(g.current / g.target) * 100} className="h-1.5" />
                 </div>
@@ -259,16 +408,24 @@ export function InsightsView() {
                   <span className="h-3 w-3 rounded-full" style={{ background: p.color }} />
                   <span className="flex-1 truncate text-sm font-semibold">{p.name}</span>
                   {p.overdue > 0 && (
-                    <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-500">{p.overdue} overdue</span>
+                    <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-500">
+                      {p.overdue} overdue
+                    </span>
                   )}
                 </div>
                 <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>{p.done}/{p.total} tasks</span>
-                  <span className="font-semibold" style={{ color: p.color }}>{p.progress}%</span>
+                  <span>
+                    {p.done}/{p.total} tasks
+                  </span>
+                  <span className="font-semibold" style={{ color: p.color }}>
+                    {p.progress}%
+                  </span>
                 </div>
                 <Progress value={p.progress} className="h-1.5" />
                 {p.targetDate && (
-                  <p className="mt-2 text-[10px] text-muted-foreground">Target: {smartDate(p.targetDate)}</p>
+                  <p className="mt-2 text-[10px] text-muted-foreground">
+                    Target: {smartDate(p.targetDate)}
+                  </p>
                 )}
               </motion.button>
             ))}
@@ -279,14 +436,27 @@ export function InsightsView() {
   );
 }
 
-function StatTile({ label, value, icon, color }: { label: string; value: string | number; icon: string; color: string }) {
+function StatTile({
+  label,
+  value,
+  icon,
+  color,
+}: {
+  label: string;
+  value: string | number;
+  icon: string;
+  color: string;
+}) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5"
     >
-      <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: `${color}1a`, color }}>
+      <span
+        className="flex h-8 w-8 items-center justify-center rounded-lg"
+        style={{ background: `${color}1a`, color }}
+      >
         <Icon name={icon} className="h-4 w-4" />
       </span>
       <div>

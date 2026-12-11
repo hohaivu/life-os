@@ -5,7 +5,13 @@ import { useItems } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
@@ -41,9 +47,13 @@ export function playFocusChime() {
 }
 
 export function FocusView() {
-  const { openItemEditor, focusTimer, setFocusTimer, switchFocusMode, resetFocusTimer } = useLifeOS();
+  const { openItemEditor, focusTimer, setFocusTimer, switchFocusMode, resetFocusTimer } =
+    useLifeOS();
   const { data: tasksData, isLoading: tasksLoading } = useItems({ type: "task", status: "active" });
-  const { data: habitsData, isLoading: habitsLoading } = useItems({ type: "habit", status: "active" });
+  const { data: habitsData, isLoading: habitsLoading } = useItems({
+    type: "habit",
+    status: "active",
+  });
 
   const tasks = (tasksData?.items || []).filter((t) => t.dueDate || t.priority >= 2).slice(0, 8);
   const habits = (habitsData?.items || []).slice(0, 6);
@@ -183,7 +193,9 @@ export function FocusView() {
                 onClick={() => switchFocusMode(m)}
                 className={cn(
                   "flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-all",
-                  mode === m ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  mode === m
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
                 style={mode === m ? { color: FOCUS_PRESETS[m].color } : {}}
               >
@@ -211,7 +223,9 @@ export function FocusView() {
                   onClick={() => applyCustomMins(m)}
                   className={cn(
                     "rounded-md border px-2 py-1 text-xs transition-all",
-                    customMins === m ? "border-violet-500 bg-violet-500/10 text-violet-600" : "border-border/60 text-muted-foreground hover:bg-muted",
+                    customMins === m
+                      ? "border-violet-500 bg-violet-500/10 text-violet-600"
+                      : "border-border/60 text-muted-foreground hover:bg-muted",
                   )}
                 >
                   {m}
@@ -248,7 +262,10 @@ export function FocusView() {
                 {running ? "in progress" : remainingSeconds === 0 ? "complete" : "ready"}
               </div>
               {selectedItem && (
-                <div className="mt-2 inline-flex max-w-[200px] items-center gap-1 text-[11px] font-medium" style={{ color: preset.color }}>
+                <div
+                  className="mt-2 inline-flex max-w-[200px] items-center gap-1 text-[11px] font-medium"
+                  style={{ color: preset.color }}
+                >
                   <Icon
                     name={selectedItemType === "habit" ? "Leaf" : "Circle"}
                     className="h-3 w-3 shrink-0"
@@ -299,11 +316,15 @@ export function FocusView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-amber-500/10 p-4 text-center">
                 <div className="text-3xl font-bold text-amber-500">{completedSessions}</div>
-                <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">sessions</div>
+                <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+                  sessions
+                </div>
               </div>
               <div className="rounded-xl bg-emerald-500/10 p-4 text-center">
                 <div className="text-3xl font-bold text-emerald-500">{todayMinutes}</div>
-                <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">focus minutes</div>
+                <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+                  focus minutes
+                </div>
               </div>
             </div>
             {completedSessions > 0 && (
@@ -319,7 +340,9 @@ export function FocusView() {
                     <Icon name="CircleDot" className="h-4 w-4" />
                   </motion.span>
                 ))}
-                {completedSessions > 8 && <span className="text-sm text-muted-foreground">+{completedSessions - 8}</span>}
+                {completedSessions > 8 && (
+                  <span className="text-sm text-muted-foreground">+{completedSessions - 8}</span>
+                )}
               </div>
             )}
           </SectionCard>
@@ -328,9 +351,16 @@ export function FocusView() {
           <SectionCard title="Focus on" icon="Target">
             {tasks.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-500">Tasks</p>
-                <Select value={selectedItemType === "task" ? selectedItemId : "none"} onValueChange={(v) => selectItem(v, "task")}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="Pick a task…" /></SelectTrigger>
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-amber-500">
+                  Tasks
+                </p>
+                <Select
+                  value={selectedItemType === "task" ? selectedItemId : "none"}
+                  onValueChange={(v) => selectItem(v, "task")}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Pick a task…" />
+                  </SelectTrigger>
                   <SelectContent className="max-h-60">
                     <SelectItem value="none">No task</SelectItem>
                     {tasks.map((t) => (
@@ -345,9 +375,16 @@ export function FocusView() {
 
             {habits.length > 0 && (
               <div className="mb-3">
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-500">Habits</p>
-                <Select value={selectedItemType === "habit" ? selectedItemId : "none"} onValueChange={(v) => selectItem(v, "habit")}>
-                  <SelectTrigger className="h-9"><SelectValue placeholder="Pick a habit…" /></SelectTrigger>
+                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-500">
+                  Habits
+                </p>
+                <Select
+                  value={selectedItemType === "habit" ? selectedItemId : "none"}
+                  onValueChange={(v) => selectItem(v, "habit")}
+                >
+                  <SelectTrigger className="h-9">
+                    <SelectValue placeholder="Pick a habit…" />
+                  </SelectTrigger>
                   <SelectContent className="max-h-60">
                     <SelectItem value="none">No habit</SelectItem>
                     {habits.map((h) => (
@@ -363,7 +400,12 @@ export function FocusView() {
               </div>
             )}
 
-            <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => openItemEditor({ type: "task" })}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full gap-1.5"
+              onClick={() => openItemEditor({ type: "task" })}
+            >
               <Icon name="Plus" className="h-3.5 w-3.5" /> New task
             </Button>
             <p className="mt-3 text-[11px] text-muted-foreground">

@@ -41,9 +41,13 @@ const NAV_ITEMS: { key: ViewKey; name: string; icon: string; group: string }[] =
 
 export function CommandPalette() {
   const {
-    commandOpen, setCommandOpen,
-    setView, openProject, openItemDetail,
-    setQuickCaptureOpen, openItemEditor,
+    commandOpen,
+    setCommandOpen,
+    setView,
+    openProject,
+    openItemDetail,
+    setQuickCaptureOpen,
+    openItemEditor,
   } = useLifeOS();
   const [q, setQ] = useState("");
 
@@ -89,142 +93,213 @@ export function CommandPalette() {
   const hasResults =
     !ql ||
     matches("quick capture", "create", "task", "note", "journal", "idea", "new") ||
-    filteredNav.length || filteredDomains.length || filteredProjects.length ||
-    searchItems.length || searchProjects.length || filteredUpcoming.length;
+    filteredNav.length ||
+    filteredDomains.length ||
+    filteredProjects.length ||
+    searchItems.length ||
+    searchProjects.length ||
+    filteredUpcoming.length;
 
   return (
-    <Dialog open={commandOpen} onOpenChange={(o) => { setCommandOpen(o); if (!o) setQ(""); }}>
+    <Dialog
+      open={commandOpen}
+      onOpenChange={(o) => {
+        setCommandOpen(o);
+        if (!o) setQ("");
+      }}
+    >
       <DialogContent className="overflow-hidden p-0 sm:max-w-[560px]">
         <DialogHeader className="sr-only">
           <DialogTitle>Command Palette</DialogTitle>
           <DialogDescription>Search and run commands across your Life OS.</DialogDescription>
         </DialogHeader>
-        <Command shouldFilter={false} className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5">
-          <CommandInput placeholder="Type a command, search, or jump to…" value={q} onValueChange={setQ} />
+        <Command
+          shouldFilter={false}
+          className="[&_[cmdk-group-heading]]:text-muted-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group]]:px-2 [&_[cmdk-input-wrapper]_svg]:h-5 [&_[cmdk-input-wrapper]_svg]:w-5 [&_[cmdk-input]]:h-12 [&_[cmdk-item]]:px-2 [&_[cmdk-item]]:py-3 [&_[cmdk-item]_svg]:h-5 [&_[cmdk-item]_svg]:w-5"
+        >
+          <CommandInput
+            placeholder="Type a command, search, or jump to…"
+            value={q}
+            onValueChange={setQ}
+          />
           <CommandList className="max-h-[460px]">
             {!hasResults && <CommandEmpty>No results found.</CommandEmpty>}
 
-        {/* Quick actions */}
-        {(!ql || matches("quick capture", "create", "new", "task", "note", "journal", "idea")) && (
-        <CommandGroup heading="Actions">
-          {(!ql || matches("quick", "capture", "inbox")) && (
-          <CommandItem value="quick capture inbox" onSelect={run(() => setQuickCaptureOpen(true))} className="gap-2">
-            <Icon name="Zap" className="h-4 w-4 text-amber-500" />
-            <span>Quick Capture to inbox</span>
-            <CommandShortcut>⌘K</CommandShortcut>
-          </CommandItem>
-          )}
-          {(!ql || matches("create", "new", "task")) && (
-          <CommandItem value="create new task" onSelect={run(() => openItemEditor({ type: "task" }))} className="gap-2">
-            <Icon name="Plus" className="h-4 w-4 text-emerald-500" />
-            <span>Create new task</span>
-          </CommandItem>
-          )}
-          {(!ql || matches("create", "new", "note")) && (
-          <CommandItem value="create new note" onSelect={run(() => openItemEditor({ type: "note" }))} className="gap-2">
-            <Icon name="StickyNote" className="h-4 w-4 text-yellow-500" />
-            <span>Create new note</span>
-          </CommandItem>
-          )}
-          {(!ql || matches("capture", "idea")) && (
-          <CommandItem value="capture an idea" onSelect={run(() => openItemEditor({ type: "idea" }))} className="gap-2">
-            <Icon name="Lightbulb" className="h-4 w-4 text-pink-500" />
-            <span>Capture an idea</span>
-          </CommandItem>
-          )}
-          {(!ql || matches("write", "journal", "entry")) && (
-          <CommandItem value="write journal entry full editor" onSelect={run(() => useLifeOS.getState().openJournalEditor(null))} className="gap-2">
-            <Icon name="PenLine" className="h-4 w-4 text-violet-500" />
-            <span>Write journal entry</span>
-            <CommandShortcut>Full editor</CommandShortcut>
-          </CommandItem>
-          )}
-        </CommandGroup>
-        )}
-
-        {filteredNav.length > 0 && (
-        <>
-        <CommandSeparator />
-        {/* Navigation */}
-        <CommandGroup heading="Navigate">
-          {filteredNav.map((n) => (
-            <CommandItem key={n.key} value={`go to ${n.name}`} onSelect={run(() => setView(n.key))} className="gap-2">
-              <Icon name={n.icon} className="h-4 w-4 text-muted-foreground" />
-              <span>{n.name}</span>
-            </CommandItem>
-          ))}
-          {filteredDomains.map((d) => (
-            <CommandItem key={d.key} value={`domain ${d.name}`} onSelect={run(() => setView(d.key as ViewKey))} className="gap-2">
-              <span className="flex h-4 w-4 items-center justify-center">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
-              </span>
-              <span>Domain: {d.name}</span>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-        </>
-        )}
-
-        {/* Projects */}
-        {filteredProjects.length > 0 && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Projects">
-              {filteredProjects.slice(0, 8).map((p) => (
-                <CommandItem key={p.id} value={`project ${p.name}`} onSelect={run(() => openProject(p.id))} className="gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
-                  <span className="flex-1">{p.name}</span>
-                  <span className="text-xs text-muted-foreground">{p.progress}%</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        )}
-
-        {/* Upcoming tasks */}
-        {filteredUpcoming.length > 0 && !q && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Upcoming tasks">
-              {filteredUpcoming.map((t) => (
-                <CommandItem key={t.id} value={`task ${t.title}`} onSelect={run(() => openItemDetail(t.id))} className="gap-2">
-                  <Icon name="CheckSquare" className="h-4 w-4 text-amber-500" />
-                  <span className="flex-1 truncate">{t.title}</span>
-                  <CommandShortcut>{smartDate(t.dueDate)}</CommandShortcut>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </>
-        )}
-
-        {/* Search results */}
-        {q && (searchProjects.length > 0 || searchItems.length > 0) && (
-          <>
-            {searchProjects.length > 0 && (
-              <CommandGroup heading={`Projects matching "${q}"`}>
-                {searchProjects.map((p) => (
-                  <CommandItem key={p.id} value={`search project ${p.name}`} onSelect={run(() => openProject(p.id))} className="gap-2">
-                    <Icon name="FolderKanban" className="h-4 w-4" style={{ color: p.color }} />
-                    <span>{p.name}</span>
+            {/* Quick actions */}
+            {(!ql ||
+              matches("quick capture", "create", "new", "task", "note", "journal", "idea")) && (
+              <CommandGroup heading="Actions">
+                {(!ql || matches("quick", "capture", "inbox")) && (
+                  <CommandItem
+                    value="quick capture inbox"
+                    onSelect={run(() => setQuickCaptureOpen(true))}
+                    className="gap-2"
+                  >
+                    <Icon name="Zap" className="h-4 w-4 text-amber-500" />
+                    <span>Quick Capture to inbox</span>
+                    <CommandShortcut>⌘K</CommandShortcut>
                   </CommandItem>
-                ))}
+                )}
+                {(!ql || matches("create", "new", "task")) && (
+                  <CommandItem
+                    value="create new task"
+                    onSelect={run(() => openItemEditor({ type: "task" }))}
+                    className="gap-2"
+                  >
+                    <Icon name="Plus" className="h-4 w-4 text-emerald-500" />
+                    <span>Create new task</span>
+                  </CommandItem>
+                )}
+                {(!ql || matches("create", "new", "note")) && (
+                  <CommandItem
+                    value="create new note"
+                    onSelect={run(() => openItemEditor({ type: "note" }))}
+                    className="gap-2"
+                  >
+                    <Icon name="StickyNote" className="h-4 w-4 text-yellow-500" />
+                    <span>Create new note</span>
+                  </CommandItem>
+                )}
+                {(!ql || matches("capture", "idea")) && (
+                  <CommandItem
+                    value="capture an idea"
+                    onSelect={run(() => openItemEditor({ type: "idea" }))}
+                    className="gap-2"
+                  >
+                    <Icon name="Lightbulb" className="h-4 w-4 text-pink-500" />
+                    <span>Capture an idea</span>
+                  </CommandItem>
+                )}
+                {(!ql || matches("write", "journal", "entry")) && (
+                  <CommandItem
+                    value="write journal entry full editor"
+                    onSelect={run(() => useLifeOS.getState().openJournalEditor(null))}
+                    className="gap-2"
+                  >
+                    <Icon name="PenLine" className="h-4 w-4 text-violet-500" />
+                    <span>Write journal entry</span>
+                    <CommandShortcut>Full editor</CommandShortcut>
+                  </CommandItem>
+                )}
               </CommandGroup>
             )}
-            {searchItems.length > 0 && (
-              <CommandGroup heading={`Items matching "${q}"`}>
-                {searchItems.map((i) => {
-                  const m = ITEM_TYPE_MAP[i.type] || { icon: "Circle", color: "#71717a" };
-                  return (
-                    <CommandItem key={i.id} value={`search item ${i.title}`} onSelect={run(() => openItemDetail(i.id))} className="gap-2">
-                      <Icon name={m.icon} className="h-4 w-4" style={{ color: m.color }} />
-                      <span className="flex-1 truncate">{i.title}</span>
+
+            {filteredNav.length > 0 && (
+              <>
+                <CommandSeparator />
+                {/* Navigation */}
+                <CommandGroup heading="Navigate">
+                  {filteredNav.map((n) => (
+                    <CommandItem
+                      key={n.key}
+                      value={`go to ${n.name}`}
+                      onSelect={run(() => setView(n.key))}
+                      className="gap-2"
+                    >
+                      <Icon name={n.icon} className="h-4 w-4 text-muted-foreground" />
+                      <span>{n.name}</span>
                     </CommandItem>
-                  );
-                })}
-              </CommandGroup>
+                  ))}
+                  {filteredDomains.map((d) => (
+                    <CommandItem
+                      key={d.key}
+                      value={`domain ${d.name}`}
+                      onSelect={run(() => setView(d.key as ViewKey))}
+                      className="gap-2"
+                    >
+                      <span className="flex h-4 w-4 items-center justify-center">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ background: d.color }}
+                        />
+                      </span>
+                      <span>Domain: {d.name}</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
             )}
-          </>
-        )}
+
+            {/* Projects */}
+            {filteredProjects.length > 0 && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Projects">
+                  {filteredProjects.slice(0, 8).map((p) => (
+                    <CommandItem
+                      key={p.id}
+                      value={`project ${p.name}`}
+                      onSelect={run(() => openProject(p.id))}
+                      className="gap-2"
+                    >
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
+                      <span className="flex-1">{p.name}</span>
+                      <span className="text-xs text-muted-foreground">{p.progress}%</span>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
+            )}
+
+            {/* Upcoming tasks */}
+            {filteredUpcoming.length > 0 && !q && (
+              <>
+                <CommandSeparator />
+                <CommandGroup heading="Upcoming tasks">
+                  {filteredUpcoming.map((t) => (
+                    <CommandItem
+                      key={t.id}
+                      value={`task ${t.title}`}
+                      onSelect={run(() => openItemDetail(t.id))}
+                      className="gap-2"
+                    >
+                      <Icon name="CheckSquare" className="h-4 w-4 text-amber-500" />
+                      <span className="flex-1 truncate">{t.title}</span>
+                      <CommandShortcut>{smartDate(t.dueDate)}</CommandShortcut>
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              </>
+            )}
+
+            {/* Search results */}
+            {q && (searchProjects.length > 0 || searchItems.length > 0) && (
+              <>
+                {searchProjects.length > 0 && (
+                  <CommandGroup heading={`Projects matching "${q}"`}>
+                    {searchProjects.map((p) => (
+                      <CommandItem
+                        key={p.id}
+                        value={`search project ${p.name}`}
+                        onSelect={run(() => openProject(p.id))}
+                        className="gap-2"
+                      >
+                        <Icon name="FolderKanban" className="h-4 w-4" style={{ color: p.color }} />
+                        <span>{p.name}</span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                )}
+                {searchItems.length > 0 && (
+                  <CommandGroup heading={`Items matching "${q}"`}>
+                    {searchItems.map((i) => {
+                      const m = ITEM_TYPE_MAP[i.type] || { icon: "Circle", color: "#71717a" };
+                      return (
+                        <CommandItem
+                          key={i.id}
+                          value={`search item ${i.title}`}
+                          onSelect={run(() => openItemDetail(i.id))}
+                          className="gap-2"
+                        >
+                          <Icon name={m.icon} className="h-4 w-4" style={{ color: m.color }} />
+                          <span className="flex-1 truncate">{i.title}</span>
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                )}
+              </>
+            )}
           </CommandList>
         </Command>
       </DialogContent>

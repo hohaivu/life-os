@@ -3,7 +3,9 @@ import type { Prisma } from "@prisma/client";
 import { formatCurrency } from "@/lib/currency";
 import type { PendingActionPayload, PendingActionPayloadEntry } from "@/types/life-os";
 
-export type SlackBlock = NonNullable<Extract<ChatPostMessageArguments, { blocks?: object }>["blocks"]>[number];
+export type SlackBlock = NonNullable<
+  Extract<ChatPostMessageArguments, { blocks?: object }>["blocks"]
+>[number];
 
 export function getAppBaseUrl(): string {
   const explicit = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
@@ -30,7 +32,10 @@ function toPayloadEntry(entry: PendingActionPayloadEntry | string): PendingActio
   return typeof entry === "string" ? { title: entry } : entry;
 }
 
-function formatProposalPreview(actionType: string, payload: PendingActionPayload | Prisma.JsonValue): string {
+function formatProposalPreview(
+  actionType: string,
+  payload: PendingActionPayload | Prisma.JsonValue,
+): string {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
   const p = payload as PendingActionPayload;
 
@@ -63,7 +68,10 @@ function formatProposalPreview(actionType: string, payload: PendingActionPayload
     const reason = p.slipReason ? `\n_Lý do ghi nhận:_ ${String(p.slipReason)}` : "";
     const lines = updates.slice(0, 6).map((u) => {
       const upd = toPayloadEntry(u);
-      const target = String(upd.dueDate || upd.scheduledAt || upd.timeBlockStart || "").slice(0, 10);
+      const target = String(upd.dueDate || upd.scheduledAt || upd.timeBlockStart || "").slice(
+        0,
+        10,
+      );
       return `• ${String(upd.title || upd.itemId)} → *${target || "ngày tới"}*`;
     });
     return `${lines.join("\n")}${reason}`;
@@ -89,7 +97,12 @@ function formatProposalPreview(actionType: string, payload: PendingActionPayload
 }
 
 export function buildProposalCardBlocks(
-  action: { id: string; actionType: string; summary: string; payload: PendingActionPayload | Prisma.JsonValue },
+  action: {
+    id: string;
+    actionType: string;
+    summary: string;
+    payload: PendingActionPayload | Prisma.JsonValue;
+  },
   appBaseUrl = getAppBaseUrl(),
 ): SlackBlock[] {
   const label = ACTION_TYPE_LABELS[action.actionType] ?? action.actionType;
@@ -101,7 +114,9 @@ export function buildProposalCardBlocks(
       type: "section",
       text: {
         type: "mrkdwn",
-        text: truncate(`*🔔 Đề xuất cần bạn duyệt — ${label}*\n${action.summary}${preview ? `\n\n${preview}` : ""}`),
+        text: truncate(
+          `*🔔 Đề xuất cần bạn duyệt — ${label}*\n${action.summary}${preview ? `\n\n${preview}` : ""}`,
+        ),
       },
     },
     {
@@ -215,7 +230,11 @@ export function buildMorningBriefingBlocks(input: {
       elements: [
         {
           type: "button",
-          text: { type: "plain_text", text: `✓ Xong: ${firstTask.title.slice(0, 28)}`, emoji: true },
+          text: {
+            type: "plain_text",
+            text: `✓ Xong: ${firstTask.title.slice(0, 28)}`,
+            emoji: true,
+          },
           style: "primary",
           action_id: `task_done:${firstTask.id}`,
           value: firstTask.id,
@@ -231,7 +250,10 @@ export function buildMorningBriefingBlocks(input: {
   } else {
     blocks.push({
       type: "section",
-      text: { type: "mrkdwn", text: "*🎯 Việc hôm nay:* Trống — nhắn cho mình nếu bạn muốn lên lịch 1-2 bước nhỏ nhé!" },
+      text: {
+        type: "mrkdwn",
+        text: "*🎯 Việc hôm nay:* Trống — nhắn cho mình nếu bạn muốn lên lịch 1-2 bước nhỏ nhé!",
+      },
     });
   }
 

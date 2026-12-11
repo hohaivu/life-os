@@ -58,7 +58,9 @@ export async function postSlackMessage(input: {
 
   const targetChannel = input.channel?.trim() || (await resolveDefaultChannel(client));
   if (!targetChannel) {
-    console.warn("[slack] No target Slack channel configured (SLACK_DEFAULT_CHANNEL_ID or SLACK_ALLOWED_USER_ID)");
+    console.warn(
+      "[slack] No target Slack channel configured (SLACK_DEFAULT_CHANNEL_ID or SLACK_ALLOWED_USER_ID)",
+    );
     return null;
   }
 

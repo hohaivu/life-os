@@ -2,11 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  usePendingActions,
-  useResolvePendingAction,
-  type PendingActionItem,
-} from "@/lib/hooks";
+import { usePendingActions, useResolvePendingAction, type PendingActionItem } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +11,11 @@ import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { CurrencyCode, PendingActionPayload, PendingActionPayloadEntry } from "@/types/life-os";
+import type {
+  CurrencyCode,
+  PendingActionPayload,
+  PendingActionPayloadEntry,
+} from "@/types/life-os";
 import { motion, AnimatePresence } from "framer-motion";
 
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
@@ -31,7 +31,11 @@ const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: s
   update_item: { label: "Update Item", color: "#3b82f6", icon: "Edit3" },
 };
 
-function formatTimeRange(start?: string | null, end?: string | null, durationMinutes?: number | null) {
+function formatTimeRange(
+  start?: string | null,
+  end?: string | null,
+  durationMinutes?: number | null,
+) {
   if (start && end) {
     return `${fmtDate(start, "HH:mm")} – ${fmtDate(end, "HH:mm")}`;
   }
@@ -77,7 +81,10 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
       {payload.title && !listItems.length && (
         <div className="flex items-center justify-between gap-2">
           <span className="font-medium text-foreground">{payload.title}</span>
-          {(payload.timeBlockStart || payload.scheduledAt || payload.dueDate || payload.durationMinutes) && (
+          {(payload.timeBlockStart ||
+            payload.scheduledAt ||
+            payload.dueDate ||
+            payload.durationMinutes) && (
             <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
               {formatTimeRange(
                 payload.timeBlockStart || payload.scheduledAt || payload.dueDate,
@@ -101,7 +108,10 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
           )}
           {(payload.amount != null || payload.limitAmount != null) && (
             <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-              {formatCurrency(payload.amount ?? payload.limitAmount ?? 0, payload.currency || currency)}
+              {formatCurrency(
+                payload.amount ?? payload.limitAmount ?? 0,
+                payload.currency || currency,
+              )}
             </span>
           )}
           {payload.note && <span className="text-muted-foreground">· {payload.note}</span>}
@@ -119,7 +129,11 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
             const timeText =
               typeof entry === "object"
                 ? formatTimeRange(
-                    entry.timeBlockStart || entry.start || entry.scheduledAt || entry.dueDate || entry.newDueDate,
+                    entry.timeBlockStart ||
+                      entry.start ||
+                      entry.scheduledAt ||
+                      entry.dueDate ||
+                      entry.newDueDate,
                     entry.timeBlockEnd || entry.end,
                     entry.durationMinutes,
                   )
@@ -139,9 +153,7 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
             );
           })}
           {listItems.length > 6 && (
-            <p className="text-[10px] text-muted-foreground">
-              +{listItems.length - 6} more items
-            </p>
+            <p className="text-[10px] text-muted-foreground">+{listItems.length - 6} more items</p>
           )}
         </div>
       )}
@@ -275,9 +287,7 @@ export function PendingActionsPanel() {
             <Icon name="Sparkles" className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-sm font-semibold">
-              Đề xuất chờ duyệt ({actions.length})
-            </h2>
+            <h2 className="text-sm font-semibold">Đề xuất chờ duyệt ({actions.length})</h2>
             <p className="text-[11px] text-muted-foreground">
               Xem trước thay đổi từ AI và duyệt nhanh với 1 chạm.
             </p>

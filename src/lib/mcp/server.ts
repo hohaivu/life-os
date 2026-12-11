@@ -50,10 +50,12 @@ async function queryFinanceSummary(month?: string) {
   return getMonthlyFinanceSummary(month);
 }
 
-async function queryPendingActions(opts: {
-  status?: "pending" | "approved" | "rejected";
-  limit?: number;
-} = {}) {
+async function queryPendingActions(
+  opts: {
+    status?: "pending" | "approved" | "rejected";
+    limit?: number;
+  } = {},
+) {
   const limit = opts.limit ?? 20;
   const actions = await db.pendingAction.findMany({
     where: opts.status ? { status: opts.status } : undefined,
@@ -171,11 +173,7 @@ interface ManagerToolLike {
   execute?: (input: never, options: ToolExecutionOptions<Record<string, unknown>>) => unknown;
 }
 
-function registerManagerTool(
-  server: McpServer,
-  name: string,
-  managerTool: ManagerToolLike,
-) {
+function registerManagerTool(server: McpServer, name: string, managerTool: ManagerToolLike) {
   server.registerTool(
     name,
     {
@@ -205,7 +203,7 @@ function buildServerInstructions(opts: LifeOsMcpServerOptions): string {
     `Life OS MCP Server (default currency: ${opts.defaultCurrency}, timezone: ${opts.timezone}).`,
     "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, savings goals).",
     "Supported currencies are `VND` and `USD`.",
-    "HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: \"pending\"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.",
+    'HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: "pending"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.',
   ].join(" ");
 }
 
@@ -343,7 +341,8 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     "lifeos://domains",
     {
       title: "Life OS Canonical Domains",
-      description: "Canonical Life OS domains (life, work, growth, finance) with item and project counts.",
+      description:
+        "Canonical Life OS domains (life, work, growth, finance) with item and project counts.",
       mimeType: "application/json",
     },
     async (uri) => formatResourceJsonResult(uri, await queryDomains()),
@@ -354,7 +353,8 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     "morning_briefing",
     {
       title: "Morning Briefing",
-      description: "Generate a calm, prioritized morning briefing and realistic time-block plan for today.",
+      description:
+        "Generate a calm, prioritized morning briefing and realistic time-block plan for today.",
     },
     () => ({
       messages: [
@@ -378,7 +378,8 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     "evening_checkin",
     {
       title: "Evening Check-in",
-      description: "Guide a gentle end-of-day reflection, habit check, and guilt-free rollover for unfinished tasks.",
+      description:
+        "Guide a gentle end-of-day reflection, habit check, and guilt-free rollover for unfinished tasks.",
     },
     () => ({
       messages: [
@@ -402,7 +403,8 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     "goal_breakdown",
     {
       title: "Goal Breakdown",
-      description: "Decompose a goal into a Life OS project with small, 15-30 minute actionable steps.",
+      description:
+        "Decompose a goal into a Life OS project with small, 15-30 minute actionable steps.",
       argsSchema: z.object({
         goal: z.string().min(1).describe("The goal to break down into small steps"),
       }),

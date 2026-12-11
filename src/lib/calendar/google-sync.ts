@@ -27,8 +27,8 @@ export function getGoogleRedirectUri(): string | null {
 export function isGoogleCalendarConfigured(): boolean {
   return Boolean(
     process.env.GOOGLE_CLIENT_ID?.trim() &&
-      process.env.GOOGLE_CLIENT_SECRET?.trim() &&
-      getGoogleRedirectUri(),
+    process.env.GOOGLE_CLIENT_SECRET?.trim() &&
+    getGoogleRedirectUri(),
   );
 }
 
@@ -78,10 +78,7 @@ export function verifyOAuthState(state: string): { userId: string } | null {
     const signatureHex = state.slice(dotIndex + 1);
     if (!/^[0-9a-f]{64}$/i.test(signatureHex)) return null;
 
-    const expectedBuf = crypto
-      .createHmac("sha256", getSessionSecret())
-      .update(payloadB64)
-      .digest();
+    const expectedBuf = crypto.createHmac("sha256", getSessionSecret()).update(payloadB64).digest();
     const sigBuf = Buffer.from(signatureHex, "hex");
     if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
       return null;
@@ -115,9 +112,7 @@ function getHttpErrorStatus(err: unknown): number | null {
   return null;
 }
 
-function parseGoogleEventDate(
-  bound?: calendar_v3.Schema$EventDateTime,
-): Date | null {
+function parseGoogleEventDate(bound?: calendar_v3.Schema$EventDateTime): Date | null {
   if (!bound) return null;
   if (bound.dateTime) {
     const parsed = new Date(bound.dateTime);
@@ -229,7 +224,9 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
 
   const oauth2 = createGoogleOAuthClient();
   const accessToken = decryptSecret(syncState.accessTokenEnc);
-  const refreshToken = syncState.refreshTokenEnc ? decryptSecret(syncState.refreshTokenEnc) : undefined;
+  const refreshToken = syncState.refreshTokenEnc
+    ? decryptSecret(syncState.refreshTokenEnc)
+    : undefined;
 
   oauth2.setCredentials({
     access_token: accessToken,
@@ -397,10 +394,7 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
       timeBlockEnd: { not: null },
       ...(syncState.lastSyncedAt
         ? {
-            OR: [
-              { externalEventId: null },
-              { updatedAt: { gt: syncState.lastSyncedAt } },
-            ],
+            OR: [{ externalEventId: null }, { updatedAt: { gt: syncState.lastSyncedAt } }],
           }
         : {}),
     },

@@ -2,11 +2,24 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useLifeOS } from "@/store/life-os";
-import { useItem, useCreateItem, useUpdateItem, useDeleteItem, useItems, useDomains } from "@/lib/hooks";
+import {
+  useItem,
+  useCreateItem,
+  useUpdateItem,
+  useDeleteItem,
+  useItems,
+  useDomains,
+} from "@/lib/hooks";
 import { Icon } from "../icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -111,13 +124,17 @@ export function JournalEditorView() {
     }
   }
 
-  const resolvedDomainId = domainId !== null ? domainId : (!journalEditId ? lifeDomain?.id || "" : "");
+  const resolvedDomainId =
+    domainId !== null ? domainId : !journalEditId ? lifeDomain?.id || "" : "";
 
   // Auto-save draft to localStorage
   useEffect(() => {
     if (!journalEditId && (title || content)) {
       const timer = setTimeout(() => {
-        localStorage.setItem("lifeos-journal-draft", JSON.stringify({ title, content, domainId: resolvedDomainId, projectId, mood }));
+        localStorage.setItem(
+          "lifeos-journal-draft",
+          JSON.stringify({ title, content, domainId: resolvedDomainId, projectId, mood }),
+        );
       }, 1000);
       return () => clearTimeout(timer);
     }
@@ -157,7 +174,7 @@ export function JournalEditorView() {
           content,
           domainId: resolvedDomainId || null,
           projectId: projectId || null,
-          metadata: { ...(existingItem?.metadata || {}), mood },
+          metadata: { ...existingItem?.metadata, mood },
         });
         notify.success("Entry saved");
       } else {
@@ -210,7 +227,9 @@ export function JournalEditorView() {
           <div className="flex items-center justify-between border-b border-border/40 bg-muted/20 px-5 py-2.5">
             <div className="skeleton h-3 w-40 rounded" />
             <div className="flex gap-1">
-              {Array.from({ length: 5 }).map((_, i) => <div key={i} className="skeleton h-6 w-6 rounded-md" />)}
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="skeleton h-6 w-6 rounded-md" />
+              ))}
             </div>
           </div>
           <div className="px-5 pt-5">
@@ -250,7 +269,11 @@ export function JournalEditorView() {
           {journalEditId && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="ghost" size="sm" className="gap-1.5 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="gap-1.5 text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
+                >
                   <Icon name="Trash2" className="h-3.5 w-3.5" />
                 </Button>
               </AlertDialogTrigger>
@@ -258,12 +281,16 @@ export function JournalEditorView() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>Delete this journal entry?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will permanently remove &ldquo;{title || "Untitled entry"}&rdquo; and all its data. This action cannot be undone.
+                    This will permanently remove &ldquo;{title || "Untitled entry"}&rdquo; and all
+                    its data. This action cannot be undone.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleDelete} className="bg-rose-500 hover:bg-rose-600">
+                  <AlertDialogAction
+                    onClick={handleDelete}
+                    className="bg-rose-500 hover:bg-rose-600"
+                  >
                     Delete
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -364,13 +391,22 @@ export function JournalEditorView() {
         <div className="border-t border-border/40 bg-muted/20 px-5 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Domain</span>
-              <Select value={resolvedDomainId || "none"} onValueChange={(v) => setDomainId(v === "none" ? "" : v)}>
-                <SelectTrigger className="h-7 w-36 text-xs"><SelectValue placeholder="None" /></SelectTrigger>
+              <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Domain
+              </span>
+              <Select
+                value={resolvedDomainId || "none"}
+                onValueChange={(v) => setDomainId(v === "none" ? "" : v)}
+              >
+                <SelectTrigger className="h-7 w-36 text-xs">
+                  <SelectValue placeholder="None" />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
                   {domains.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -391,8 +427,18 @@ export function JournalEditorView() {
                       autoFocus
                     />
                     <span className="text-[10px] text-muted-foreground">words</span>
-                    <button onClick={handleGoalSave} className="text-[10px] text-violet-500 hover:underline">Set</button>
-                    <button onClick={() => setShowGoalInput(false)} className="text-[10px] text-muted-foreground hover:underline">Cancel</button>
+                    <button
+                      onClick={handleGoalSave}
+                      className="text-[10px] text-violet-500 hover:underline"
+                    >
+                      Set
+                    </button>
+                    <button
+                      onClick={() => setShowGoalInput(false)}
+                      className="text-[10px] text-muted-foreground hover:underline"
+                    >
+                      Cancel
+                    </button>
                   </div>
                 ) : (
                   <button
@@ -410,21 +456,24 @@ export function JournalEditorView() {
               <div className="flex items-center gap-2">
                 <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
                   <motion.div
-                    className={cn("h-full rounded-full", goalReached ? "bg-emerald-500" : "bg-violet-500")}
+                    className={cn(
+                      "h-full rounded-full",
+                      goalReached ? "bg-emerald-500" : "bg-violet-500",
+                    )}
                     initial={{ width: 0 }}
                     animate={{ width: `${goalProgress}%` }}
                     transition={{ duration: 0.3, ease: "easeOut" }}
                   />
                 </div>
-                <span className={cn(
-                  "text-[10px] font-medium",
-                  goalReached ? "text-emerald-500" : "text-muted-foreground",
-                )}>
+                <span
+                  className={cn(
+                    "text-[10px] font-medium",
+                    goalReached ? "text-emerald-500" : "text-muted-foreground",
+                  )}
+                >
                   {stats.words}/{dailyGoal}
                 </span>
-                {goalReached && (
-                  <Icon name="CheckCircle2" className="h-3 w-3 text-emerald-500" />
-                )}
+                {goalReached && <Icon name="CheckCircle2" className="h-3 w-3 text-emerald-500" />}
               </div>
             </div>
           </div>
@@ -454,9 +503,9 @@ export function JournalEditorView() {
       <div className="mt-4 flex items-center gap-2 text-[11px] text-muted-foreground">
         <Icon name="Keyboard" className="h-3.5 w-3.5" />
         <span>
-          The editor shows formatted text as you type — no raw markdown visible.
-          Use the toolbar for bold, italic, headings, and lists. Type markdown shortcuts
-          like <kbd className="rounded border border-border bg-muted px-1">#</kbd> for headings or
+          The editor shows formatted text as you type — no raw markdown visible. Use the toolbar for
+          bold, italic, headings, and lists. Type markdown shortcuts like{" "}
+          <kbd className="rounded border border-border bg-muted px-1">#</kbd> for headings or
           <kbd className="ml-1 rounded border border-border bg-muted px-1">-</kbd> for lists.
         </span>
       </div>

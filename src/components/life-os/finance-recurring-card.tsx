@@ -13,7 +13,13 @@ import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,7 +70,10 @@ export function FinanceRecurringCard({
   const [editAmount, setEditAmount] = useState("");
   const [editRule, setEditRule] = useState<RecurringRule>("monthly");
 
-  const totalMonthlySubs = subscriptions.reduce((sum, sub) => sum + (sub.monthlyEquivalent || 0), 0);
+  const totalMonthlySubs = subscriptions.reduce(
+    (sum, sub) => sum + (sub.monthlyEquivalent || 0),
+    0,
+  );
   const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   async function handleCreateRecurring(e: React.FormEvent) {
@@ -212,7 +221,12 @@ export function FinanceRecurringCard({
             >
               Hủy
             </Button>
-            <Button type="submit" size="sm" disabled={createTx.isPending} className="h-8 px-3 text-xs">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={createTx.isPending}
+              className="h-8 px-3 text-xs"
+            >
               Lưu
             </Button>
           </div>
@@ -221,13 +235,15 @@ export function FinanceRecurringCard({
 
       {subscriptions.length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">
-          Chưa có khoản chi định kỳ nào. Nhấn &ldquo;+ Thêm&rdquo; để theo dõi Netflix, tiền nhà, gym...
+          Chưa có khoản chi định kỳ nào. Nhấn &ldquo;+ Thêm&rdquo; để theo dõi Netflix, tiền nhà,
+          gym...
         </p>
       ) : (
         <div className="space-y-2">
           {subscriptions.map((sub) => {
             const isEditing = editingId === sub.id;
-            const cycleLabel = CYCLE_LABELS[sub.recurringRule as RecurringRule] || sub.recurringRule;
+            const cycleLabel =
+              CYCLE_LABELS[sub.recurringRule as RecurringRule] || sub.recurringRule;
 
             if (isEditing) {
               return (
@@ -343,7 +359,8 @@ export function FinanceRecurringCard({
                       <AlertDialogHeader>
                         <AlertDialogTitle>Xóa chi phí định kỳ?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          Khoản chi &ldquo;{sub.title}&rdquo; sẽ bị xóa khỏi danh sách chi phí định kỳ và tổng chi tháng này.
+                          Khoản chi &ldquo;{sub.title}&rdquo; sẽ bị xóa khỏi danh sách chi phí định
+                          kỳ và tổng chi tháng này.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>

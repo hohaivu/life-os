@@ -7,6 +7,7 @@ We are committed to providing a welcoming and inclusive environment for everyone
 ## Our Standards
 
 **Positive behavior:**
+
 - Using welcoming and inclusive language
 - Being respectful of differing viewpoints
 - Gracefully accepting constructive criticism
@@ -14,6 +15,7 @@ We are committed to providing a welcoming and inclusive environment for everyone
 - Showing empathy towards other community members
 
 **Unacceptable behavior:**
+
 - Trolling, insulting, or derogatory comments
 - Public or private harassment
 - Publishing others' private information without consent

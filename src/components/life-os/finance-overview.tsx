@@ -16,7 +16,13 @@ import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
@@ -185,13 +191,25 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Previous month"
+            >
               <Icon name="ChevronLeft" className="h-4 w-4" />
             </Button>
             <span className="min-w-[78px] text-center text-sm font-semibold tabular-nums">
               {monthLabel}
             </span>
-            <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => shiftMonth(1)} aria-label="Next month">
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => shiftMonth(1)}
+              aria-label="Next month"
+            >
               <Icon name="ChevronRight" className="h-4 w-4" />
             </Button>
           </div>
@@ -274,7 +292,11 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
               disabled={createTx.isPending}
               className="h-9 w-full bg-emerald-600 text-xs text-white hover:bg-emerald-700"
             >
-              {createTx.isPending ? <Icon name="Loader2" className="h-3.5 w-3.5 animate-spin" /> : "Ghi"}
+              {createTx.isPending ? (
+                <Icon name="Loader2" className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                "Ghi"
+              )}
             </Button>
           </div>
           <datalist id="finance-category-list">
@@ -310,7 +332,9 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           <p
             className={cn(
               "mt-1 text-lg font-bold tabular-nums",
-              totals.net >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-orange-600 dark:text-orange-400",
+              totals.net >= 0
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-orange-600 dark:text-orange-400",
             )}
           >
             {isLoading
@@ -333,13 +357,15 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
               className="h-7 gap-1 text-xs"
               onClick={() => setBudgetFormOpen((v) => !v)}
             >
-              <Icon name="Plus" className="h-3 w-3" />
-              + Đặt hạn mức tháng
+              <Icon name="Plus" className="h-3 w-3" />+ Đặt hạn mức tháng
             </Button>
           }
         >
           {budgetFormOpen && (
-            <form onSubmit={handleSaveBudget} className="mb-3 grid gap-2 rounded-xl border border-border/60 bg-muted/30 p-3 sm:grid-cols-12">
+            <form
+              onSubmit={handleSaveBudget}
+              className="mb-3 grid gap-2 rounded-xl border border-border/60 bg-muted/30 p-3 sm:grid-cols-12"
+            >
               <div className="sm:col-span-5">
                 <Input
                   value={budgetCategory}
@@ -361,7 +387,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
                 />
               </div>
               <div className="sm:col-span-2">
-                <Button type="submit" size="sm" disabled={upsertBudget.isPending} className="h-8 w-full text-xs">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={upsertBudget.isPending}
+                  className="h-8 w-full text-xs"
+                >
                   Lưu
                 </Button>
               </div>
@@ -370,7 +401,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
           {budgets.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted-foreground">
-              Chưa đặt hạn mức nào cho tháng {monthLabel}. Nhấn &ldquo;+ Đặt hạn mức tháng&rdquo; để bắt đầu.
+              Chưa đặt hạn mức nào cho tháng {monthLabel}. Nhấn &ldquo;+ Đặt hạn mức tháng&rdquo; để
+              bắt đầu.
             </p>
           ) : (
             <div className="space-y-3">
@@ -380,7 +412,10 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
                 const near = !over && pct >= 80;
                 const barColor = over ? "#f97316" : near ? "#f59e0b" : "#10b981";
                 return (
-                  <div key={b.id} className="rounded-xl border border-border/50 bg-background/50 p-3">
+                  <div
+                    key={b.id}
+                    className="rounded-xl border border-border/50 bg-background/50 p-3"
+                  >
                     <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-semibold">{b.category}</span>
@@ -392,7 +427,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="tabular-nums text-muted-foreground">
-                          {formatCurrency(b.spent, displayCurrency)} / {formatCurrency(b.limitAmount, displayCurrency)}
+                          {formatCurrency(b.spent, displayCurrency)} /{" "}
+                          {formatCurrency(b.limitAmount, displayCurrency)}
                         </span>
                         <button
                           type="button"
@@ -472,7 +508,9 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
                       </div>
                       <p className="text-[10px] text-muted-foreground">
                         {fmtDate(tx.occurredAt, "dd/MM/yyyy")} · {tx.kind}
-                        {tx.recurringRule && tx.recurringRule !== "one-time" ? ` · ${tx.recurringRule}` : ""}
+                        {tx.recurringRule && tx.recurringRule !== "one-time"
+                          ? ` · ${tx.recurringRule}`
+                          : ""}
                       </p>
                     </div>
                     <div className="flex items-center gap-2.5">

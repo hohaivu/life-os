@@ -60,10 +60,7 @@ const { mockStore, mockDb, requireAuthSpy } = vi.hoisted(() => {
         },
       ),
       findUnique: vi.fn(
-        async (args: {
-          where: { id: string };
-          select?: Record<string, boolean>;
-        }) => {
+        async (args: { where: { id: string }; select?: Record<string, boolean> }) => {
           const row = store.find((t) => t.id === args.where.id);
           return row ? applySelect(row, args.select) : null;
         },
@@ -159,9 +156,7 @@ describe("api-tokens service & routes", () => {
     // Stored hash must match SHA-256 hex digest of rawToken
     const stored = mockStore.find((t) => t.id === token.id);
     expect(stored).toBeDefined();
-    expect(stored?.tokenHash).toBe(
-      crypto.createHash("sha256").update(rawToken).digest("hex"),
-    );
+    expect(stored?.tokenHash).toBe(crypto.createHash("sha256").update(rawToken).digest("hex"));
 
     // auth.ts requireAuth({ allowApiToken: true }) accepts the generated rawToken
     const bearerReq = new Request("http://localhost/api/items", {

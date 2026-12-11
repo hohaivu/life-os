@@ -28,8 +28,11 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
   const contacts = (data?.items || [])
     .map((c) => {
       const lastContact = c.metadata?.lastContact ? new Date(c.metadata.lastContact) : null;
-      const cadence = RELATIONSHIP_CADENCE[c.metadata?.relationship?.toLowerCase() ?? ""] || DEFAULT_CADENCE;
-      const daysSince = lastContact ? Math.floor((Date.now() - lastContact.getTime()) / 86400000) : 999;
+      const cadence =
+        RELATIONSHIP_CADENCE[c.metadata?.relationship?.toLowerCase() ?? ""] || DEFAULT_CADENCE;
+      const daysSince = lastContact
+        ? Math.floor((Date.now() - lastContact.getTime()) / 86400000)
+        : 999;
       const overdue = daysSince >= cadence;
       const dueIn = cadence - daysSince;
       return { ...c, lastContact, cadence, daysSince, overdue, dueIn };
@@ -52,7 +55,9 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
           </span>
           <h3 className="text-sm font-semibold">Stay connected</h3>
         </div>
-        <p className="text-xs text-muted-foreground">Add contacts to get gentle reminders when it's time to reach out.</p>
+        <p className="text-xs text-muted-foreground">
+          Add contacts to get gentle reminders when it's time to reach out.
+        </p>
         <button
           onClick={() => openItemEditor({ type: "contact", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-cyan-600 hover:underline"
@@ -100,10 +105,17 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
               <div
                 className={cn(
                   "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                  urgency === "high" ? "bg-rose-500/15 text-rose-500" : "bg-amber-500/15 text-amber-600",
+                  urgency === "high"
+                    ? "bg-rose-500/15 text-rose-500"
+                    : "bg-amber-500/15 text-amber-600",
                 )}
               >
-                {c.title.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase()}
+                {c.title
+                  .split(" ")
+                  .map((w: string) => w[0])
+                  .join("")
+                  .slice(0, 2)
+                  .toUpperCase()}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium">{c.title}</p>
@@ -114,7 +126,9 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
               <span
                 className={cn(
                   "flex-shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase",
-                  urgency === "high" ? "bg-rose-500/15 text-rose-500" : "bg-amber-500/15 text-amber-600",
+                  urgency === "high"
+                    ? "bg-rose-500/15 text-rose-500"
+                    : "bg-amber-500/15 text-amber-600",
                 )}
               >
                 {c.daysSince > c.cadence * 2 ? "Overdue" : "Due"}
@@ -133,7 +147,12 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
             className="group flex w-full items-center gap-2.5 rounded-lg p-2.5 text-left transition-all hover:bg-muted/40"
           >
             <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-              {c.title.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase()}
+              {c.title
+                .split(" ")
+                .map((w: string) => w[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium">{c.title}</p>

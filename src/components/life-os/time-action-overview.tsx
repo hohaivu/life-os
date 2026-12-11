@@ -33,9 +33,14 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const endToday = new Date(today);
   endToday.setHours(23, 59, 59, 999);
 
-  const overdue = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < today && t.status !== "done");
-  const dueToday = tasks.filter((t) => t.dueDate && new Date(t.dueDate) >= today && new Date(t.dueDate) <= endToday);
-  const upcoming = tasks.filter((t) => t.dueDate && new Date(t.dueDate) > endToday)
+  const overdue = tasks.filter(
+    (t) => t.dueDate && new Date(t.dueDate) < today && t.status !== "done",
+  );
+  const dueToday = tasks.filter(
+    (t) => t.dueDate && new Date(t.dueDate) >= today && new Date(t.dueDate) <= endToday,
+  );
+  const upcoming = tasks
+    .filter((t) => t.dueDate && new Date(t.dueDate) > endToday)
     .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
     .slice(0, 3);
   const doneToday = tasks.filter((t) => t.completedAt && new Date(t.completedAt) >= today);
@@ -53,7 +58,9 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
           </span>
           <h3 className="text-sm font-semibold">Today's actions</h3>
         </div>
-        <p className="text-xs text-muted-foreground">Plan your day with tasks and habits matched to your energy.</p>
+        <p className="text-xs text-muted-foreground">
+          Plan your day with tasks and habits matched to your energy.
+        </p>
         <button
           onClick={() => openItemEditor({ type: "task", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-amber-600 hover:underline"
@@ -65,11 +72,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-3"
-    >
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
       {/* Today summary */}
       <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-transparent p-4">
         <div className="mb-3 flex items-center justify-between">
@@ -103,10 +106,17 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
         {/* Overdue */}
         {overdue.length > 0 && (
           <div className="mb-2">
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-rose-500">Overdue</p>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-rose-500">
+              Overdue
+            </p>
             <div className="space-y-1">
               {overdue.slice(0, 3).map((t, i) => (
-                <TaskRow key={t.id} task={t} delay={i * 0.04} onClick={() => openItemDetail(t.id)} />
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  delay={i * 0.04}
+                  onClick={() => openItemDetail(t.id)}
+                />
               ))}
             </div>
           </div>
@@ -115,10 +125,17 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
         {/* Due today */}
         {dueToday.length > 0 && (
           <div className="mb-2">
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-amber-600">Due today</p>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-amber-600">
+              Due today
+            </p>
             <div className="space-y-1">
               {dueToday.slice(0, 4).map((t, i) => (
-                <TaskRow key={t.id} task={t} delay={(overdue.length + i) * 0.04} onClick={() => openItemDetail(t.id)} />
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  delay={(overdue.length + i) * 0.04}
+                  onClick={() => openItemDetail(t.id)}
+                />
               ))}
             </div>
           </div>
@@ -127,10 +144,17 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
         {/* Upcoming */}
         {upcoming.length > 0 && (
           <div>
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Coming up</p>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Coming up
+            </p>
             <div className="space-y-1">
               {upcoming.map((t, i) => (
-                <TaskRow key={t.id} task={t} delay={(overdue.length + dueToday.length + i) * 0.04} onClick={() => openItemDetail(t.id)} />
+                <TaskRow
+                  key={t.id}
+                  task={t}
+                  delay={(overdue.length + dueToday.length + i) * 0.04}
+                  onClick={() => openItemDetail(t.id)}
+                />
               ))}
             </div>
           </div>
@@ -202,20 +226,34 @@ function TaskRow({ task, delay, onClick }: TaskRowProps) {
       onClick={onClick}
       className="group flex w-full items-center gap-2 rounded-lg border border-border/40 bg-background/40 p-2 text-left transition-all hover:bg-background"
     >
-      <span className={cn(
-        "flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border-2 transition-all",
-        isDone ? "border-emerald-500 bg-emerald-500 text-white" : "border-muted-foreground/30",
-      )}>
+      <span
+        className={cn(
+          "flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md border-2 transition-all",
+          isDone ? "border-emerald-500 bg-emerald-500 text-white" : "border-muted-foreground/30",
+        )}
+      >
         {isDone && <Icon name="Check" className="h-3 w-3" strokeWidth={3} />}
       </span>
-      <span className={cn("flex-1 truncate text-xs font-medium", isDone && "text-muted-foreground line-through")}>
+      <span
+        className={cn(
+          "flex-1 truncate text-xs font-medium",
+          isDone && "text-muted-foreground line-through",
+        )}
+      >
         {task.title}
       </span>
       {task.priority > 0 && (
-        <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ background: ["#71717a", "#3b82f6", "#eab308", "#f59e0b", "#f43f5e"][task.priority] }} />
+        <span
+          className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
+          style={{
+            background: ["#71717a", "#3b82f6", "#eab308", "#f59e0b", "#f43f5e"][task.priority],
+          }}
+        />
       )}
       {task.dueDate && (
-        <span className={cn("flex-shrink-0 text-[10px]", dateColor(task.dueDate))}>{smartDate(task.dueDate)}</span>
+        <span className={cn("flex-shrink-0 text-[10px]", dateColor(task.dueDate))}>
+          {smartDate(task.dueDate)}
+        </span>
       )}
     </motion.button>
   );

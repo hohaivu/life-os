@@ -63,7 +63,13 @@ export function DomainView({ domainKey }: { domainKey: string }) {
               const m = ITEM_TYPE_MAP[t];
               if (!m) return null;
               return (
-                <Button key={t} variant="outline" size="sm" onClick={() => openItemEditor({ type: t, domainId: domainRecord?.id })} className="gap-1.5">
+                <Button
+                  key={t}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openItemEditor({ type: t, domainId: domainRecord?.id })}
+                  className="gap-1.5"
+                >
                   <Icon name={m.icon} className="h-3.5 w-3.5" style={{ color: m.color }} />
                   <span className="hidden sm:inline">{m.name}</span>
                 </Button>
@@ -80,7 +86,10 @@ export function DomainView({ domainKey }: { domainKey: string }) {
         className="relative overflow-hidden rounded-3xl border border-border/60 p-6"
         style={{ background: `linear-gradient(135deg, ${domainMeta.color}15, transparent 70%)` }}
       >
-        <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full opacity-20 blur-3xl" style={{ background: domainMeta.color }} />
+        <div
+          className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full opacity-20 blur-3xl"
+          style={{ background: domainMeta.color }}
+        />
         <div className="relative grid gap-4 sm:grid-cols-4">
           {isLoading ? (
             Array.from({ length: 4 }).map((_, i) => (
@@ -114,9 +123,15 @@ export function DomainView({ domainKey }: { domainKey: string }) {
           </span>
           <div className="relative flex-1">
             <h3 className="text-sm font-semibold">Enter the Sanctuary</h3>
-            <p className="text-xs text-muted-foreground">A guided breathing exercise, your daily affirmation, and your life visions in one calm space.</p>
+            <p className="text-xs text-muted-foreground">
+              A guided breathing exercise, your daily affirmation, and your life visions in one calm
+              space.
+            </p>
           </div>
-          <Icon name="ArrowRight" className="relative h-4 w-4 text-violet-500 transition-transform group-hover:translate-x-1" />
+          <Icon
+            name="ArrowRight"
+            className="relative h-4 w-4 text-violet-500 transition-transform group-hover:translate-x-1"
+          />
         </motion.button>
       )}
 
@@ -142,16 +157,19 @@ export function DomainView({ domainKey }: { domainKey: string }) {
           </div>
         </div>
       )}
-      {domainMeta.key === "finance" && (
-        <FinanceOverview domainId={domainRecord?.id} />
-      )}
+      {domainMeta.key === "finance" && <FinanceOverview domainId={domainRecord?.id} />}
 
       {/* Type filter chips */}
       {types.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           <button
             onClick={() => setTypeFilter(null)}
-            className={cn("rounded-full px-3 py-1 text-xs font-medium transition-all", !typeFilter ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")}
+            className={cn(
+              "rounded-full px-3 py-1 text-xs font-medium transition-all",
+              !typeFilter
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-muted-foreground hover:bg-muted/70",
+            )}
           >
             All ({items.length})
           </button>
@@ -161,7 +179,12 @@ export function DomainView({ domainKey }: { domainKey: string }) {
               <button
                 key={t}
                 onClick={() => setTypeFilter(t)}
-                className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all", typeFilter === t ? "text-white" : "bg-muted text-muted-foreground hover:bg-muted/70")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all",
+                  typeFilter === t
+                    ? "text-white"
+                    : "bg-muted text-muted-foreground hover:bg-muted/70",
+                )}
                 style={typeFilter === t ? { background: m.color } : {}}
               >
                 <Icon name={m.icon} className="h-3 w-3" />
@@ -174,18 +197,30 @@ export function DomainView({ domainKey }: { domainKey: string }) {
 
       {/* Items */}
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-20 skeleton rounded-xl bg-muted/40" />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="h-20 skeleton rounded-xl bg-muted/40" />
+          ))}
+        </div>
       ) : filteredItems.length === 0 ? (
         <EmptyState
           icon={domainMeta.icon}
           title={`Nothing in ${domainMeta.short} yet`}
           description={`Start capturing ${domainMeta.name.toLowerCase()} items. They'll appear here and connect to your projects.`}
-          action={{ label: "Add item", onClick: () => openItemEditor({ type: qtypes[0], domainId: domainRecord?.id }) }}
+          action={{
+            label: "Add item",
+            onClick: () => openItemEditor({ type: qtypes[0], domainId: domainRecord?.id }),
+          }}
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {filteredItems.map((item) => (
-            <ItemCard key={item.id} item={item} showProject onClick={() => openItemDetail(item.id)} />
+            <ItemCard
+              key={item.id}
+              item={item}
+              showProject
+              onClick={() => openItemDetail(item.id)}
+            />
           ))}
         </div>
       )}

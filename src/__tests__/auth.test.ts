@@ -42,7 +42,8 @@ describe("auth & crypto hardening", () => {
     const { encryptSecret, decryptSecret } = await import("@/lib/crypto");
 
     // 64-char hex key
-    process.env.APP_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.APP_ENCRYPTION_KEY =
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const enc1 = encryptSecret("JBSWY3DPEHPK3PXP");
     const enc2 = encryptSecret("JBSWY3DPEHPK3PXP");
     expect(enc1).toMatch(/^enc:v1:/);
@@ -87,7 +88,9 @@ describe("auth & crypto hardening", () => {
     const decoded = Buffer.from(token, "base64url").toString("utf8");
     const lastDot = decoded.lastIndexOf(".");
     const tamperedPayload = decoded.slice(0, lastDot).replace("user-1", "admin-1");
-    const forgedToken = Buffer.from(`${tamperedPayload}.${decoded.slice(lastDot + 1)}`).toString("base64url");
+    const forgedToken = Buffer.from(`${tamperedPayload}.${decoded.slice(lastDot + 1)}`).toString(
+      "base64url",
+    );
     expect(verifySession(forgedToken)).toBeNull();
     expect(verifySession("lifeos-session=fake")).toBeNull();
 
@@ -99,12 +102,17 @@ describe("auth & crypto hardening", () => {
       createdAt: Date.now() - 10000,
       expiresAt: Date.now() - 1000,
     });
-    const sig = crypto.createHmac("sha256", process.env.SESSION_SECRET).update(expiredPayload).digest("hex");
+    const sig = crypto
+      .createHmac("sha256", process.env.SESSION_SECRET)
+      .update(expiredPayload)
+      .digest("hex");
     const expiredToken = Buffer.from(`${expiredPayload}.${sig}`).toString("base64url");
     expect(verifySession(expiredToken)).toBeNull();
 
     // Cookie flags
-    expect(buildSessionCookie("abc", 600)).toBe("lifeos-session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=600");
+    expect(buildSessionCookie("abc", 600)).toBe(
+      "lifeos-session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=600",
+    );
     process.env.COOKIE_SECURE = "true";
     expect(buildSessionCookie("abc", 600)).toContain("; Secure");
   });

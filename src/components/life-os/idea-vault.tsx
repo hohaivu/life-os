@@ -18,12 +18,20 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
   const items = data?.items || [];
   const ideas = items.filter((i) => i.type === "idea");
   const inboxIdeas = ideas.filter((i) => i.status === "inbox");
-  const mediaLog = items.filter((i) => i.type === "bookmark")
-    .sort((a, b) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
+  const mediaLog = items
+    .filter((i) => i.type === "bookmark")
+    .sort(
+      (a, b) =>
+        new Date(b.completedAt || b.createdAt).getTime() -
+        new Date(a.completedAt || a.createdAt).getTime(),
+    );
   const milestones = items.filter((i) => i.type === "milestone");
-  const events = items.filter((i) => i.type === "event")
+  const events = items
+    .filter((i) => i.type === "event")
     .filter((e) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
-    .sort((a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime());
+    .sort(
+      (a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime(),
+    );
 
   if (items.length === 0) {
     return (
@@ -38,7 +46,9 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
           </span>
           <h3 className="text-sm font-semibold">Idea vault</h3>
         </div>
-        <p className="text-xs text-muted-foreground">Capture sparks of inspiration, log media you enjoy, and track milestones.</p>
+        <p className="text-xs text-muted-foreground">
+          Capture sparks of inspiration, log media you enjoy, and track milestones.
+        </p>
         <button
           onClick={() => openItemEditor({ type: "idea", ...(domainId ? { domainId } : {}) })}
           className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-pink-500 hover:underline"
@@ -50,11 +60,7 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
   }
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-3"
-    >
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
       {/* Idea vault */}
       {ideas.length > 0 && (
         <div className="rounded-2xl border border-pink-500/20 bg-gradient-to-br from-pink-500/5 to-transparent p-4">
@@ -66,7 +72,8 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
               <div>
                 <h3 className="text-sm font-semibold">Idea vault</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  {ideas.length} idea{ideas.length !== 1 ? "s" : ""}{inboxIdeas.length > 0 && ` · ${inboxIdeas.length} unprocessed`}
+                  {ideas.length} idea{ideas.length !== 1 ? "s" : ""}
+                  {inboxIdeas.length > 0 && ` · ${inboxIdeas.length} unprocessed`}
                 </p>
               </div>
             </div>
@@ -86,10 +93,16 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-medium">{idea.title}</p>
-                  {idea.content && <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground">{idea.content}</p>}
+                  {idea.content && (
+                    <p className="mt-0.5 line-clamp-1 text-[10px] text-muted-foreground">
+                      {idea.content}
+                    </p>
+                  )}
                 </div>
                 {idea.status === "inbox" && (
-                  <span className="flex-shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-600">NEW</span>
+                  <span className="flex-shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-bold text-amber-600">
+                    NEW
+                  </span>
                 )}
               </motion.button>
             ))}
@@ -114,7 +127,16 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
                   className="flex w-full items-center gap-2 rounded-lg p-1.5 text-left transition-all hover:bg-muted/40"
                 >
                   <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded bg-blue-500/10 text-blue-500">
-                    <Icon name={m.metadata?.medium === "movie" ? "Film" : m.metadata?.medium === "book" ? "BookOpen" : "PlayCircle"} className="h-3 w-3" />
+                    <Icon
+                      name={
+                        m.metadata?.medium === "movie"
+                          ? "Film"
+                          : m.metadata?.medium === "book"
+                            ? "BookOpen"
+                            : "PlayCircle"
+                      }
+                      className="h-3 w-3"
+                    />
                   </span>
                   <span className="flex-1 truncate text-xs font-medium">{m.title}</span>
                   {(m.metadata?.rating ?? 0) > 0 && (
@@ -173,12 +195,14 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
                   "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-all",
                   ms.status === "done"
                     ? "border-emerald-500/20 bg-emerald-500/5 text-emerald-600"
-                    : "border-border/40 bg-background/40 hover:bg-background"
+                    : "border-border/40 bg-background/40 hover:bg-background",
                 )}
               >
                 <Icon name={ms.status === "done" ? "Check" : "Flag"} className="h-3 w-3" />
                 <span className="font-medium">{ms.title}</span>
-                <span className="text-[10px] text-muted-foreground">{smartDate(ms.completedAt || ms.scheduledAt)}</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {smartDate(ms.completedAt || ms.scheduledAt)}
+                </span>
               </button>
             ))}
           </div>

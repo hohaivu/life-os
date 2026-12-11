@@ -203,7 +203,9 @@ export function Shell() {
 
       if (e.key === "/") {
         e.preventDefault();
-        const input = document.querySelector<HTMLInputElement>('input[placeholder="Search your brain…"]');
+        const input = document.querySelector<HTMLInputElement>(
+          'input[placeholder="Search your brain…"]',
+        );
         input?.focus();
         return;
       }
@@ -211,8 +213,16 @@ export function Shell() {
       // g + key navigation
       if (gPressed) {
         const map: Record<string, ViewKey> = {
-          d: "dashboard", i: "inbox", c: "calendar", a: "agenda",
-          f: "focus", p: "projects", g: "graph", r: "reviews", s: "insights", n: "sanctuary",
+          d: "dashboard",
+          i: "inbox",
+          c: "calendar",
+          a: "agenda",
+          f: "focus",
+          p: "projects",
+          g: "graph",
+          r: "reviews",
+          s: "insights",
+          n: "sanctuary",
         };
         const target = map[e.key.toLowerCase()];
         if (target) {
@@ -227,7 +237,9 @@ export function Shell() {
       if (e.key.toLowerCase() === "g" && !e.metaKey && !e.ctrlKey) {
         gPressed = true;
         if (gTimer) clearTimeout(gTimer);
-        gTimer = setTimeout(() => { gPressed = false; }, 800);
+        gTimer = setTimeout(() => {
+          gPressed = false;
+        }, 800);
         return;
       }
     }
@@ -239,7 +251,9 @@ export function Shell() {
   useEffect(() => {
     fetch("/api/scheduler", { method: "POST" }).catch(() => {});
     fetch("/api/preferences")
-      .then((r): Promise<PreferencesDTO | null> => (r.ok ? (r.json() as Promise<PreferencesDTO>) : Promise.resolve(null)))
+      .then((r): Promise<PreferencesDTO | null> =>
+        r.ok ? (r.json() as Promise<PreferencesDTO>) : Promise.resolve(null),
+      )
       .then((d) => {
         if (d?.currency === "USD" || d?.currency === "VND") {
           setCurrency(d.currency);
@@ -268,7 +282,10 @@ export function Shell() {
               </motion.div>
             </AnimatePresence>
           </div>
-          <Footer onQuickCapture={() => setQuickCaptureOpen(true)} onCommand={() => setCommandOpen(true)} />
+          <Footer
+            onQuickCapture={() => setQuickCaptureOpen(true)}
+            onCommand={() => setCommandOpen(true)}
+          />
         </main>
       </div>
 
@@ -331,16 +348,23 @@ function FocusTimerRunner() {
         setFocusTimer({ completedSessions: newSessions, todayMinutes: newMinutes });
         try {
           const today = new Date().toISOString().slice(0, 10);
-          localStorage.setItem(`lifeos-focus-${today}`, JSON.stringify({ sessions: newSessions, minutes: newMinutes }));
+          localStorage.setItem(
+            `lifeos-focus-${today}`,
+            JSON.stringify({ sessions: newSessions, minutes: newMinutes }),
+          );
         } catch {}
 
         if (cur.selectedItemType === "habit" && cur.selectedItemId) {
           const todayKey = new Date().toISOString().slice(0, 10);
           toggleHabit.mutate({ id: cur.selectedItemId, date: todayKey });
-          const habitName = (habitsData?.items || []).find((h) => h.id === cur.selectedItemId)?.title;
+          const habitName = (habitsData?.items || []).find(
+            (h) => h.id === cur.selectedItemId,
+          )?.title;
           notify.success(
             `Focus complete! ${elapsedMins} min`,
-            habitName ? `${habitName} logged for today. Take a break!` : "Habit logged for today. Take a break!",
+            habitName
+              ? `${habitName} logged for today. Take a break!`
+              : "Habit logged for today. Take a break!",
           );
         } else if (cur.selectedItemType === "task" && cur.selectedItemId) {
           notify.success(`Focus complete! ${elapsedMins} min`, "Great work. Take a short break.");
@@ -380,7 +404,13 @@ function ViewSwitcher({ view }: { view: string }) {
   return <DashboardView />;
 }
 
-function Footer({ onQuickCapture, onCommand }: { onQuickCapture: () => void; onCommand: () => void }) {
+function Footer({
+  onQuickCapture,
+  onCommand,
+}: {
+  onQuickCapture: () => void;
+  onCommand: () => void;
+}) {
   return (
     <footer className="mt-auto border-t border-border/60 bg-background/60 px-4 py-4 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 text-xs text-muted-foreground sm:flex-row">
@@ -391,7 +421,10 @@ function Footer({ onQuickCapture, onCommand }: { onQuickCapture: () => void; onC
           <span>Your digital brain, interconnected.</span>
         </div>
         <div className="flex items-center gap-3">
-          <button onClick={onCommand} className="hidden items-center gap-1 hover:text-foreground sm:inline-flex">
+          <button
+            onClick={onCommand}
+            className="hidden items-center gap-1 hover:text-foreground sm:inline-flex"
+          >
             <kbd className="rounded border border-border bg-muted px-1">⌘P</kbd> command
           </button>
           <span className="hidden text-muted-foreground/60 sm:inline">·</span>
@@ -402,7 +435,10 @@ function Footer({ onQuickCapture, onCommand }: { onQuickCapture: () => void; onC
             <span className="mx-1">·</span>
             <kbd className="rounded border border-border bg-muted px-1">?</kbd> help
           </span>
-          <button onClick={onQuickCapture} className="inline-flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400">
+          <button
+            onClick={onQuickCapture}
+            className="inline-flex items-center gap-1 text-emerald-600 hover:underline dark:text-emerald-400"
+          >
             <Icon name="Zap" className="h-3 w-3" /> Quick Capture
           </button>
         </div>

@@ -58,5 +58,5 @@ export const RichTextEditor = forwardRef<MDXEditorMethods, RichTextEditorProps>(
         />
       </div>
     );
-  }
+  },
 );
