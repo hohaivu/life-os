@@ -1,0 +1,221 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  PendingActionConflictError,
+  PendingActionNotFoundError,
+  resolvePendingAction,
+} from "@/lib/services/pending-actions";
+
+interface MockPendingRow {
+  id: string;
+  source: string;
+  channelRef: Record<string, unknown> | null;
+  actionType: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  status: string;
+  expiresAt: Date | null;
+  resolvedAt: Date | null;
+  resolvedBy: string | null;
+  error: string | null;
+}
+
+function createInMemoryPrisma(initialRow?: MockPendingRow) {
+  let row: MockPendingRow | null = initialRow ? { ...initialRow } : null;
+  const projects: Record<string, unknown>[] = [];
+  const items: Record<string, unknown>[] = [];
+  const itemUpdates: Record<string, unknown>[] = [];
+  const budgetUpserts: Record<string, unknown>[] = [];
+
+  const tx = {
+    pendingAction: {
+      updateMany: vi.fn(async ({ where, data }: { where: { id: string; status: string }; data: Partial<MockPendingRow> }) => {
+        if (row && row.id === where.id && row.status === where.status) {
+          row = { ...row, ...data };
+          return { count: 1 };
+        }
+        return { count: 0 };
+      }),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        return row && row.id === where.id ? { ...row } : null;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<MockPendingRow> }) => {
+        if (!row || row.id !== where.id) throw new Error("Not found");
+        row = { ...row, ...data };
+        return { ...row };
+      }),
+    },
+    domain: {
+      findUnique: vi.fn(async ({ where }: { where: { key: string } }) => ({
+        id: `dom-${where.key}`,
+        key: where.key,
+      })),
+    },
+    project: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const created = { id: `proj-${projects.length + 1}`, ...data };
+        projects.push(created);
+        return created;
+      }),
+    },
+    item: {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const created = { id: `item-${items.length + 1}`, ...data };
+        items.push(created);
+        return created;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const upd = { id: where.id, ...data };
+        itemUpdates.push(upd);
+        return upd;
+      }),
+    },
+    financeBudget: {
+      upsert: vi.fn(async (args: Record<string, unknown>) => {
+        budgetUpserts.push(args);
+        return { id: "bud-1", ...(args.create as Record<string, unknown>) };
+      }),
+    },
+  };
+
+  const prisma = {
+    ...tx,
+    $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+  };
+
+  return { prisma, tx, projects, items, itemUpdates, budgetUpserts, getRow: () => row };
+}
+
+describe("pending-actions service", () => {
+  it("atomically approves and executes decompose_goal into Project + child tasks", async () => {
+    const { prisma, projects, items, getRow } = createInMemoryPrisma({
+      id: "pa-1",
+      source: "web",
+      channelRef: null,
+      actionType: "decompose_goal",
+      summary: "Break down TypeScript study goal",
+      payload: {
+        goalTitle: "Master TypeScript",
+        domainKey: "growth",
+        tasks: [
+          { title: "Read generics guide", durationMinutes: 20 },
+          { title: "Practice utility types", durationMinutes: 25 },
+        ],
+      },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const res = await resolvePendingAction(
+      "pa-1",
+      { decision: "approve", resolvedBy: "user-1" },
+      prisma as never,
+    );
+
+    expect(res.action.status).toBe("executed");
+    expect(res.action.resolvedBy).toBe("user-1");
+    expect(projects).toHaveLength(1);
+    expect(projects[0]).toMatchObject({ name: "Master TypeScript", domainId: "dom-growth" });
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      type: "task",
+      title: "Read generics guide",
+      durationMinutes: 20,
+      projectId: "proj-1",
+    });
+    expect(getRow()?.status).toBe("executed");
+  });
+
+  it("marks PendingAction as rejected without executing mutations", async () => {
+    const { prisma, projects, items } = createInMemoryPrisma({
+      id: "pa-reject",
+      source: "slack",
+      channelRef: null,
+      actionType: "decompose_goal",
+      summary: "Goal to skip",
+      payload: { goalTitle: "Ignored", tasks: [{ title: "Step 1" }] },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const res = await resolvePendingAction(
+      "pa-reject",
+      { decision: "reject", resolvedBy: "slack:U123" },
+      prisma as never,
+    );
+
+    expect(res.action.status).toBe("rejected");
+    expect(res.result).toBeNull();
+    expect(projects).toHaveLength(0);
+    expect(items).toHaveLength(0);
+  });
+
+  it("prevents concurrent double-resolve with PendingActionConflictError (409)", async () => {
+    const { prisma, budgetUpserts } = createInMemoryPrisma({
+      id: "pa-concurrent",
+      source: "web",
+      channelRef: null,
+      actionType: "budget_update",
+      summary: "Set Food budget",
+      payload: { month: "2026-12", category: "Food", limitAmount: 5000000, currency: "VND" },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const results = await Promise.allSettled([
+      resolvePendingAction("pa-concurrent", { decision: "approve", resolvedBy: "web" }, prisma as never),
+      resolvePendingAction("pa-concurrent", { decision: "approve", resolvedBy: "slack" }, prisma as never),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(PendingActionConflictError);
+    expect((rejected[0] as PromiseRejectedResult).reason.statusCode).toBe(409);
+    expect(budgetUpserts).toHaveLength(1);
+  });
+
+  it("throws PendingActionNotFoundError (404) when row does not exist", async () => {
+    const { prisma } = createInMemoryPrisma();
+
+    await expect(
+      resolvePendingAction("missing-id", { decision: "approve", resolvedBy: "web" }, prisma as never),
+    ).rejects.toBeInstanceOf(PendingActionNotFoundError);
+  });
+
+  it("records failed status and error message when payload execution throws", async () => {
+    const { prisma, getRow } = createInMemoryPrisma({
+      id: "pa-bad",
+      source: "web",
+      channelRef: null,
+      actionType: "budget_update",
+      summary: "Broken budget",
+      payload: { month: "invalid-month", category: "Food", limitAmount: -5 },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const res = await resolvePendingAction(
+      "pa-bad",
+      { decision: "approve", resolvedBy: "web" },
+      prisma as never,
+    );
+
+    expect(res.action.status).toBe("failed");
+    expect(res.action.error).toContain("budget_update");
+    expect(getRow()?.status).toBe("failed");
+  });
+});

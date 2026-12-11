@@ -1,0 +1,677 @@
+import { tool } from "ai";
+import { z } from "zod";
+import type { PendingAction } from "@prisma/client";
+import { db } from "@/lib/db";
+import { computeSevenDayConsistency } from "@/lib/services/scheduler";
+import {
+  canonicalizeDomainKey,
+  createPendingAction,
+  type SlackChannelRef,
+} from "@/lib/services/pending-actions";
+import {
+  formatDateKeyInTimezone,
+  formatMonthKeyInTimezone,
+  getDayBoundsInTimezone,
+} from "./timezone";
+
+const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
+
+export interface BuildManagerToolsOptions {
+  source: string;
+  channelRef?: SlackChannelRef | Record<string, unknown> | null;
+  createdProposals: PendingAction[];
+  defaultCurrency: "VND" | "USD";
+  timezone: string;
+}
+
+async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
+  const canonical = canonicalizeDomainKey(domainKey);
+  if (!canonical) return null;
+  const domain = await db.domain.findUnique({
+    where: { key: canonical },
+    select: { id: true },
+  });
+  return domain?.id ?? null;
+}
+
+export function buildManagerTools(opts: BuildManagerToolsOptions) {
+  const { source, channelRef, createdProposals, defaultCurrency, timezone } = opts;
+
+  return {
+    getTodayContext: tool({
+      description:
+        "Fetch today's active tasks, scheduled time blocks, overdue tasks, active habits with today's logs, active projects, current month's finance summary & budgets, and long-term user memories.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const now = new Date();
+        const { dateKey, start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
+        const monthKey = formatMonthKeyInTimezone(now, timezone);
+        const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
+        const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
+
+        const [
+          activeTasks,
+          todayTimeBlocks,
+          overdueTasks,
+          habits,
+          projects,
+          monthTransactions,
+          monthBudgets,
+          memories,
+        ] = await Promise.all([
+          db.item.findMany({
+            where: {
+              type: "task",
+              status: "active",
+              OR: [
+                { dueDate: { gte: todayStart, lte: todayEnd } },
+                { scheduledAt: { gte: todayStart, lte: todayEnd } },
+                { timeBlockStart: { gte: todayStart, lte: todayEnd } },
+                { dueDate: null, priority: { gte: 2 } },
+              ],
+            },
+            include: { domain: { select: { key: true, name: true } }, project: { select: { id: true, name: true } } },
+            orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
+            take: 25,
+          }),
+          db.item.findMany({
+            where: {
+              status: { in: ["active", "inbox"] },
+              timeBlockStart: { gte: todayStart, lte: todayEnd },
+            },
+            orderBy: { timeBlockStart: "asc" },
+            take: 20,
+          }),
+          db.item.findMany({
+            where: {
+              type: "task",
+              status: "active",
+              dueDate: { lt: todayStart },
+            },
+            include: { domain: { select: { key: true } } },
+            orderBy: { dueDate: "asc" },
+            take: 15,
+          }),
+          db.item.findMany({
+            where: { type: "habit", status: "active" },
+            include: {
+              habitLogs: {
+                where: { date: { gte: sevenDaysAgo } },
+                orderBy: { date: "desc" },
+              },
+            },
+            take: 20,
+          }),
+          db.project.findMany({
+            where: { status: "active" },
+            include: { domain: { select: { key: true, name: true } } },
+            orderBy: { updatedAt: "desc" },
+            take: 15,
+          }),
+          db.financeTransaction.findMany({
+            where: { occurredAt: { gte: monthStart } },
+            orderBy: { occurredAt: "desc" },
+            take: 200,
+          }),
+          db.financeBudget.findMany({
+            where: { month: monthKey },
+          }),
+          db.userMemory.findMany({
+            orderBy: { updatedAt: "desc" },
+            take: 25,
+          }),
+        ]);
+
+        let totalIncome = 0;
+        let totalExpense = 0;
+        let totalSaving = 0;
+        const expenseByCategory: Record<string, number> = {};
+
+        for (const tx of monthTransactions) {
+          const amt = Number(tx.amount);
+          if (tx.kind === "income") totalIncome += amt;
+          else if (tx.kind === "saving") totalSaving += amt;
+          else if (tx.kind === "expense") {
+            totalExpense += amt;
+            expenseByCategory[tx.category] = (expenseByCategory[tx.category] || 0) + amt;
+          }
+        }
+
+        return {
+          today: dateKey,
+          timezone,
+          month: monthKey,
+          activeTasks: activeTasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            domain: t.domain?.key ?? null,
+            project: t.project?.name ?? null,
+            priority: t.priority,
+            durationMinutes: t.durationMinutes,
+            dueDate: t.dueDate?.toISOString() ?? null,
+            timeBlockStart: t.timeBlockStart?.toISOString() ?? null,
+            timeBlockEnd: t.timeBlockEnd?.toISOString() ?? null,
+            rescheduleCount: t.rescheduleCount,
+          })),
+          todayTimeBlocks: todayTimeBlocks.map((b) => ({
+            id: b.id,
+            title: b.title,
+            start: b.timeBlockStart?.toISOString() ?? null,
+            end: b.timeBlockEnd?.toISOString() ?? null,
+            durationMinutes: b.durationMinutes,
+          })),
+          overdueTasks: overdueTasks.map((t) => ({
+            id: t.id,
+            title: t.title,
+            domain: t.domain?.key ?? null,
+            dueDate: t.dueDate?.toISOString() ?? null,
+            durationMinutes: t.durationMinutes,
+            rescheduleCount: t.rescheduleCount,
+            lastSlipReason: t.lastSlipReason,
+          })),
+          habits: habits.map((h) => {
+            const doneToday = h.habitLogs.some(
+              (l) => formatDateKeyInTimezone(l.date, timezone) === dateKey,
+            );
+            return {
+              id: h.id,
+              title: h.title,
+              doneToday,
+              consistency7d: computeSevenDayConsistency(
+                h.habitLogs.map((l) => l.date),
+                now,
+              ),
+            };
+          }),
+          activeProjects: projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            domain: p.domain?.key ?? null,
+            progress: p.progress,
+            targetDate: p.targetDate?.toISOString() ?? null,
+          })),
+          financeSummary: {
+            month: monthKey,
+            currency: defaultCurrency,
+            totalIncome,
+            totalExpense,
+            totalSaving,
+            expenseByCategory,
+            budgets: monthBudgets.map((b) => ({
+              category: b.category,
+              limitAmount: Number(b.limitAmount),
+              spent: expenseByCategory[b.category] || 0,
+              remaining: Number(b.limitAmount) - (expenseByCategory[b.category] || 0),
+              currency: b.currency,
+            })),
+          },
+          memories: memories.map((m) => ({
+            category: m.category,
+            key: m.key,
+            value: m.value,
+          })),
+        };
+      },
+    }),
+
+    searchItems: tool({
+      description:
+        "Search items (tasks, notes, goals, habits, events) across the 4 canonical domains (life, work, growth, finance) and projects.",
+      inputSchema: z.object({
+        query: z.string().optional().describe("Keyword to match in title or content"),
+        domainKey: CANONICAL_DOMAIN_ENUM.optional(),
+        type: z.string().optional(),
+        status: z.string().optional(),
+        limit: z.number().int().min(1).max(30).optional(),
+      }),
+      execute: async (input) => {
+        const { query, domainKey, type, status, limit = 15 } = input;
+        const where: Record<string, unknown> = {};
+        if (type) where.type = type;
+        if (status) where.status = status;
+        if (domainKey) {
+          const domainId = await resolveCanonicalDomainId(domainKey);
+          if (domainId) where.domainId = domainId;
+        }
+        if (query?.trim()) {
+          where.OR = [
+            { title: { contains: query.trim(), mode: "insensitive" } },
+            { content: { contains: query.trim(), mode: "insensitive" } },
+          ];
+        }
+
+        const [items, projects] = await Promise.all([
+          db.item.findMany({
+            where,
+            include: {
+              domain: { select: { key: true, name: true } },
+              project: { select: { id: true, name: true } },
+            },
+            orderBy: { updatedAt: "desc" },
+            take: limit,
+          }),
+          query?.trim()
+            ? db.project.findMany({
+                where: {
+                  OR: [
+                    { name: { contains: query.trim(), mode: "insensitive" } },
+                    { description: { contains: query.trim(), mode: "insensitive" } },
+                  ],
+                },
+                include: { domain: { select: { key: true } } },
+                take: 10,
+              })
+            : Promise.resolve([]),
+        ]);
+
+        return {
+          items: items.map((i) => ({
+            id: i.id,
+            type: i.type,
+            title: i.title,
+            status: i.status,
+            domain: i.domain?.key ?? null,
+            project: i.project?.name ?? null,
+            priority: i.priority,
+            durationMinutes: i.durationMinutes,
+            dueDate: i.dueDate?.toISOString() ?? null,
+          })),
+          projects: projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            status: p.status,
+            domain: p.domain?.key ?? null,
+            progress: p.progress,
+          })),
+        };
+      },
+    }),
+
+    quickCaptureItem: tool({
+      description:
+        "Immediately capture a single task, note, idea, or goal into Life OS under one of the 4 canonical domains (life, work, growth, finance).",
+      inputSchema: z.object({
+        title: z.string().min(1).max(500),
+        domainKey: CANONICAL_DOMAIN_ENUM,
+        type: z
+          .enum(["task", "note", "idea", "goal", "habit", "event", "journal"])
+          .optional()
+          .default("task"),
+        status: z.enum(["inbox", "active"]).optional().default("active"),
+        content: z.string().optional(),
+        priority: z.number().int().min(0).max(4).optional(),
+        durationMinutes: z.number().int().min(1).max(480).optional(),
+        dueDate: z.string().optional().describe("ISO date/datetime string"),
+        projectId: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const domainId = await resolveCanonicalDomainId(args.domainKey);
+        const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
+        const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
+
+        const created = await db.item.create({
+          data: {
+            type: args.type,
+            title: args.title.trim(),
+            content: args.content ?? null,
+            domainId,
+            projectId: args.projectId ?? null,
+            status: args.status,
+            priority: args.priority ?? 1,
+            durationMinutes: args.durationMinutes ?? null,
+            dueDate,
+          },
+          include: { domain: { select: { key: true } } },
+        });
+
+        return {
+          captured: true,
+          item: {
+            id: created.id,
+            title: created.title,
+            type: created.type,
+            status: created.status,
+            domain: created.domain?.key ?? args.domainKey,
+            dueDate: created.dueDate?.toISOString() ?? null,
+          },
+        };
+      },
+    }),
+
+    logFinanceTransaction: tool({
+      description:
+        "Directly log an expense, income, saving, or transfer transaction in VND or USD and return remaining monthly budget for that category.",
+      inputSchema: z.object({
+        kind: z.enum(["expense", "income", "saving", "transfer"]),
+        amount: z.number().positive(),
+        currency: z.enum(["VND", "USD"]).optional(),
+        category: z.string().min(1).max(80),
+        note: z.string().max(500).optional(),
+        occurredAt: z.string().optional(),
+        accountId: z.string().optional(),
+        projectId: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const currency = args.currency ?? defaultCurrency;
+        const occurredAt = args.occurredAt ? new Date(args.occurredAt) : new Date();
+        const safeDate = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
+
+        const tx = await db.financeTransaction.create({
+          data: {
+            kind: args.kind,
+            amount: args.amount,
+            currency,
+            category: args.category.trim(),
+            note: args.note ?? null,
+            occurredAt: safeDate,
+            accountId: args.accountId ?? null,
+            projectId: args.projectId ?? null,
+          },
+        });
+
+        const monthKey = formatMonthKeyInTimezone(safeDate, timezone);
+        const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
+        const [budget, spentAgg] = await Promise.all([
+          db.financeBudget.findUnique({
+            where: { month_category: { month: monthKey, category: args.category.trim() } },
+          }),
+          db.financeTransaction.aggregate({
+            where: {
+              kind: "expense",
+              category: args.category.trim(),
+              occurredAt: { gte: monthStart },
+            },
+            _sum: { amount: true },
+          }),
+        ]);
+
+        const spentThisMonth = Number(spentAgg._sum.amount ?? 0);
+        const budgetLimit = budget ? Number(budget.limitAmount) : null;
+
+        return {
+          logged: true,
+          transaction: {
+            id: tx.id,
+            kind: tx.kind,
+            amount: Number(tx.amount),
+            currency: tx.currency,
+            category: tx.category,
+            note: tx.note,
+            occurredAt: tx.occurredAt.toISOString(),
+          },
+          budgetSummary: budget
+            ? {
+                month: monthKey,
+                category: budget.category,
+                limitAmount: budgetLimit,
+                spentThisMonth,
+                remaining: (budgetLimit ?? 0) - spentThisMonth,
+                currency: budget.currency,
+              }
+            : {
+                month: monthKey,
+                category: args.category.trim(),
+                limitAmount: null,
+                spentThisMonth,
+                remaining: null,
+                currency,
+              },
+        };
+      },
+    }),
+
+    completeTask: tool({
+      description: "Mark a task item as done right away.",
+      inputSchema: z.object({
+        itemId: z.string().min(1),
+      }),
+      execute: async ({ itemId }) => {
+        const updated = await db.item.update({
+          where: { id: itemId },
+          data: { status: "done", completedAt: new Date() },
+        });
+        return {
+          completed: true,
+          id: updated.id,
+          title: updated.title,
+          completedAt: updated.completedAt?.toISOString() ?? null,
+        };
+      },
+    }),
+
+    toggleHabit: tool({
+      description: "Toggle today's completion log for an active habit without resetting streaks.",
+      inputSchema: z.object({
+        itemId: z.string().min(1),
+        date: z.string().optional().describe("YYYY-MM-DD date; defaults to today in user timezone"),
+        note: z.string().optional(),
+      }),
+      execute: async (input) => {
+        const { itemId, date, note } = input;
+        const dateKey =
+          date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
+            ? date.trim()
+            : formatDateKeyInTimezone(new Date(), timezone);
+        const dayUtc = new Date(`${dateKey}T00:00:00.000Z`);
+        const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
+
+        const existing = await db.habitLog.findFirst({
+          where: {
+            itemId,
+            date: { gte: dayUtc, lt: nextDayUtc },
+          },
+        });
+
+        let logged: boolean;
+        if (existing) {
+          await db.habitLog.delete({ where: { id: existing.id } });
+          logged = false;
+        } else {
+          await db.habitLog.create({
+            data: { itemId, date: dayUtc, value: 1, note: note ?? null },
+          });
+          logged = true;
+        }
+
+        const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
+        const recentLogs = await db.habitLog.findMany({
+          where: { itemId, date: { gte: sevenDaysAgo } },
+        });
+        const consistency7d = computeSevenDayConsistency(recentLogs.map((l) => l.date));
+
+        return { itemId, date: dateKey, logged, consistency7d };
+      },
+    }),
+
+    saveUserMemory: tool({
+      description:
+        "Save or update a durable preference, energy pattern, constraint, or slip pattern in long-term UserMemory.",
+      inputSchema: z.object({
+        category: z.string().min(1).max(60),
+        key: z.string().min(1).max(120),
+        value: z.string().min(1).max(1000),
+        confidence: z.number().min(0).max(1).optional(),
+      }),
+      execute: async ({ category, key, value, confidence = 1 }) => {
+        const mem = await db.userMemory.upsert({
+          where: { key: key.trim() },
+          update: { category: category.trim(), value: value.trim(), confidence },
+          create: {
+            category: category.trim(),
+            key: key.trim(),
+            value: value.trim(),
+            confidence,
+          },
+        });
+        return { saved: true, id: mem.id, category: mem.category, key: mem.key, value: mem.value };
+      },
+    }),
+
+    // ─── HITL-Gated Proposal Tools ───────────────────────────────────────────
+    proposeGoalDecomposition: tool({
+      description:
+        "Propose breaking a big or vague goal into a Project and tiny, doable 15-30 minute task steps. Requires user approval (HITL) before saving.",
+      inputSchema: z.object({
+        summary: z.string().min(1).max(300),
+        goalTitle: z.string().min(1).max(200),
+        description: z.string().optional(),
+        domainKey: CANONICAL_DOMAIN_ENUM,
+        targetDate: z.string().optional(),
+        tasks: z
+          .array(
+            z.object({
+              title: z.string().min(1).max(300),
+              content: z.string().optional(),
+              durationMinutes: z.number().int().min(5).max(90).default(25),
+              dueDate: z.string().optional(),
+              priority: z.number().int().min(0).max(4).optional(),
+              energy: z.number().int().min(0).max(3).optional(),
+            }),
+          )
+          .min(1)
+          .max(12),
+      }),
+      execute: async (args) => {
+        const proposal = await createPendingAction({
+          source,
+          channelRef,
+          actionType: "decompose_goal",
+          summary: args.summary,
+          payload: {
+            goalTitle: args.goalTitle,
+            description: args.description,
+            domainKey: args.domainKey,
+            targetDate: args.targetDate,
+            tasks: args.tasks,
+          },
+        });
+        createdProposals.push(proposal);
+        return {
+          pendingActionId: proposal.id,
+          status: proposal.status,
+          actionType: proposal.actionType,
+          summary: proposal.summary,
+          taskCount: args.tasks.length,
+        };
+      },
+    }),
+
+    proposeDailyTimeBlocks: tool({
+      description:
+        "Propose realistic daily time blocks (with buffer time and 15-30m chunks) for existing tasks or focus blocks. Requires user approval (HITL).",
+      inputSchema: z.object({
+        summary: z.string().min(1).max(300),
+        date: z.string().describe("YYYY-MM-DD"),
+        blocks: z
+          .array(
+            z.object({
+              itemId: z.string().optional(),
+              title: z.string().min(1).max(300),
+              timeBlockStart: z.string().describe("ISO timestamp"),
+              timeBlockEnd: z.string().describe("ISO timestamp"),
+              durationMinutes: z.number().int().min(5).max(240).optional(),
+              domainKey: CANONICAL_DOMAIN_ENUM.optional(),
+            }),
+          )
+          .min(1)
+          .max(12),
+      }),
+      execute: async (args) => {
+        const proposal = await createPendingAction({
+          source,
+          channelRef,
+          actionType: "time_block",
+          summary: args.summary,
+          payload: {
+            date: args.date,
+            blocks: args.blocks,
+          },
+        });
+        createdProposals.push(proposal);
+        return {
+          pendingActionId: proposal.id,
+          status: proposal.status,
+          actionType: proposal.actionType,
+          summary: proposal.summary,
+          blockCount: args.blocks.length,
+        };
+      },
+    }),
+
+    proposeGuiltFreeReschedule: tool({
+      description:
+        "Propose a compassionate, guilt-free reschedule for overdue or slipped tasks to upcoming days. Requires user approval (HITL).",
+      inputSchema: z.object({
+        summary: z.string().min(1).max(300),
+        slipReason: z.string().max(300).optional(),
+        updates: z
+          .array(
+            z.object({
+              itemId: z.string().min(1),
+              title: z.string().optional(),
+              dueDate: z.string().optional(),
+              scheduledAt: z.string().optional(),
+              timeBlockStart: z.string().optional(),
+              timeBlockEnd: z.string().optional(),
+              lastSlipReason: z.string().optional(),
+            }),
+          )
+          .min(1)
+          .max(15),
+      }),
+      execute: async (args) => {
+        const proposal = await createPendingAction({
+          source,
+          channelRef,
+          actionType: "reschedule",
+          summary: args.summary,
+          payload: {
+            slipReason: args.slipReason,
+            updates: args.updates,
+          },
+        });
+        createdProposals.push(proposal);
+        return {
+          pendingActionId: proposal.id,
+          status: proposal.status,
+          actionType: proposal.actionType,
+          summary: proposal.summary,
+          rescheduleCount: args.updates.length,
+        };
+      },
+    }),
+
+    proposeBudgetUpdate: tool({
+      description:
+        "Propose creating or adjusting a monthly category budget in VND or USD. Requires user approval (HITL).",
+      inputSchema: z.object({
+        summary: z.string().min(1).max(300),
+        month: z.string().regex(/^\d{4}-\d{2}$/),
+        category: z.string().min(1).max(80),
+        limitAmount: z.number().nonnegative(),
+        currency: z.enum(["VND", "USD"]).optional(),
+      }),
+      execute: async (args) => {
+        const proposal = await createPendingAction({
+          source,
+          channelRef,
+          actionType: "budget_update",
+          summary: args.summary,
+          payload: {
+            month: args.month,
+            category: args.category,
+            limitAmount: args.limitAmount,
+            currency: args.currency ?? defaultCurrency,
+          },
+        });
+        createdProposals.push(proposal);
+        return {
+          pendingActionId: proposal.id,
+          status: proposal.status,
+          actionType: proposal.actionType,
+          summary: proposal.summary,
+        };
+      },
+    }),
+  };
+}
