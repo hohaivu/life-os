@@ -88,6 +88,71 @@ function summarizeToolCall(
   return undefined;
 }
 
+interface AgentToolErrorSummary {
+  toolName: string;
+  message: string;
+}
+
+interface ToolErrorContentPart {
+  type: "tool-error";
+  toolName?: unknown;
+  error?: unknown;
+}
+
+function isToolErrorPart(part: { type: string }): part is ToolErrorContentPart {
+  return part.type === "tool-error";
+}
+
+function getToolErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message.trim();
+  }
+  if (typeof error === "string" && error.trim()) {
+    return error.trim();
+  }
+  if (error && typeof error === "object" && "message" in error) {
+    const msg = (error as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) {
+      return msg.trim();
+    }
+  }
+  return String(error);
+}
+
+function extractToolErrors(
+  content: ReadonlyArray<{ type: string }> | undefined,
+): AgentToolErrorSummary[] {
+  if (!content?.length) return [];
+  const seen = new Set<string>();
+  const errors: AgentToolErrorSummary[] = [];
+  for (const part of content) {
+    if (!isToolErrorPart(part)) continue;
+    const toolName = typeof part.toolName === "string" && part.toolName ? part.toolName : "tool";
+    const message = getToolErrorMessage(part.error);
+    const dedupeKey = `${toolName}:${message}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    errors.push({ toolName, message });
+  }
+  return errors;
+}
+
+function formatToolErrorsNotice(errors: AgentToolErrorSummary[]): string {
+  if (errors.length === 1) {
+    const [err] = errors;
+    return `⚠️ Không thể thực hiện ${err.toolName}: ${err.message}`;
+  }
+  return `⚠️ Một số thao tác gặp lỗi:\n${errors
+    .map((err) => `• ${err.toolName}: ${err.message}`)
+    .join("\n")}`;
+}
+
+function formatProposalsNotice(proposals: PendingAction[]): string {
+  return `Mình đã chuẩn bị ${proposals.length} đề xuất để bạn xem xét và duyệt nhé:\n${proposals
+    .map((p) => `• ${p.summary}`)
+    .join("\n")}`;
+}
+
 export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunManagerAgentOutput> {
   const { threadId, channel, userMessage, userId, channelRef } = input;
   const trimmedMessage = userMessage.trim();
@@ -163,17 +228,31 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
     summary: summarizeToolCall(tc.toolName, tc.input as ToolCallSummaryFields | undefined),
   }));
 
+  const finalStep = result.steps?.at(-1);
+  const finalStepErrors = extractToolErrors(finalStep ? finalStep.content : result.content);
+  const allToolErrors = extractToolErrors(result.content);
+  const successfulToolNames = (result.toolResults ?? []).map((tr) => tr.toolName);
+  const finalStepSucceeded = (finalStep?.toolResults?.length ?? 0) > 0;
+
   let reply = result.text?.trim() || "";
-  if (!reply) {
-    if (createdProposals.length > 0) {
-      reply = `Mình đã chuẩn bị ${createdProposals.length} đề xuất để bạn xem xét và duyệt nhé:\n${createdProposals
-        .map((p) => `• ${p.summary}`)
-        .join("\n")}`;
-    } else if (toolCalls.length > 0) {
-      reply = `Mình đã cập nhật xong (${toolCalls.map((t) => t.name).join(", ")}).`;
-    } else {
-      reply = "Mình đang lắng nghe đây — bạn muốn mình hỗ trợ việc gì tiếp theo?";
+  if (reply) {
+    if (finalStepErrors.length > 0) {
+      reply = `${reply}\n\n${formatToolErrorsNotice(finalStepErrors)}`;
     }
+  } else if (finalStepErrors.length > 0) {
+    const sections = [formatToolErrorsNotice(finalStepErrors)];
+    if (createdProposals.length > 0) {
+      sections.push(formatProposalsNotice(createdProposals));
+    }
+    reply = sections.join("\n\n");
+  } else if (allToolErrors.length > 0 && !finalStepSucceeded && createdProposals.length === 0) {
+    reply = formatToolErrorsNotice(allToolErrors);
+  } else if (createdProposals.length > 0) {
+    reply = formatProposalsNotice(createdProposals);
+  } else if (successfulToolNames.length > 0) {
+    reply = `Mình đã cập nhật xong (${successfulToolNames.join(", ")}).`;
+  } else {
+    reply = "Mình đang lắng nghe đây — bạn muốn mình hỗ trợ việc gì tiếp theo?";
   }
 
   await db.agentMessage.create({

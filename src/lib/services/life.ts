@@ -104,9 +104,10 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
 }
 
 /**
- * Resolve canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Nullable lookup for an implicit default canonical domain key (e.g. `life` or `finance`).
+ * Returns the Domain ID when the row exists, or `null` when absent.
  */
-export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
+export async function findCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
   const canonical = canonicalizeDomainKey(domainKey);
   if (!canonical) return null;
   const domain = await db.domain.findUnique({
@@ -114,6 +115,29 @@ export async function resolveCanonicalDomainId(domainKey?: string | null): Promi
     select: { id: true },
   });
   return domain?.id ?? null;
+}
+
+/**
+ * Resolve an explicit caller-supplied canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Throws if no matching Domain row exists so callers never silently write null or drop filters.
+ */
+export async function requireCanonicalDomainId(domainKey: string): Promise<string> {
+  const trimmed = domainKey.trim();
+  const canonical = canonicalizeDomainKey(trimmed);
+  const domainId = canonical ? await findCanonicalDomainId(canonical) : null;
+  if (!domainId) {
+    throw new Error(`Unknown domain '${canonical ?? trimmed}': no Domain row with that key`);
+  }
+  return domainId;
+}
+
+/**
+ * Resolve an optional caller-supplied canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Returns `null` when omitted (`null`/`undefined`); throws if an explicit key has no matching Domain row.
+ */
+export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
+  if (domainKey == null) return null;
+  return requireCanonicalDomainId(domainKey);
 }
 
 /**

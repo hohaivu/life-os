@@ -377,7 +377,7 @@ function installInMemoryItemDb() {
     },
   );
 
-  return { items, projects };
+  return { items, projects, domains };
 }
 
 type ManageItemArgs = Parameters<
@@ -942,6 +942,77 @@ describe("manageItem tool", () => {
     });
     expect(renamedWithItemIdAndTitle.item.title).toBe("Run 50K Ultra");
   });
+
+  it("rejects unresolvable domainKey on create and update without writing, while keeping omitted domainKey behavior unchanged", async () => {
+    const existing = await runItemAction({
+      action: "create",
+      type: "goal",
+      title: "Existing Work Goal",
+      domainKey: "work",
+    });
+
+    delete store.domains.growth;
+    vi.clearAllMocks();
+
+    await expect(
+      runManageItem({
+        action: "create",
+        type: "goal",
+        title: "Bad Domain Goal",
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.create).not.toHaveBeenCalled();
+
+    await expect(
+      runManageItem({
+        action: "update",
+        type: "goal",
+        itemId: existing.item.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(store.items.get(existing.item.id)?.domainId).toBe("dom-work");
+
+    await expect(
+      runManageItem({
+        action: "archive",
+        type: "goal",
+        itemId: existing.item.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(store.items.get(existing.item.id)?.status).toBe("active");
+
+    await expect(
+      runManageItem({
+        action: "get",
+        type: "goal",
+        itemId: existing.item.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+
+    const omittedCreate = await runItemAction({
+      action: "create",
+      type: "note",
+      title: "No domain note",
+    });
+    expect(omittedCreate.item.domain).toBeNull();
+
+    const omittedUpdate = await runItemAction({
+      action: "update",
+      type: "goal",
+      itemId: existing.item.id,
+      newTitle: "Renamed Work Goal",
+    });
+    expect(omittedUpdate.item.title).toBe("Renamed Work Goal");
+    expect(omittedUpdate.item.domain).toBe("work");
+    expect(store.items.get(existing.item.id)?.domainId).toBe("dom-work");
+  });
 });
 
 describe("manageProject tool", () => {
@@ -1273,5 +1344,59 @@ describe("manageProject tool", () => {
         icon: "i".repeat(51),
       }).success,
     ).toBe(false);
+  });
+
+  it("rejects unresolvable domainKey on create and update without writing, while keeping omitted domainKey behavior unchanged", async () => {
+    const existing = await runManageProject({
+      action: "create",
+      name: "Work Project",
+      domainKey: "work",
+    });
+
+    delete store.domains.growth;
+    vi.clearAllMocks();
+
+    await expect(
+      runManageProject({
+        action: "create",
+        name: "Bad Domain Project",
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.project.create).not.toHaveBeenCalled();
+
+    await expect(
+      runManageProject({
+        action: "update",
+        projectId: existing.project.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.project.update).not.toHaveBeenCalled();
+    expect(store.projects.get(existing.project.id)?.domainId).toBe("dom-work");
+
+    await expect(
+      runManageProject({
+        action: "get",
+        projectId: existing.project.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.project.findUnique).not.toHaveBeenCalled();
+
+    const omittedCreate = await runManageProject({
+      action: "create",
+      name: "Unscoped Project",
+    });
+    expect(omittedCreate.project.domain).toBeNull();
+
+    const omittedUpdate = await runManageProject({
+      action: "update",
+      projectId: existing.project.id,
+      progress: 50,
+    });
+    expect(omittedUpdate.project.progress).toBe(50);
+    expect(omittedUpdate.project.domain).toBe("work");
+    expect(store.projects.get(existing.project.id)?.domainId).toBe("dom-work");
   });
 });

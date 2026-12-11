@@ -12,6 +12,7 @@ import {
   completedAtForStatus,
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
+  findCanonicalDomainId,
   findTypedItem,
   getEffectiveTimestampMs,
   getLocalAnchorUtcDate,
@@ -60,15 +61,16 @@ export function buildLifeTools(opts: { timezone: string }) {
         limit: z.number().int().min(1).max(50).optional(),
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "list") {
           const now = new Date();
           const { sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
-          const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
           const items = await db.item.findMany({
             where: {
               type: "habit",
               ...(args.includeArchived ? {} : { status: "active" }),
-              ...(domainId ? { domainId } : {}),
+              ...(suppliedDomainId ? { domainId: suppliedDomainId } : {}),
             },
             include: {
               ...DOMAIN_PROJECT_INCLUDE,
@@ -91,7 +93,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!args.title) {
             throw new Error("Creating a habit requires 'title'.");
           }
-          const domainId = await resolveCanonicalDomainId(args.domainKey ?? "life");
+          const domainId = suppliedDomainId ?? (await findCanonicalDomainId("life"));
           const metadata = buildHabitMetadata({
             cadence: args.cadence,
             target: args.target,
@@ -141,8 +143,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (args.content !== undefined) updateData.content = args.content;
         if (args.status !== undefined) updateData.status = args.status;
         if (args.projectId !== undefined) updateData.projectId = args.projectId;
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
         if (args.cadence !== undefined || args.target !== undefined || args.unit !== undefined) {
           const existingMeta = parseItemMetadata(existing.metadata);
@@ -196,8 +198,9 @@ export function buildLifeTools(opts: { timezone: string }) {
         limit: z.number().int().min(1).max(30).optional(),
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "list") {
-          const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
           const fromDate = parseIsoDateInput(args.dateFrom, "dateFrom");
           const toDate = parseIsoDateInput(args.dateTo, "dateTo");
           const andClauses: Prisma.ItemWhereInput[] = [];
@@ -222,7 +225,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           const where: Prisma.ItemWhereInput = {
             type: "journal",
             status: { not: "archived" },
-            ...(domainId ? { domainId } : {}),
+            ...(suppliedDomainId ? { domainId: suppliedDomainId } : {}),
             ...(andClauses.length > 0 ? { AND: andClauses } : {}),
           };
 
@@ -272,7 +275,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!args.title) {
             throw new Error("Creating a journal entry requires 'title'.");
           }
-          const domainId = await resolveCanonicalDomainId(args.domainKey ?? "life");
+          const domainId = suppliedDomainId ?? (await findCanonicalDomainId("life"));
           const scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt") ?? new Date();
           const metadata =
             args.mood !== undefined
@@ -332,8 +335,8 @@ export function buildLifeTools(opts: { timezone: string }) {
           updateData.scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
         }
         if (args.projectId !== undefined) updateData.projectId = args.projectId;
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
         if (args.mood !== undefined) {
           const existingMeta = parseItemMetadata(existing.metadata);
@@ -386,8 +389,9 @@ export function buildLifeTools(opts: { timezone: string }) {
         limit: z.number().int().min(1).max(50).optional(),
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "list") {
-          const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
           const cutoffDate = args.days ? new Date(Date.now() - args.days * 86400_000) : null;
           const cutoffMs = cutoffDate ? cutoffDate.getTime() : null;
           const andClauses: Prisma.ItemWhereInput[] = [];
@@ -411,7 +415,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           const where: Prisma.ItemWhereInput = {
             type: "symptom",
             status: { not: "archived" },
-            ...(domainId ? { domainId } : {}),
+            ...(suppliedDomainId ? { domainId: suppliedDomainId } : {}),
             ...(andClauses.length > 0 ? { AND: andClauses } : {}),
           };
 
@@ -447,7 +451,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!args.title) {
             throw new Error("Logging a symptom requires 'title'.");
           }
-          const domainId = await resolveCanonicalDomainId(args.domainKey ?? "life");
+          const domainId = suppliedDomainId ?? (await findCanonicalDomainId("life"));
           const scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt") ?? new Date();
           const metadata = buildSymptomMetadata({ severity: args.severity ?? 1 });
 
@@ -497,8 +501,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (args.scheduledAt !== undefined) {
           updateData.scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
         }
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
         if (args.severity !== undefined) {
           const existingMeta = parseItemMetadata(existing.metadata);
@@ -627,7 +631,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           }
           const validatedBirthday = validateContactDateInput(args.birthday, "birthday");
           const validatedLastContact = validateContactDateInput(args.lastContact, "lastContact");
-          const domainId = await resolveCanonicalDomainId("life");
+          const domainId = await findCanonicalDomainId("life");
           const metadata = buildContactMetadata({
             relationship: args.relationship,
             birthday: validatedBirthday?.raw,
@@ -790,6 +794,8 @@ export function buildLifeTools(opts: { timezone: string }) {
           .describe("ISO date/datetime or null to clear"),
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "get") {
           const item = await findTypedItem("task", {
             id: args.taskId,
@@ -810,7 +816,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!args.title) {
             throw new Error("Creating a task requires 'title'.");
           }
-          const domainId = await resolveCanonicalDomainId(args.domainKey ?? "life");
+          const domainId = suppliedDomainId ?? (await findCanonicalDomainId("life"));
           const dueDate = parseIsoDateInput(args.dueDate, "dueDate") ?? null;
           const scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt") ?? null;
           const status = args.status ?? "active";
@@ -887,8 +893,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (args.scheduledAt !== undefined) {
           updateData.scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
         }
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
         if (args.status !== undefined) {
           updateData.status = args.status;

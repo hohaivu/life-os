@@ -13,8 +13,9 @@ import { createPendingAction, type SlackChannelRef } from "@/lib/services/pendin
 import {
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
+  findCanonicalDomainId,
   getLocalAnchorUtcDate,
-  resolveCanonicalDomainId,
+  requireCanonicalDomainId,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 import { buildItemTools } from "./item-tools";
@@ -281,9 +282,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const where: Prisma.ItemWhereInput = {};
         if (type) where.type = type;
         if (status) where.status = status;
-        if (domainKey) {
-          const domainId = await resolveCanonicalDomainId(domainKey);
-          if (domainId) where.domainId = domainId;
+        if (domainKey !== undefined) {
+          where.domainId = await requireCanonicalDomainId(domainKey);
         }
         if (query?.trim()) {
           where.OR = [
@@ -354,7 +354,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         projectId: z.string().optional(),
       }),
       execute: async (args) => {
-        const domainId = await resolveCanonicalDomainId(args.domainKey);
+        const domainId = await requireCanonicalDomainId(args.domainKey);
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
 
@@ -519,7 +519,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           }
           const currency = args.currency ?? defaultCurrency;
           const current = args.current ?? 0;
-          const financeDomainId = await resolveCanonicalDomainId("finance");
+          const financeDomainId = await findCanonicalDomainId("finance");
           const metadata = buildSavingsGoalMetadata({
             target: args.target,
             current,
@@ -896,6 +896,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(12),
       }),
       execute: async (args) => {
+        await requireCanonicalDomainId(args.domainKey);
         const proposal = await createPendingAction({
           source,
           channelRef,
@@ -941,6 +942,15 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(12),
       }),
       execute: async (args) => {
+        const suppliedDomainKeys = new Set<string>();
+        for (const block of args.blocks) {
+          if (block.domainKey !== undefined) {
+            suppliedDomainKeys.add(block.domainKey);
+          }
+        }
+        for (const domainKey of suppliedDomainKeys) {
+          await requireCanonicalDomainId(domainKey);
+        }
         const proposal = await createPendingAction({
           source,
           channelRef,
