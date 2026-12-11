@@ -1,5 +1,6 @@
 // AI Provider abstraction — supports z-ai-sdk, OpenAI-compatible, and custom endpoints
-import ZAI from "z-ai-web-dev-sdk";
+import ZAI, { type ChatMessage } from "z-ai-web-dev-sdk";
+import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import { getUserFromRequest } from "./auth-utils";
 import type { NextRequest } from "next/server";
@@ -10,6 +11,14 @@ export interface AIPrefs {
   aiApiKey: string;
   aiBaseUrl: string;
   aiModel: string;
+}
+
+interface ChatCompletionResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
 }
 
 const DEFAULT_PREFS: AIPrefs = {
@@ -27,23 +36,24 @@ export async function getAIPrefs(req: NextRequest): Promise<AIPrefs> {
   const setting = await db.setting.findUnique({ where: { id: `prefs-${session.userId}` } });
   if (!setting) return DEFAULT_PREFS;
 
-  return { ...DEFAULT_PREFS, ...JSON.parse(setting.value) };
+  const parsed = parseJsonObject<Partial<AIPrefs>>(setting.value);
+  return parsed ? { ...DEFAULT_PREFS, ...parsed } : DEFAULT_PREFS;
 }
 
 export async function aiChatCompletion(
   prefs: AIPrefs,
-  messages: { role: string; content: string }[],
+  messages: ChatMessage[],
 ): Promise<string> {
   if (!prefs.aiEnabled) throw new Error("AI features are disabled");
 
   if (prefs.aiProvider === "z-ai-sdk" || (!prefs.aiApiKey && !prefs.aiBaseUrl)) {
     // Use z-ai-web-dev-sdk (default, no config needed)
     const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: messages as any,
+    const completion = (await zai.chat.completions.create({
+      messages,
       thinking: { type: "disabled" },
-    });
-    return completion.choices[0]?.message?.content || "";
+    })) as ChatCompletionResponse;
+    return completion.choices?.[0]?.message?.content || "";
   }
 
   if (prefs.aiProvider === "openai-compatible" || prefs.aiProvider === "custom") {
@@ -72,7 +82,7 @@ export async function aiChatCompletion(
       throw new Error(`AI API error (${res.status}): ${err.slice(0, 200)}`);
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as ChatCompletionResponse;
     return data.choices?.[0]?.message?.content || "";
   }
 

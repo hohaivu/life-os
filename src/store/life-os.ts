@@ -1,6 +1,9 @@
 "use client";
 
 import { create } from "zustand";
+import type { ItemDTO } from "@/types/life-os";
+
+export type ItemEditorSeed = Partial<ItemDTO> & { tagNames?: string[] };
 
 export type ViewKey =
   | "dashboard"
@@ -70,15 +73,7 @@ interface LifeOSState {
   quickCaptureOpen: boolean;
   itemDetailId: string | null;
   itemEditorOpen: boolean;
-  itemEditorSeed: Partial<{
-    id: string;
-    type: string;
-    projectId: string;
-    domainId: string;
-    title: string;
-    durationMinutes: number | null;
-    energy: number;
-  }> | null;
+  itemEditorSeed: ItemEditorSeed | null;
   commandOpen: boolean;
   aiDrawerOpen: boolean;
   calendarLayers: string[];
@@ -95,7 +90,7 @@ interface LifeOSState {
   setQuickCaptureOpen: (v: boolean) => void;
   openItemDetail: (id: string) => void;
   closeItemDetail: () => void;
-  openItemEditor: (seed?: any) => void;
+  openItemEditor: (seed?: ItemEditorSeed | null) => void;
   closeItemEditor: () => void;
   setCommandOpen: (v: boolean) => void;
   setAiDrawerOpen: (v: boolean) => void;

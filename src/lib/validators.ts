@@ -184,3 +184,100 @@ export type UpsertFinanceBudgetInput = z.infer<typeof upsertFinanceBudgetSchema>
 export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
+
+const LINK_TYPE_VALUES = [
+  "related",
+  "blocks",
+  "parent",
+  "subtask",
+  "references",
+  "depends-on",
+] as const;
+
+export const quickCaptureSchema = z
+  .object({
+    title: z.string().trim().max(500).optional(),
+    text: z.string().trim().max(500).optional(),
+    type: z.enum(ITEM_TYPE_VALUES).optional(),
+    content: z.string().nullable().optional(),
+    domainId: nullableIdSchema,
+    projectId: nullableIdSchema,
+    metadata: z.union([z.record(z.string(), z.unknown()), z.string()]).nullable().optional(),
+  })
+  .refine(
+    (data) => Boolean((data.title && data.title.length > 0) || (data.text && data.text.length > 0)),
+    { message: "title is required" },
+  );
+
+export const createTagSchema = z.object({
+  name: z.string().trim().min(1, "name is required").max(100),
+  color: z.string().max(50).optional(),
+});
+
+export const toggleHabitLogSchema = z.object({
+  date: z.string().optional(),
+  value: z.number().int().min(0).max(10000).optional(),
+  note: z.string().max(500).nullable().optional(),
+});
+
+export const createLinkSchema = z.object({
+  toId: z.string().trim().min(1, "toId is required"),
+  type: z.enum(LINK_TYPE_VALUES).optional(),
+  note: z.string().max(500).nullable().optional(),
+});
+
+export const backupPayloadSchema = z.object({
+  version: z.number().int().positive(),
+  exportedAt: z.string().optional(),
+  domains: z.array(z.record(z.string(), z.unknown())).optional(),
+  tags: z.array(z.record(z.string(), z.unknown())).optional(),
+  projects: z.array(z.record(z.string(), z.unknown())).optional(),
+  items: z.array(z.record(z.string(), z.unknown())).optional(),
+  links: z.array(z.record(z.string(), z.unknown())).optional(),
+  reviews: z.array(z.record(z.string(), z.unknown())).optional(),
+  habitLogs: z.array(z.record(z.string(), z.unknown())).optional(),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().email("Valid email is required"),
+  password: z.string().min(1, "Password is required"),
+});
+
+export const registerSchema = z.object({
+  email: z.string().trim().email("Valid email is required"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+  name: z.string().trim().max(120).nullable().optional(),
+});
+
+export const updateProfileSchema = z.object({
+  name: z.string().trim().max(120).nullable().optional(),
+});
+
+export const setup2faSchema = z.object({
+  action: z.enum(["generate", "confirm"]).optional(),
+  token: z.string().trim().min(1).optional(),
+});
+
+export const verify2faSchema = z.object({
+  token: z.string().trim().min(1, "Verification code is required"),
+});
+
+export const qrLoginSchema = z.object({
+  action: z.enum(["generate", "confirm"]).optional(),
+  token: z.string().trim().min(1).optional(),
+  email: z.string().trim().email().optional(),
+  password: z.string().min(1).optional(),
+});
+
+export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
+export type QuickCaptureInput = z.infer<typeof quickCaptureSchema>;
+export type CreateTagInput = z.infer<typeof createTagSchema>;
+export type ToggleHabitLogInput = z.infer<typeof toggleHabitLogSchema>;
+export type CreateLinkInput = z.infer<typeof createLinkSchema>;
+export type BackupPayloadInput = z.infer<typeof backupPayloadSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+export type Setup2faInput = z.infer<typeof setup2faSchema>;
+export type Verify2faInput = z.infer<typeof verify2faSchema>;
+export type QrLoginInput = z.infer<typeof qrLoginSchema>;
