@@ -9,11 +9,9 @@ import {
   parseItemMetadata,
   toFinanceNumber,
 } from "@/lib/services/finance";
-import {
-  canonicalizeDomainKey,
-  createPendingAction,
-  type SlackChannelRef,
-} from "@/lib/services/pending-actions";
+import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
+import { resolveCanonicalDomainId } from "@/lib/services/life";
+import { buildLifeTools } from "./life-tools";
 import {
   formatDateKeyInTimezone,
   formatMonthKeyInTimezone,
@@ -28,16 +26,6 @@ export interface BuildManagerToolsOptions {
   createdProposals: PendingAction[];
   defaultCurrency: "VND" | "USD";
   timezone: string;
-}
-
-async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
-  const canonical = canonicalizeDomainKey(domainKey);
-  if (!canonical) return null;
-  const domain = await db.domain.findUnique({
-    where: { key: canonical },
-    select: { id: true },
-  });
-  return domain?.id ?? null;
 }
 
 async function findSavingsGoal(goalId?: string, title?: string) {
@@ -805,14 +793,22 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     toggleHabit: tool({
-      description: "Toggle today's completion log for an active habit without resetting streaks.",
+      description:
+        "Toggle today's completion log for an active habit without resetting streaks (supports optional quantitative `value`).",
       inputSchema: z.object({
         itemId: z.string().min(1),
         date: z.string().optional().describe("YYYY-MM-DD date; defaults to today in user timezone"),
+        value: z
+          .number()
+          .int()
+          .min(1)
+          .max(10000)
+          .optional()
+          .describe("Completion count/amount for quantitative habits; defaults to 1"),
         note: z.string().optional(),
       }),
       execute: async (input) => {
-        const { itemId, date, note } = input;
+        const { itemId, date, value, note } = input;
         const dateKey =
           date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
             ? date.trim()
@@ -833,7 +829,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           logged = false;
         } else {
           await db.habitLog.create({
-            data: { itemId, date: dayUtc, value: 1, note: note ?? null },
+            data: { itemId, date: dayUtc, value: value ?? 1, note: note ?? null },
           });
           logged = true;
         }
@@ -844,9 +840,11 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         });
         const consistency7d = computeSevenDayConsistency(recentLogs.map((l) => l.date));
 
-        return { itemId, date: dateKey, logged, consistency7d };
+        return { itemId, date: dateKey, logged, value: logged ? (value ?? 1) : 0, consistency7d };
       },
     }),
+
+    ...buildLifeTools({ timezone }),
 
     saveUserMemory: tool({
       description:

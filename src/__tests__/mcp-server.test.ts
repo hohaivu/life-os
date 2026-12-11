@@ -184,13 +184,13 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 16 tools via tools/list", async () => {
+  it("lists all 21 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
-    expect(toolNames).toHaveLength(16);
+    expect(toolNames).toHaveLength(21);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
@@ -201,6 +201,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageRecurringExpense",
         "completeTask",
         "toggleHabit",
+        "manageHabit",
+        "manageJournal",
+        "manageSymptom",
+        "manageContact",
+        "manageTask",
         "saveUserMemory",
         "proposeGoalDecomposition",
         "proposeDailyTimeBlocks",
@@ -697,6 +702,943 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
       logged: true,
       transaction: { id: "tx-rec-1", recurringRule: "monthly" },
+    });
+  });
+
+  it("executes manageHabit (create, list, update, archive) and toggleHabit with quantitative value", async () => {
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-life" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "habit-1",
+      type: "habit",
+      title: "Uống nước",
+      content: "Uống đủ nước mỗi ngày",
+      status: "active",
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+      metadata: JSON.stringify({ cadence: "daily", target: 2000, unit: "ml" }),
+    });
+
+    const createRes = await POST(
+      makeJsonRpcPost({
+        id: 15,
+        method: "tools/call",
+        params: {
+          name: "manageHabit",
+          arguments: {
+            action: "create",
+            title: "Uống nước",
+            content: "Uống đủ nước mỗi ngày",
+            cadence: "daily",
+            target: 2000,
+            unit: "ml",
+          },
+        },
+      }),
+    );
+    const createJson = await createRes.json();
+    expect(createRes.status).toBe(200);
+    expect(JSON.parse(createJson.result.content[0].text)).toMatchObject({
+      action: "create",
+      habit: {
+        id: "habit-1",
+        title: "Uống nước",
+        cadence: "daily",
+        target: 2000,
+        unit: "ml",
+      },
+    });
+
+    mockDb.habitLog.findFirst.mockResolvedValueOnce(null);
+    mockDb.habitLog.create.mockResolvedValueOnce({
+      id: "hlog-1",
+      itemId: "habit-1",
+      date: new Date("2026-12-11T00:00:00.000Z"),
+      value: 500,
+      note: "Buổi sáng",
+    });
+    mockDb.habitLog.findMany.mockResolvedValueOnce([
+      { date: new Date("2026-12-11T00:00:00.000Z"), value: 500 },
+    ]);
+
+    const toggleRes = await POST(
+      makeJsonRpcPost({
+        id: 16,
+        method: "tools/call",
+        params: {
+          name: "toggleHabit",
+          arguments: {
+            itemId: "habit-1",
+            date: "2026-12-11",
+            value: 500,
+            note: "Buổi sáng",
+          },
+        },
+      }),
+    );
+    const toggleJson = await toggleRes.json();
+    expect(toggleRes.status).toBe(200);
+    expect(mockDb.habitLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        itemId: "habit-1",
+        value: 500,
+        note: "Buổi sáng",
+      }),
+    });
+    expect(JSON.parse(toggleJson.result.content[0].text)).toMatchObject({
+      itemId: "habit-1",
+      logged: true,
+      value: 500,
+    });
+
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "habit-1",
+        type: "habit",
+        title: "Uống nước",
+        status: "active",
+        domain: { key: "life", name: "Cuộc sống" },
+        project: null,
+        metadata: JSON.stringify({ cadence: "daily", target: 2000, unit: "ml" }),
+        habitLogs: [{ date: new Date(), value: 500, note: "Buổi sáng" }],
+      },
+    ]);
+
+    const listRes = await POST(
+      makeJsonRpcPost({
+        id: 17,
+        method: "tools/call",
+        params: { name: "manageHabit", arguments: { action: "list" } },
+      }),
+    );
+    const listJson = await listRes.json();
+    expect(listRes.status).toBe(200);
+    expect(JSON.parse(listJson.result.content[0].text)).toMatchObject({
+      action: "list",
+      count: 1,
+      habits: [
+        expect.objectContaining({
+          id: "habit-1",
+          doneToday: true,
+          recentLogs: [expect.objectContaining({ value: 500 })],
+        }),
+      ],
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "habit-1",
+      type: "habit",
+      title: "Uống nước",
+      status: "active",
+      metadata: JSON.stringify({ cadence: "daily", target: 2000, unit: "ml" }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "habit-1",
+      type: "habit",
+      title: "Uống nước lọc",
+      status: "active",
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+      metadata: JSON.stringify({ cadence: "weekdays", target: 2500, unit: "ml" }),
+    });
+
+    const updateRes = await POST(
+      makeJsonRpcPost({
+        id: 18,
+        method: "tools/call",
+        params: {
+          name: "manageHabit",
+          arguments: {
+            action: "update",
+            habitId: "habit-1",
+            newTitle: "Uống nước lọc",
+            cadence: "weekdays",
+            target: 2500,
+          },
+        },
+      }),
+    );
+    const updateJson = await updateRes.json();
+    expect(updateRes.status).toBe(200);
+    expect(JSON.parse(updateJson.result.content[0].text)).toMatchObject({
+      action: "update",
+      habit: {
+        id: "habit-1",
+        title: "Uống nước lọc",
+        cadence: "weekdays",
+        target: 2500,
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "habit-1",
+      type: "habit",
+      title: "Uống nước lọc",
+      status: "active",
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "habit-1", status: "archived" });
+
+    const archiveRes = await POST(
+      makeJsonRpcPost({
+        id: 19,
+        method: "tools/call",
+        params: {
+          name: "manageHabit",
+          arguments: { action: "archive", habitId: "habit-1" },
+        },
+      }),
+    );
+    const archiveJson = await archiveRes.json();
+    expect(archiveRes.status).toBe(200);
+    expect(JSON.parse(archiveJson.result.content[0].text)).toMatchObject({
+      action: "archive",
+      archived: true,
+      habitId: "habit-1",
+    });
+  });
+
+  it("executes manageJournal (create, get, update with appendContent, list, archive)", async () => {
+    const entryDate = new Date("2026-12-11T08:00:00.000Z");
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-life" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "journal-1",
+      type: "journal",
+      title: "Buổi sáng bình yên",
+      content: "Ngủ dậy sớm và uống cà phê.",
+      status: "active",
+      scheduledAt: entryDate,
+      createdAt: entryDate,
+      updatedAt: entryDate,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+      metadata: JSON.stringify({ mood: 4 }),
+    });
+
+    const createRes = await POST(
+      makeJsonRpcPost({
+        id: 20,
+        method: "tools/call",
+        params: {
+          name: "manageJournal",
+          arguments: {
+            action: "create",
+            title: "Buổi sáng bình yên",
+            content: "Ngủ dậy sớm và uống cà phê.",
+            mood: 4,
+            scheduledAt: "2026-12-11T08:00:00.000Z",
+          },
+        },
+      }),
+    );
+    const createJson = await createRes.json();
+    expect(createRes.status).toBe(200);
+    expect(JSON.parse(createJson.result.content[0].text)).toMatchObject({
+      action: "create",
+      entry: {
+        id: "journal-1",
+        mood: 4,
+        content: "Ngủ dậy sớm và uống cà phê.",
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "journal-1",
+      type: "journal",
+      title: "Buổi sáng bình yên",
+      content: "Ngủ dậy sớm và uống cà phê.",
+      status: "active",
+      scheduledAt: entryDate,
+      createdAt: entryDate,
+      updatedAt: entryDate,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+      metadata: JSON.stringify({ mood: 4 }),
+    });
+
+    const getRes = await POST(
+      makeJsonRpcPost({
+        id: 21,
+        method: "tools/call",
+        params: {
+          name: "manageJournal",
+          arguments: { action: "get", journalId: "journal-1" },
+        },
+      }),
+    );
+    const getJson = await getRes.json();
+    expect(getRes.status).toBe(200);
+    expect(JSON.parse(getJson.result.content[0].text)).toMatchObject({
+      action: "get",
+      entry: {
+        id: "journal-1",
+        content: "Ngủ dậy sớm và uống cà phê.",
+        mood: 4,
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "journal-1",
+      type: "journal",
+      title: "Buổi sáng bình yên",
+      content: "Ngủ dậy sớm và uống cà phê.",
+      status: "active",
+      metadata: JSON.stringify({ mood: 4 }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "journal-1",
+      type: "journal",
+      title: "Buổi sáng bình yên",
+      content: "Ngủ dậy sớm và uống cà phê.\n\nBuổi chiều hoàn thành xong báo cáo.",
+      status: "active",
+      scheduledAt: entryDate,
+      createdAt: entryDate,
+      updatedAt: entryDate,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+      metadata: JSON.stringify({ mood: 5 }),
+    });
+
+    const updateRes = await POST(
+      makeJsonRpcPost({
+        id: 22,
+        method: "tools/call",
+        params: {
+          name: "manageJournal",
+          arguments: {
+            action: "update",
+            journalId: "journal-1",
+            appendContent: "Buổi chiều hoàn thành xong báo cáo.",
+            mood: 5,
+          },
+        },
+      }),
+    );
+    const updateJson = await updateRes.json();
+    expect(updateRes.status).toBe(200);
+    expect(mockDb.item.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          content: "Ngủ dậy sớm và uống cà phê.\n\nBuổi chiều hoàn thành xong báo cáo.",
+          metadata: JSON.stringify({ mood: 5 }),
+        }),
+      }),
+    );
+    expect(JSON.parse(updateJson.result.content[0].text)).toMatchObject({
+      action: "update",
+      entry: { mood: 5 },
+    });
+
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "journal-1",
+        type: "journal",
+        title: "Buổi sáng bình yên",
+        content: "Ngủ dậy sớm và uống cà phê.",
+        status: "active",
+        scheduledAt: entryDate,
+        createdAt: entryDate,
+        updatedAt: entryDate,
+        domain: { key: "life", name: "Cuộc sống" },
+        project: null,
+        metadata: JSON.stringify({ mood: 5 }),
+      },
+    ]);
+
+    const listRes = await POST(
+      makeJsonRpcPost({
+        id: 23,
+        method: "tools/call",
+        params: {
+          name: "manageJournal",
+          arguments: { action: "list", query: "cà phê", includeContent: true },
+        },
+      }),
+    );
+    const listJson = await listRes.json();
+    expect(listRes.status).toBe(200);
+    expect(JSON.parse(listJson.result.content[0].text)).toMatchObject({
+      action: "list",
+      count: 1,
+      entries: [expect.objectContaining({ id: "journal-1", mood: 5 })],
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "journal-1",
+      type: "journal",
+      title: "Buổi sáng bình yên",
+      status: "active",
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "journal-1", status: "archived" });
+
+    const archiveRes = await POST(
+      makeJsonRpcPost({
+        id: 24,
+        method: "tools/call",
+        params: {
+          name: "manageJournal",
+          arguments: { action: "archive", journalId: "journal-1" },
+        },
+      }),
+    );
+    expect(archiveRes.status).toBe(200);
+    expect(JSON.parse((await archiveRes.json()).result.content[0].text)).toMatchObject({
+      action: "archive",
+      archived: true,
+      journalId: "journal-1",
+    });
+  });
+
+  it("executes manageSymptom (log, list with minSeverity, update, archive)", async () => {
+    const loggedAt = new Date("2026-12-11T07:00:00.000Z");
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-life" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "sym-1",
+      type: "symptom",
+      title: "Đau nửa đầu",
+      content: "Sau khi nhìn màn hình lâu",
+      status: "active",
+      scheduledAt: loggedAt,
+      createdAt: loggedAt,
+      updatedAt: loggedAt,
+      domain: { key: "life" },
+      metadata: JSON.stringify({ severity: 4 }),
+    });
+
+    const logRes = await POST(
+      makeJsonRpcPost({
+        id: 25,
+        method: "tools/call",
+        params: {
+          name: "manageSymptom",
+          arguments: {
+            action: "log",
+            title: "Đau nửa đầu",
+            severity: 4,
+            content: "Sau khi nhìn màn hình lâu",
+            scheduledAt: "2026-12-11T07:00:00.000Z",
+          },
+        },
+      }),
+    );
+    const logJson = await logRes.json();
+    expect(logRes.status).toBe(200);
+    expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
+      action: "log",
+      symptom: { id: "sym-1", title: "Đau nửa đầu", severity: 4 },
+    });
+
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "sym-1",
+        type: "symptom",
+        title: "Đau nửa đầu",
+        status: "active",
+        scheduledAt: new Date(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        domain: { key: "life" },
+        metadata: JSON.stringify({ severity: 4 }),
+      },
+      {
+        id: "sym-2",
+        type: "symptom",
+        title: "Mỏi mắt nhẹ",
+        status: "active",
+        scheduledAt: new Date(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        domain: { key: "life" },
+        metadata: JSON.stringify({ severity: 2 }),
+      },
+    ]);
+
+    const listRes = await POST(
+      makeJsonRpcPost({
+        id: 26,
+        method: "tools/call",
+        params: {
+          name: "manageSymptom",
+          arguments: { action: "list", minSeverity: 3 },
+        },
+      }),
+    );
+    const listJson = await listRes.json();
+    expect(listRes.status).toBe(200);
+    expect(JSON.parse(listJson.result.content[0].text)).toMatchObject({
+      action: "list",
+      count: 1,
+      symptoms: [expect.objectContaining({ id: "sym-1", severity: 4 })],
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "sym-1",
+      type: "symptom",
+      title: "Đau nửa đầu",
+      status: "active",
+      metadata: JSON.stringify({ severity: 4 }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "sym-1",
+      type: "symptom",
+      title: "Đau nửa đầu",
+      status: "done",
+      scheduledAt: loggedAt,
+      createdAt: loggedAt,
+      updatedAt: loggedAt,
+      domain: { key: "life" },
+      metadata: JSON.stringify({ severity: 2 }),
+    });
+
+    const updateRes = await POST(
+      makeJsonRpcPost({
+        id: 27,
+        method: "tools/call",
+        params: {
+          name: "manageSymptom",
+          arguments: {
+            action: "update",
+            symptomId: "sym-1",
+            severity: 2,
+            status: "done",
+          },
+        },
+      }),
+    );
+    expect(updateRes.status).toBe(200);
+    expect(JSON.parse((await updateRes.json()).result.content[0].text)).toMatchObject({
+      action: "update",
+      symptom: { id: "sym-1", severity: 2, status: "done" },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "sym-1",
+      type: "symptom",
+      title: "Đau nửa đầu",
+      status: "done",
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "sym-1", status: "archived" });
+
+    const archiveRes = await POST(
+      makeJsonRpcPost({
+        id: 28,
+        method: "tools/call",
+        params: {
+          name: "manageSymptom",
+          arguments: { action: "archive", symptomId: "sym-1" },
+        },
+      }),
+    );
+    expect(archiveRes.status).toBe(200);
+    expect(JSON.parse((await archiveRes.json()).result.content[0].text)).toMatchObject({
+      action: "archive",
+      archived: true,
+      symptomId: "sym-1",
+    });
+  });
+
+  it("executes manageContact (create, list onlyDue, log_contact, update, archive)", async () => {
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-life" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh",
+      content: "Bạn đại học",
+      status: "active",
+      updatedAt: new Date(),
+      domain: { key: "life" },
+      metadata: JSON.stringify({
+        relationship: "close friend",
+        birthday: "1996-05-12",
+        lastContact: "2026-10-01",
+      }),
+    });
+
+    const createRes = await POST(
+      makeJsonRpcPost({
+        id: 29,
+        method: "tools/call",
+        params: {
+          name: "manageContact",
+          arguments: {
+            action: "create",
+            name: "Minh Anh",
+            relationship: "close friend",
+            birthday: "1996-05-12",
+            lastContact: "2026-10-01",
+            content: "Bạn đại học",
+          },
+        },
+      }),
+    );
+    const createJson = await createRes.json();
+    expect(createRes.status).toBe(200);
+    expect(JSON.parse(createJson.result.content[0].text)).toMatchObject({
+      action: "create",
+      contact: {
+        id: "contact-1",
+        name: "Minh Anh",
+        relationship: "close friend",
+        cadenceDays: 14,
+        overdue: true,
+      },
+    });
+
+    const recentDate = new Date(Date.now() - 2 * 86400_000).toISOString().slice(0, 10);
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "contact-1",
+        type: "contact",
+        title: "Minh Anh",
+        status: "active",
+        domain: { key: "life" },
+        metadata: JSON.stringify({ relationship: "close friend", lastContact: "2026-10-01" }),
+      },
+      {
+        id: "contact-2",
+        type: "contact",
+        title: "Lan",
+        status: "active",
+        domain: { key: "life" },
+        metadata: JSON.stringify({ relationship: "friend", lastContact: recentDate }),
+      },
+    ]);
+
+    const listRes = await POST(
+      makeJsonRpcPost({
+        id: 30,
+        method: "tools/call",
+        params: {
+          name: "manageContact",
+          arguments: { action: "list", onlyDue: true },
+        },
+      }),
+    );
+    const listJson = await listRes.json();
+    expect(listRes.status).toBe(200);
+    expect(JSON.parse(listJson.result.content[0].text)).toMatchObject({
+      action: "list",
+      count: 1,
+      dueCount: 1,
+      contacts: [expect.objectContaining({ id: "contact-1", overdue: true })],
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh",
+      content: "Bạn đại học",
+      status: "active",
+      metadata: JSON.stringify({
+        relationship: "close friend",
+        birthday: "1996-05-12",
+        lastContact: "2026-10-01",
+      }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh",
+      content: "Bạn đại học\n[2026-12-11] Uống cà phê hỏi thăm công việc mới",
+      status: "active",
+      updatedAt: new Date(),
+      domain: { key: "life" },
+      metadata: JSON.stringify({
+        relationship: "close friend",
+        birthday: "1996-05-12",
+        lastContact: "2026-12-11",
+      }),
+    });
+
+    const logContactRes = await POST(
+      makeJsonRpcPost({
+        id: 31,
+        method: "tools/call",
+        params: {
+          name: "manageContact",
+          arguments: {
+            action: "log_contact",
+            contactId: "contact-1",
+            contactedAt: "2026-12-11",
+            note: "Uống cà phê hỏi thăm công việc mới",
+          },
+        },
+      }),
+    );
+    const logContactJson = await logContactRes.json();
+    expect(logContactRes.status).toBe(200);
+    expect(mockDb.item.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          content: "Bạn đại học\n[2026-12-11] Uống cà phê hỏi thăm công việc mới",
+        }),
+      }),
+    );
+    expect(JSON.parse(logContactJson.result.content[0].text)).toMatchObject({
+      action: "log_contact",
+      contact: {
+        id: "contact-1",
+        lastContact: "2026-12-11",
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh",
+      status: "active",
+      metadata: JSON.stringify({ relationship: "close friend", lastContact: "2026-12-11" }),
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh Nguyễn",
+      status: "active",
+      updatedAt: new Date(),
+      domain: { key: "life" },
+      metadata: JSON.stringify({ relationship: "family", lastContact: "2026-12-11" }),
+    });
+
+    const updateRes = await POST(
+      makeJsonRpcPost({
+        id: 32,
+        method: "tools/call",
+        params: {
+          name: "manageContact",
+          arguments: {
+            action: "update",
+            contactId: "contact-1",
+            newName: "Minh Anh Nguyễn",
+            relationship: "family",
+          },
+        },
+      }),
+    );
+    expect(updateRes.status).toBe(200);
+    expect(JSON.parse((await updateRes.json()).result.content[0].text)).toMatchObject({
+      action: "update",
+      contact: {
+        id: "contact-1",
+        name: "Minh Anh Nguyễn",
+        relationship: "family",
+        cadenceDays: 14,
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "contact-1",
+      type: "contact",
+      title: "Minh Anh Nguyễn",
+      status: "active",
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "contact-1", status: "archived" });
+
+    const archiveRes = await POST(
+      makeJsonRpcPost({
+        id: 33,
+        method: "tools/call",
+        params: {
+          name: "manageContact",
+          arguments: { action: "archive", contactId: "contact-1" },
+        },
+      }),
+    );
+    expect(archiveRes.status).toBe(200);
+    expect(JSON.parse((await archiveRes.json()).result.content[0].text)).toMatchObject({
+      action: "archive",
+      archived: true,
+      contactId: "contact-1",
+    });
+  });
+
+  it("executes manageTask (create, get, update done, reopen, archive)", async () => {
+    const now = new Date("2026-12-11T09:00:00.000Z");
+    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-life" });
+    mockDb.item.create.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      content: "Mang theo thẻ BHYT",
+      status: "active",
+      priority: 3,
+      energy: 2,
+      durationMinutes: 60,
+      scheduledAt: now,
+      dueDate: now,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+    });
+
+    const createRes = await POST(
+      makeJsonRpcPost({
+        id: 34,
+        method: "tools/call",
+        params: {
+          name: "manageTask",
+          arguments: {
+            action: "create",
+            title: "Khám sức khỏe định kỳ",
+            content: "Mang theo thẻ BHYT",
+            priority: 3,
+            energy: 2,
+            durationMinutes: 60,
+            scheduledAt: "2026-12-11T09:00:00.000Z",
+            dueDate: "2026-12-11T09:00:00.000Z",
+          },
+        },
+      }),
+    );
+    expect(createRes.status).toBe(200);
+    expect(JSON.parse((await createRes.json()).result.content[0].text)).toMatchObject({
+      action: "create",
+      task: {
+        id: "task-1",
+        title: "Khám sức khỏe định kỳ",
+        priority: 3,
+        energy: 2,
+        durationMinutes: 60,
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      content: "Mang theo thẻ BHYT",
+      status: "active",
+      priority: 3,
+      energy: 2,
+      durationMinutes: 60,
+      scheduledAt: now,
+      dueDate: now,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+    });
+
+    const getRes = await POST(
+      makeJsonRpcPost({
+        id: 35,
+        method: "tools/call",
+        params: {
+          name: "manageTask",
+          arguments: { action: "get", taskId: "task-1" },
+        },
+      }),
+    );
+    expect(getRes.status).toBe(200);
+    expect(JSON.parse((await getRes.json()).result.content[0].text)).toMatchObject({
+      action: "get",
+      task: {
+        id: "task-1",
+        content: "Mang theo thẻ BHYT",
+        energy: 2,
+      },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      status: "active",
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      status: "done",
+      completedAt: now,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+    });
+
+    const doneRes = await POST(
+      makeJsonRpcPost({
+        id: 36,
+        method: "tools/call",
+        params: {
+          name: "manageTask",
+          arguments: { action: "update", taskId: "task-1", status: "done" },
+        },
+      }),
+    );
+    expect(doneRes.status).toBe(200);
+    expect(mockDb.item.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: "done",
+          completedAt: expect.any(Date),
+        }),
+      }),
+    );
+    expect(JSON.parse((await doneRes.json()).result.content[0].text)).toMatchObject({
+      action: "update",
+      task: { id: "task-1", status: "done" },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      status: "done",
+    });
+    mockDb.item.update.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      status: "active",
+      completedAt: null,
+      domain: { key: "life", name: "Cuộc sống" },
+      project: null,
+    });
+
+    const reopenRes = await POST(
+      makeJsonRpcPost({
+        id: 37,
+        method: "tools/call",
+        params: {
+          name: "manageTask",
+          arguments: { action: "reopen", taskId: "task-1" },
+        },
+      }),
+    );
+    expect(reopenRes.status).toBe(200);
+    expect(mockDb.item.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: "active", completedAt: null },
+      }),
+    );
+    expect(JSON.parse((await reopenRes.json()).result.content[0].text)).toMatchObject({
+      action: "reopen",
+      task: { id: "task-1", status: "active", completedAt: null },
+    });
+
+    mockDb.item.findUnique.mockResolvedValueOnce({
+      id: "task-1",
+      type: "task",
+      title: "Khám sức khỏe định kỳ",
+      status: "active",
+    });
+    mockDb.item.update.mockResolvedValueOnce({ id: "task-1", status: "archived" });
+
+    const archiveRes = await POST(
+      makeJsonRpcPost({
+        id: 38,
+        method: "tools/call",
+        params: {
+          name: "manageTask",
+          arguments: { action: "archive", taskId: "task-1" },
+        },
+      }),
+    );
+    expect(archiveRes.status).toBe(200);
+    expect(JSON.parse((await archiveRes.json()).result.content[0].text)).toMatchObject({
+      action: "archive",
+      archived: true,
+      taskId: "task-1",
     });
   });
 });

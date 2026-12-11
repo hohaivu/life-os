@@ -203,6 +203,7 @@ function buildServerInstructions(opts: LifeOsMcpServerOptions): string {
     `Life OS MCP Server (default currency: ${opts.defaultCurrency}, timezone: ${opts.timezone}).`,
     "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, savings goals).",
     "Supported currencies are `VND` and `USD`.",
+    "For Life-domain items and full CRUD/metadata operations, prefer the dedicated tools: `manageHabit` (plus `toggleHabit` for check-ins/values), `manageJournal` (full content, mood, append), `manageSymptom` (severity 1-5, timestamp), `manageContact` (relationship cadence, overdue follow-ups, `log_contact`), and `manageTask` (get details, update, reopen, archive).",
     'HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: "pending"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.',
   ].join(" ");
 }
@@ -221,7 +222,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     timezone: opts.timezone,
   });
 
-  // Register all 11 core manager tools from buildManagerTools without duplicating schemas or handlers
+  // Register all core manager tools from buildManagerTools without duplicating schemas or handlers
   for (const [name, managerTool] of Object.entries(managerTools)) {
     registerManagerTool(server, name, managerTool as unknown as ManagerToolLike);
   }
