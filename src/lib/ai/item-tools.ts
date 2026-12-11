@@ -15,6 +15,7 @@ import {
   normalizeTagNames,
   parseIsoDateInput,
   PROJECT_DETAIL_INCLUDE,
+  requireCanonicalDomainId,
   resolveCanonicalDomainId,
   serializeItem,
   serializeProject,
@@ -202,7 +203,7 @@ export function buildItemTools() {
           updateData.startDate = parseIsoDateInput(args.startDate, "startDate");
         }
         if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+          updateData.domainId = await requireCanonicalDomainId(args.domainKey);
         }
 
         const effectiveStatus = args.action === "complete" ? "done" : args.status;
@@ -345,7 +346,7 @@ export function buildItemTools() {
           updateData.targetDate = parseIsoDateInput(args.targetDate, "targetDate");
         }
         if (args.domainKey !== undefined) {
-          updateData.domainId = await resolveCanonicalDomainId(args.domainKey);
+          updateData.domainId = await requireCanonicalDomainId(args.domainKey);
         }
 
         const updated = await db.project.update({

@@ -104,16 +104,32 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
 }
 
 /**
- * Resolve canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Resolve an explicit canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Throws if no matching Domain row exists so callers never silently write null or drop filters.
  */
-export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
-  const canonical = canonicalizeDomainKey(domainKey);
-  if (!canonical) return null;
+export async function requireCanonicalDomainId(domainKey: string): Promise<string> {
+  const trimmed = domainKey.trim();
+  const canonical = canonicalizeDomainKey(trimmed);
+  if (!canonical) {
+    throw new Error(`Unknown domain '${trimmed}': no Domain row with that key`);
+  }
   const domain = await db.domain.findUnique({
     where: { key: canonical },
     select: { id: true },
   });
-  return domain?.id ?? null;
+  if (!domain) {
+    throw new Error(`Unknown domain '${canonical}': no Domain row with that key`);
+  }
+  return domain.id;
+}
+
+/**
+ * Resolve an optional canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Returns `null` when omitted (`null`/`undefined`); throws if an explicit key has no matching Domain row.
+ */
+export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
+  if (domainKey == null) return null;
+  return requireCanonicalDomainId(domainKey);
 }
 
 /**

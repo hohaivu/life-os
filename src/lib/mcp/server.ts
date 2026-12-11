@@ -8,6 +8,7 @@ import { getMonthlyFinanceSummary } from "@/lib/services/finance";
 import {
   DOMAIN_PROJECT_INCLUDE,
   PROJECT_DETAIL_INCLUDE,
+  requireCanonicalDomainId,
   serializeProjectSummary,
   toIsoOrNull,
 } from "@/lib/services/life";
@@ -83,7 +84,8 @@ async function queryPendingActions(
 }
 
 async function queryGoalsAndProjects(domainKey?: DomainKey) {
-  const domainFilter = domainKey ? { domain: { key: domainKey } } : {};
+  const domainFilter =
+    domainKey !== undefined ? { domainId: await requireCanonicalDomainId(domainKey) } : {};
 
   const [projects, goals] = await Promise.all([
     db.project.findMany({
