@@ -18,9 +18,7 @@ export default defineConfig({
     tailwindcss(),
     tanstackStart(),
     nitro({
-      rollupConfig: {
-        external: ["@prisma/client", ".prisma/client"],
-      },
+      traceDeps: ["@prisma/client*", ".prisma*"],
     }),
     viteReact(),
   ],
