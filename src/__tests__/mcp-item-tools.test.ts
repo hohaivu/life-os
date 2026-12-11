@@ -975,6 +975,27 @@ describe("manageItem tool", () => {
     expect(mockDb.item.update).not.toHaveBeenCalled();
     expect(store.items.get(existing.item.id)?.domainId).toBe("dom-work");
 
+    await expect(
+      runManageItem({
+        action: "archive",
+        type: "goal",
+        itemId: existing.item.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(store.items.get(existing.item.id)?.status).toBe("active");
+
+    await expect(
+      runManageItem({
+        action: "get",
+        type: "goal",
+        itemId: existing.item.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+
     const omittedCreate = await runItemAction({
       action: "create",
       type: "note",
@@ -1353,6 +1374,15 @@ describe("manageProject tool", () => {
     ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
     expect(mockDb.project.update).not.toHaveBeenCalled();
     expect(store.projects.get(existing.project.id)?.domainId).toBe("dom-work");
+
+    await expect(
+      runManageProject({
+        action: "get",
+        projectId: existing.project.id,
+        domainKey: "growth",
+      }),
+    ).rejects.toThrow("Unknown domain 'growth': no Domain row with that key");
+    expect(mockDb.project.findUnique).not.toHaveBeenCalled();
 
     const omittedCreate = await runManageProject({
       action: "create",

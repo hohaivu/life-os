@@ -2101,31 +2101,88 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(JSON.parse(omitUpdateJson.result.content[0].text).habit.domain).toBe("work");
       expect(store.items.get(seededHabit.id)?.domainId).toBe("dom-work");
 
-      // Hardcoded domain callers also error cleanly when their target Domain row is missing
+      // Omitted domainKey on life creates and implicit life/finance creates fall back to domainId: null when default rows are absent
       delete store.domains.life;
       mockDb.item.create.mockClear();
-      const missingLifeContactRes = await POST(
-        makeJsonRpcPost({
+
+      const omittedNoLifeCreates: Array<{
+        id: number;
+        name: string;
+        args: Record<string, unknown>;
+        resultKey: string;
+      }> = [
+        {
           id: 823,
+          name: "manageHabit",
+          args: { action: "create", title: "No-life Habit" },
+          resultKey: "habit",
+        },
+        {
+          id: 824,
+          name: "manageJournal",
+          args: { action: "create", title: "No-life Journal" },
+          resultKey: "entry",
+        },
+        {
+          id: 825,
+          name: "manageSymptom",
+          args: { action: "log", title: "No-life Symptom" },
+          resultKey: "symptom",
+        },
+        {
+          id: 826,
+          name: "manageTask",
+          args: { action: "create", title: "No-life Task" },
+          resultKey: "task",
+        },
+        {
+          id: 827,
+          name: "manageContact",
+          args: { action: "create", name: "Someone" },
+          resultKey: "contact",
+        },
+      ];
+
+      for (const tc of omittedNoLifeCreates) {
+        const res = await POST(
+          makeJsonRpcPost({
+            id: tc.id,
+            method: "tools/call",
+            params: { name: tc.name, arguments: tc.args },
+          }),
+        );
+        const json = await res.json();
+        expect(json.result.isError).not.toBe(true);
+        const payload = JSON.parse(json.result.content[0].text);
+        expect(payload[tc.resultKey].domain).toBeNull();
+        expect(store.items.get(payload[tc.resultKey].id)?.domainId).toBeNull();
+      }
+
+      // Explicit domainKey: "life" still rejects when the life row is missing
+      mockDb.item.create.mockClear();
+      const explicitMissingLifeRes = await POST(
+        makeJsonRpcPost({
+          id: 828,
           method: "tools/call",
           params: {
-            name: "manageContact",
-            arguments: { action: "create", name: "Someone" },
+            name: "manageHabit",
+            arguments: { action: "create", title: "Explicit missing life", domainKey: "life" },
           },
         }),
       );
-      const missingLifeContactJson = await missingLifeContactRes.json();
-      expect(missingLifeContactJson.result.isError).toBe(true);
-      expect(missingLifeContactJson.result.content[0].text).toBe(
+      const explicitMissingLifeJson = await explicitMissingLifeRes.json();
+      expect(explicitMissingLifeJson.result.isError).toBe(true);
+      expect(explicitMissingLifeJson.result.content[0].text).toBe(
         "Unknown domain 'life': no Domain row with that key",
       );
       expect(mockDb.item.create).not.toHaveBeenCalled();
 
+      // manageSavingsGoal preserves creation with domainId: null when finance row is absent
       delete store.domains.finance;
       mockDb.item.create.mockClear();
       const missingFinanceGoalRes = await POST(
         makeJsonRpcPost({
-          id: 824,
+          id: 829,
           method: "tools/call",
           params: {
             name: "manageSavingsGoal",
@@ -2134,11 +2191,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         }),
       );
       const missingFinanceGoalJson = await missingFinanceGoalRes.json();
-      expect(missingFinanceGoalJson.result.isError).toBe(true);
-      expect(missingFinanceGoalJson.result.content[0].text).toBe(
-        "Unknown domain 'finance': no Domain row with that key",
-      );
-      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(missingFinanceGoalJson.result.isError).not.toBe(true);
+      const createdGoal = JSON.parse(missingFinanceGoalJson.result.content[0].text);
+      expect(store.items.get(createdGoal.goal.id)?.domainId).toBeNull();
     });
 
     it("errors on list/search tools with unresolvable domainKey instead of returning all domains, while omitted domainKey remains unfiltered", async () => {
@@ -2268,6 +2323,353 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           expect.objectContaining({ id: "goal-list-work", domain: "work" }),
         ]),
       });
+    });
+
+    it("rejects unresolvable domainKey on archive, reopen, and get without writing or reading, while preserving omitted-key reopen", async () => {
+      const doneTask = await mockDb.item.create({
+        data: {
+          id: "task-reopen-dom-check",
+          type: "task",
+          title: "Done work task",
+          domainId: "dom-work",
+          status: "done",
+          completedAt: new Date("2026-12-10T00:00:00.000Z"),
+        },
+      });
+      const activeHabit = await mockDb.item.create({
+        data: {
+          id: "habit-archive-dom-check",
+          type: "habit",
+          title: "Active habit",
+          domainId: "dom-work",
+          status: "active",
+        },
+      });
+      const activeJournal = await mockDb.item.create({
+        data: {
+          id: "journal-archive-dom-check",
+          type: "journal",
+          title: "Active journal",
+          domainId: "dom-work",
+          status: "active",
+        },
+      });
+      const activeSymptom = await mockDb.item.create({
+        data: {
+          id: "symptom-archive-dom-check",
+          type: "symptom",
+          title: "Active symptom",
+          domainId: "dom-work",
+          status: "active",
+        },
+      });
+      const activeTask = await mockDb.item.create({
+        data: {
+          id: "task-archive-dom-check",
+          type: "task",
+          title: "Active task",
+          domainId: "dom-work",
+          status: "active",
+        },
+      });
+
+      delete store.domains.growth;
+      mockDb.item.update.mockClear();
+      mockDb.item.findUnique.mockClear();
+
+      const reopenRejectRes = await POST(
+        makeJsonRpcPost({
+          id: 921,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "reopen", taskId: doneTask.id, domainKey: "growth" },
+          },
+        }),
+      );
+      const reopenRejectJson = await reopenRejectRes.json();
+      expect(reopenRejectJson.result.isError).toBe(true);
+      expect(reopenRejectJson.result.content[0].text).toBe(
+        "Unknown domain 'growth': no Domain row with that key",
+      );
+      expect(store.items.get(doneTask.id)?.status).toBe("done");
+      expect(store.items.get(doneTask.id)?.completedAt).not.toBeNull();
+
+      const archiveRejectCases: Array<{
+        id: number;
+        name: string;
+        itemId: string;
+        args: Record<string, unknown>;
+      }> = [
+        {
+          id: 922,
+          name: "manageHabit",
+          itemId: activeHabit.id,
+          args: { action: "archive", habitId: activeHabit.id, domainKey: "growth" },
+        },
+        {
+          id: 923,
+          name: "manageJournal",
+          itemId: activeJournal.id,
+          args: { action: "archive", journalId: activeJournal.id, domainKey: "growth" },
+        },
+        {
+          id: 924,
+          name: "manageSymptom",
+          itemId: activeSymptom.id,
+          args: { action: "archive", symptomId: activeSymptom.id, domainKey: "growth" },
+        },
+        {
+          id: 925,
+          name: "manageTask",
+          itemId: activeTask.id,
+          args: { action: "archive", taskId: activeTask.id, domainKey: "growth" },
+        },
+      ];
+
+      for (const tc of archiveRejectCases) {
+        const res = await POST(
+          makeJsonRpcPost({
+            id: tc.id,
+            method: "tools/call",
+            params: { name: tc.name, arguments: tc.args },
+          }),
+        );
+        const json = await res.json();
+        expect(json.result.isError).toBe(true);
+        expect(json.result.content[0].text).toBe(
+          "Unknown domain 'growth': no Domain row with that key",
+        );
+        expect(store.items.get(tc.itemId)?.status).toBe("active");
+      }
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+
+      const getRejectCases: Array<{
+        id: number;
+        name: string;
+        args: Record<string, unknown>;
+      }> = [
+        {
+          id: 926,
+          name: "manageJournal",
+          args: { action: "get", journalId: activeJournal.id, domainKey: "growth" },
+        },
+        {
+          id: 927,
+          name: "manageTask",
+          args: { action: "get", taskId: activeTask.id, domainKey: "growth" },
+        },
+      ];
+
+      for (const tc of getRejectCases) {
+        const res = await POST(
+          makeJsonRpcPost({
+            id: tc.id,
+            method: "tools/call",
+            params: { name: tc.name, arguments: tc.args },
+          }),
+        );
+        const json = await res.json();
+        expect(json.result.isError).toBe(true);
+        expect(json.result.content[0].text).toBe(
+          "Unknown domain 'growth': no Domain row with that key",
+        );
+      }
+      expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+
+      // Omitted domainKey reopen succeeds and preserves item's existing domain
+      const reopenOkRes = await POST(
+        makeJsonRpcPost({
+          id: 928,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "reopen", taskId: doneTask.id },
+          },
+        }),
+      );
+      const reopenOkJson = await reopenOkRes.json();
+      expect(reopenOkJson.result.isError).not.toBe(true);
+      expect(JSON.parse(reopenOkJson.result.content[0].text).task).toMatchObject({
+        id: doneTask.id,
+        status: "active",
+        domain: "work",
+        completedAt: null,
+      });
+      expect(store.items.get(doneTask.id)?.status).toBe("active");
+    });
+
+    it("validates domainKey on proposeGoalDecomposition and proposeDailyTimeBlocks before writing PendingAction", async () => {
+      let proposalSeq = 0;
+      mockDb.pendingAction.create.mockImplementation(
+        async ({
+          data,
+        }: {
+          data: {
+            source: string;
+            channelRef?: unknown;
+            actionType: string;
+            summary: string;
+            payload: Record<string, unknown>;
+            status: string;
+            expiresAt: Date | null;
+          };
+        }) => ({
+          id: `pa-prop-${++proposalSeq}`,
+          source: data.source,
+          channelRef: data.channelRef ?? null,
+          actionType: data.actionType,
+          summary: data.summary,
+          payload: data.payload,
+          status: data.status,
+          expiresAt: data.expiresAt,
+          resolvedAt: null,
+          resolvedBy: null,
+          error: null,
+          createdAt: new Date("2026-12-11T01:00:00.000Z"),
+          updatedAt: new Date("2026-12-11T01:00:00.000Z"),
+        }),
+      );
+
+      delete store.domains.growth;
+      mockDb.pendingAction.create.mockClear();
+
+      const badGoalRes = await POST(
+        makeJsonRpcPost({
+          id: 941,
+          method: "tools/call",
+          params: {
+            name: "proposeGoalDecomposition",
+            arguments: {
+              summary: "Learn Rust",
+              goalTitle: "Master Rust basics",
+              domainKey: "growth",
+              tasks: [{ title: "Read Rust book chapter 1", durationMinutes: 25 }],
+            },
+          },
+        }),
+      );
+      const badGoalJson = await badGoalRes.json();
+      expect(badGoalJson.result.isError).toBe(true);
+      expect(badGoalJson.result.content[0].text).toBe(
+        "Unknown domain 'growth': no Domain row with that key",
+      );
+
+      const badBlockRes = await POST(
+        makeJsonRpcPost({
+          id: 942,
+          method: "tools/call",
+          params: {
+            name: "proposeDailyTimeBlocks",
+            arguments: {
+              summary: "Schedule growth block",
+              date: "2026-12-11",
+              blocks: [
+                {
+                  title: "Study system design",
+                  timeBlockStart: "2026-12-11T09:00:00.000Z",
+                  timeBlockEnd: "2026-12-11T09:25:00.000Z",
+                  domainKey: "growth",
+                },
+              ],
+            },
+          },
+        }),
+      );
+      const badBlockJson = await badBlockRes.json();
+      expect(badBlockJson.result.isError).toBe(true);
+      expect(badBlockJson.result.content[0].text).toBe(
+        "Unknown domain 'growth': no Domain row with that key",
+      );
+
+      const mixedBlockRes = await POST(
+        makeJsonRpcPost({
+          id: 943,
+          method: "tools/call",
+          params: {
+            name: "proposeDailyTimeBlocks",
+            arguments: {
+              summary: "Mixed blocks",
+              date: "2026-12-11",
+              blocks: [
+                {
+                  title: "Work review",
+                  timeBlockStart: "2026-12-11T09:00:00.000Z",
+                  timeBlockEnd: "2026-12-11T09:25:00.000Z",
+                  domainKey: "work",
+                },
+                {
+                  title: "Missing growth block",
+                  timeBlockStart: "2026-12-11T10:00:00.000Z",
+                  timeBlockEnd: "2026-12-11T10:25:00.000Z",
+                  domainKey: "growth",
+                },
+              ],
+            },
+          },
+        }),
+      );
+      const mixedBlockJson = await mixedBlockRes.json();
+      expect(mixedBlockJson.result.isError).toBe(true);
+      expect(mixedBlockJson.result.content[0].text).toBe(
+        "Unknown domain 'growth': no Domain row with that key",
+      );
+      expect(mockDb.pendingAction.create).not.toHaveBeenCalled();
+
+      // Omitted block domainKey and valid domainKey proposals succeed with unchanged payload contracts
+      const omittedBlockRes = await POST(
+        makeJsonRpcPost({
+          id: 944,
+          method: "tools/call",
+          params: {
+            name: "proposeDailyTimeBlocks",
+            arguments: {
+              summary: "Unscoped focus block",
+              date: "2026-12-11",
+              blocks: [
+                {
+                  title: "Deep work session",
+                  timeBlockStart: "2026-12-11T11:00:00.000Z",
+                  timeBlockEnd: "2026-12-11T11:30:00.000Z",
+                },
+              ],
+            },
+          },
+        }),
+      );
+      const omittedBlockJson = await omittedBlockRes.json();
+      expect(omittedBlockJson.result.isError).not.toBe(true);
+      expect(JSON.parse(omittedBlockJson.result.content[0].text)).toMatchObject({
+        pendingActionId: "pa-prop-1",
+        status: "pending",
+        actionType: "time_block",
+        blockCount: 1,
+      });
+
+      const validGoalRes = await POST(
+        makeJsonRpcPost({
+          id: 945,
+          method: "tools/call",
+          params: {
+            name: "proposeGoalDecomposition",
+            arguments: {
+              summary: "Ship Q1 API",
+              goalTitle: "Ship Q1 API",
+              domainKey: "work",
+              tasks: [{ title: "Write integration tests", durationMinutes: 25 }],
+            },
+          },
+        }),
+      );
+      const validGoalJson = await validGoalRes.json();
+      expect(validGoalJson.result.isError).not.toBe(true);
+      expect(JSON.parse(validGoalJson.result.content[0].text)).toMatchObject({
+        pendingActionId: "pa-prop-2",
+        status: "pending",
+        actionType: "decompose_goal",
+        taskCount: 1,
+      });
+      expect(mockDb.pendingAction.create).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -104,27 +104,35 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
 }
 
 /**
- * Resolve an explicit canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Nullable lookup for an implicit default canonical domain key (e.g. `life` or `finance`).
+ * Returns the Domain ID when the row exists, or `null` when absent.
+ */
+export async function findCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
+  const canonical = canonicalizeDomainKey(domainKey);
+  if (!canonical) return null;
+  const domain = await db.domain.findUnique({
+    where: { key: canonical },
+    select: { id: true },
+  });
+  return domain?.id ?? null;
+}
+
+/**
+ * Resolve an explicit caller-supplied canonical domain key (life, work, growth, finance) to its Domain ID.
  * Throws if no matching Domain row exists so callers never silently write null or drop filters.
  */
 export async function requireCanonicalDomainId(domainKey: string): Promise<string> {
   const trimmed = domainKey.trim();
   const canonical = canonicalizeDomainKey(trimmed);
-  if (!canonical) {
-    throw new Error(`Unknown domain '${trimmed}': no Domain row with that key`);
+  const domainId = canonical ? await findCanonicalDomainId(canonical) : null;
+  if (!domainId) {
+    throw new Error(`Unknown domain '${canonical ?? trimmed}': no Domain row with that key`);
   }
-  const domain = await db.domain.findUnique({
-    where: { key: canonical },
-    select: { id: true },
-  });
-  if (!domain) {
-    throw new Error(`Unknown domain '${canonical}': no Domain row with that key`);
-  }
-  return domain.id;
+  return domainId;
 }
 
 /**
- * Resolve an optional canonical domain key (life, work, growth, finance) to its Domain ID.
+ * Resolve an optional caller-supplied canonical domain key (life, work, growth, finance) to its Domain ID.
  * Returns `null` when omitted (`null`/`undefined`); throws if an explicit key has no matching Domain row.
  */
 export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {

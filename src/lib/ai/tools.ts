@@ -13,6 +13,7 @@ import { createPendingAction, type SlackChannelRef } from "@/lib/services/pendin
 import {
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
+  findCanonicalDomainId,
   getLocalAnchorUtcDate,
   requireCanonicalDomainId,
 } from "@/lib/services/life";
@@ -518,7 +519,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           }
           const currency = args.currency ?? defaultCurrency;
           const current = args.current ?? 0;
-          const financeDomainId = await requireCanonicalDomainId("finance");
+          const financeDomainId = await findCanonicalDomainId("finance");
           const metadata = buildSavingsGoalMetadata({
             target: args.target,
             current,
@@ -895,6 +896,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(12),
       }),
       execute: async (args) => {
+        await requireCanonicalDomainId(args.domainKey);
         const proposal = await createPendingAction({
           source,
           channelRef,
@@ -940,6 +942,15 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(12),
       }),
       execute: async (args) => {
+        const suppliedDomainKeys = new Set<string>();
+        for (const block of args.blocks) {
+          if (block.domainKey !== undefined) {
+            suppliedDomainKeys.add(block.domainKey);
+          }
+        }
+        for (const domainKey of suppliedDomainKeys) {
+          await requireCanonicalDomainId(domainKey);
+        }
         const proposal = await createPendingAction({
           source,
           channelRef,

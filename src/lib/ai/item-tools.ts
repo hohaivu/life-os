@@ -15,7 +15,6 @@ import {
   normalizeTagNames,
   parseIsoDateInput,
   PROJECT_DETAIL_INCLUDE,
-  requireCanonicalDomainId,
   resolveCanonicalDomainId,
   serializeItem,
   serializeProject,
@@ -103,6 +102,8 @@ export function buildItemTools() {
         metadata: ITEM_METADATA_INPUT_SCHEMA,
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "get") {
           const item = await findTypedItem(args.type, {
             id: args.itemId,
@@ -127,7 +128,6 @@ export function buildItemTools() {
           const cleanedMeta = validateMetadataForType(args.type, args.metadata);
           const dueDate = parseIsoDateInput(args.dueDate, "dueDate") ?? null;
           const startDate = parseIsoDateInput(args.startDate, "startDate") ?? null;
-          const domainId = await resolveCanonicalDomainId(args.domainKey);
           const status = args.status ?? "active";
           const tagsCreate = buildItemTagsCreate(
             args.tags ? normalizeTagNames(args.tags) : undefined,
@@ -138,7 +138,7 @@ export function buildItemTools() {
               type: args.type,
               title: trimmedTitle,
               content: args.content ?? null,
-              domainId,
+              domainId: suppliedDomainId,
               projectId: args.projectId ?? null,
               status,
               priority: args.priority ?? 1,
@@ -202,8 +202,8 @@ export function buildItemTools() {
         if (args.startDate !== undefined) {
           updateData.startDate = parseIsoDateInput(args.startDate, "startDate");
         }
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await requireCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
 
         const effectiveStatus = args.action === "complete" ? "done" : args.status;
@@ -275,6 +275,8 @@ export function buildItemTools() {
         targetDate: z.string().nullable().optional().describe("ISO date/datetime or null to clear"),
       }),
       execute: async (args) => {
+        const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
+
         if (args.action === "get") {
           const found = await findProject({
             id: args.projectId,
@@ -297,13 +299,12 @@ export function buildItemTools() {
           }
           const startDate = parseIsoDateInput(args.startDate, "startDate") ?? null;
           const targetDate = parseIsoDateInput(args.targetDate, "targetDate") ?? null;
-          const domainId = await resolveCanonicalDomainId(args.domainKey);
 
           const data: Prisma.ProjectUncheckedCreateInput = {
             name: trimmedName,
             description: args.description ?? null,
             icon: args.icon ?? null,
-            domainId,
+            domainId: suppliedDomainId,
             startDate,
             targetDate,
             ...(args.color !== undefined ? { color: args.color } : {}),
@@ -345,8 +346,8 @@ export function buildItemTools() {
         if (args.targetDate !== undefined) {
           updateData.targetDate = parseIsoDateInput(args.targetDate, "targetDate");
         }
-        if (args.domainKey !== undefined) {
-          updateData.domainId = await requireCanonicalDomainId(args.domainKey);
+        if (suppliedDomainId !== null) {
+          updateData.domainId = suppliedDomainId;
         }
 
         const updated = await db.project.update({
