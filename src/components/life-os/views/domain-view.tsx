@@ -13,7 +13,7 @@ import { useState } from "react";
 import { FollowUpDue } from "../follow-up-due";
 import { ReadingTracker } from "../reading-tracker";
 import { HealthOverview } from "../health-overview";
-import { SubscriptionsOverview } from "../subscriptions-overview";
+import { FinanceOverview } from "../finance-overview";
 import { IdeaVault } from "../idea-vault";
 import { BucketList } from "../bucket-list";
 import { AdminQuickActions } from "../admin-quick-actions";
@@ -141,8 +141,8 @@ export function DomainView({ domainKey }: { domainKey: string }) {
           </div>
         </div>
       )}
-      {domainRecord?.id && domainMeta.key === "finance" && (
-        <SubscriptionsOverview domainId={domainRecord.id} />
+      {domainMeta.key === "finance" && (
+        <FinanceOverview domainId={domainRecord?.id} />
       )}
 
       {/* Type filter chips */}

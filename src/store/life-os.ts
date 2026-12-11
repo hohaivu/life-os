@@ -80,6 +80,7 @@ interface LifeOSState {
     energy: number;
   }> | null;
   commandOpen: boolean;
+  aiDrawerOpen: boolean;
   calendarLayers: string[];
   calendarLayerMode: "type" | "domain";
   journalEditId: string | null;
@@ -97,6 +98,8 @@ interface LifeOSState {
   openItemEditor: (seed?: any) => void;
   closeItemEditor: () => void;
   setCommandOpen: (v: boolean) => void;
+  setAiDrawerOpen: (v: boolean) => void;
+  toggleAiDrawer: () => void;
   toggleLayer: (id: string) => void;
   setCalendarLayerMode: (m: "type" | "domain") => void;
   openJournalEditor: (id: string | null) => void;
@@ -127,6 +130,7 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   itemEditorOpen: false,
   itemEditorSeed: null,
   commandOpen: false,
+  aiDrawerOpen: false,
   calendarLayers: [],
   calendarLayerMode: "type",
   journalEditId: null,
@@ -162,6 +166,8 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   openItemEditor: (seed = null) => set({ itemEditorOpen: true, itemEditorSeed: seed }),
   closeItemEditor: () => set({ itemEditorOpen: false, itemEditorSeed: null }),
   setCommandOpen: (v) => set({ commandOpen: v }),
+  setAiDrawerOpen: (v) => set({ aiDrawerOpen: v }),
+  toggleAiDrawer: () => set((s) => ({ aiDrawerOpen: !s.aiDrawerOpen })),
   toggleLayer: (id) =>
     set((s) => ({
       calendarLayers: s.calendarLayers.includes(id)

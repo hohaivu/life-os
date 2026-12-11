@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import { useLifeOS } from "@/store/life-os";
-import { useSearch } from "@/lib/hooks";
+import { useSearch, usePendingActions } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -18,11 +18,13 @@ import { useTheme } from "next-themes";
 const emptySubscribe = () => () => {};
 
 export function Topbar() {
-  const { setQuickCaptureOpen, openItemDetail, setView } = useLifeOS();
+  const { setQuickCaptureOpen, openItemDetail, setAiDrawerOpen } = useLifeOS();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const { data } = useSearch(q);
+  const { data: pendingData } = usePendingActions("pending");
+  const pendingCount = pendingData?.actions?.length || 0;
   const { resolvedTheme, setTheme } = useTheme();
 
   const results = data && q ? data : { items: [], projects: [], tags: [] };
@@ -115,6 +117,20 @@ export function Topbar() {
           aria-label={mounted && resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
         >
           <Icon name={mounted && resolvedTheme === "dark" ? "Sun" : "Moon"} className="h-4 w-4" />
+        </Button>
+
+        <Button
+          variant="outline"
+          onClick={() => setAiDrawerOpen(true)}
+          className="h-9 gap-1.5 border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10"
+        >
+          <Icon name="Sparkles" className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          <span className="hidden sm:inline">AI Trợ lý</span>
+          {pendingCount > 0 && (
+            <Badge className="h-5 min-w-5 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white hover:bg-amber-500">
+              {pendingCount}
+            </Badge>
+          )}
         </Button>
 
         <Button
