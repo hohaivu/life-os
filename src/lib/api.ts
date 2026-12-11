@@ -40,8 +40,8 @@ export function parseStringArray(raw: string | null | undefined): string[] | nul
   }
 }
 
-// Parse JSON body safely (temporary default = any during Wave 1 until Wave 2 migrates callers)
-export async function parseBody<T = any>(req: Request): Promise<T> {
+// Parse JSON body safely
+export async function parseBody<T = unknown>(req: Request): Promise<T> {
   try {
     const text = await req.text();
     if (!text) return {} as T;
