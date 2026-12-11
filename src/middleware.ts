@@ -19,6 +19,7 @@ const PUBLIC_PREFIX_ROUTES = [
   "/api/cron",
   "/api/integrations/google/callback",
   "/api/integrations/google/sync",
+  "/api/mcp",
 ];
 
 const PENDING_2FA_ALLOWED_PREFIXES = [
