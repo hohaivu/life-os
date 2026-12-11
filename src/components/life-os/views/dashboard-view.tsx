@@ -1,61 +1,204 @@
 "use client";
 
+import { useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import { useStats, useItems, useProjects, useReviews } from "@/lib/hooks";
+import {
+  useStats,
+  useItems,
+  useProjects,
+  useReviews,
+  useToggleHabit,
+  useHabitLogs,
+  useTriggerAiProposal,
+  useUpdateItem,
+  useFinanceSummary,
+} from "@/lib/hooks";
 import { Icon } from "../icon";
-import { PageHeader, SectionCard, StatPill, EmptyState } from "../layout";
+import { SectionCard, StatPill, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
 import { MoodCheckIn } from "../mood-check-in";
-import { OnThisDay } from "../on-this-day";
-import { FollowUpDue } from "../follow-up-due";
-import { ReadingTracker } from "../reading-tracker";
+import { PendingActionsPanel } from "../pending-actions-panel";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { DOMAINS, ITEM_TYPE_MAP } from "@/lib/constants";
+import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
-import { fmtDate, smartDate } from "@/lib/dates";
-import { motion } from "framer-motion";
+import { smartDate } from "@/lib/dates";
+import { notify } from "@/lib/toast";
+import { cn } from "@/lib/utils";
+import { format } from "date-fns";
+import { motion, AnimatePresence } from "framer-motion";
+
+function DashboardHabitRow({
+  habit,
+  todayKey,
+  onOpen,
+}: {
+  habit: { id: string; title: string; doneThisWeek: number };
+  todayKey: string;
+  onOpen: () => void;
+}) {
+  const { data } = useHabitLogs(habit.id);
+  const toggleHabit = useToggleHabit();
+
+  const logs = data?.logs || [];
+  const doneToday = logs.some((l: any) => {
+    const d = new Date(l.date);
+    return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM-dd") === todayKey;
+  });
+
+  function handleToggle(e: React.MouseEvent) {
+    e.stopPropagation();
+    toggleHabit.mutate(
+      { id: habit.id, date: todayKey },
+      {
+        onSuccess: (res: any) => {
+          notify.success(res?.logged ? `Checked off: ${habit.title}` : `Unchecked: ${habit.title}`);
+        },
+        onError: () => notify.error("Could not update habit"),
+      },
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-border/50 bg-background/40 p-2.5">
+      <div className="mb-1.5 flex items-center gap-2 text-xs">
+        <button
+          type="button"
+          onClick={handleToggle}
+          disabled={toggleHabit.isPending}
+          aria-label={doneToday ? `Uncheck ${habit.title}` : `Check off ${habit.title}`}
+          className={cn(
+            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all",
+            doneToday
+              ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
+              : "border-muted-foreground/40 hover:border-emerald-500/70 hover:bg-emerald-500/10",
+          )}
+        >
+          {doneToday && <Icon name="Check" className="h-3 w-3" strokeWidth={3} />}
+        </button>
+        <button
+          type="button"
+          onClick={onOpen}
+          className={cn(
+            "flex-1 truncate text-left font-medium transition-colors hover:text-emerald-600",
+            doneToday && "text-muted-foreground",
+          )}
+        >
+          {habit.title}
+        </button>
+        <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+          {habit.doneThisWeek}/7
+        </span>
+      </div>
+      <div className="flex gap-1 pl-7">
+        {Array.from({ length: 7 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-1.5 flex-1 rounded-full"
+            style={{ background: i < habit.doneThisWeek ? "#10b981" : "var(--muted)" }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function DashboardView() {
-  const { setView, openItemDetail, openProject, openItemEditor, setQuickCaptureOpen, currency } = useLifeOS();
+  const {
+    setView,
+    openItemDetail,
+    openProject,
+    openItemEditor,
+    setQuickCaptureOpen,
+    setAiDrawerOpen,
+    currency,
+  } = useLifeOS();
+
+  const [replanOpen, setReplanOpen] = useState(false);
+
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+  const todayKey = format(today, "yyyy-MM-dd");
+  const currentMonth = format(today, "yyyy-MM");
+
   const { data: stats, isLoading } = useStats();
   const { data: todayData, isLoading: tasksLoading } = useItems({ type: "task", status: "active" });
   const { data: projData, isLoading: projectsLoading } = useProjects();
   const { data: reviewData, isLoading: reviewsLoading } = useReviews();
+  const { data: financeSummary } = useFinanceSummary(currentMonth);
 
-  const today = new Date();
-  const greeting = today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening";
+  const triggerProposal = useTriggerAiProposal();
+  const updateItem = useUpdateItem();
+
+  const greeting =
+    today.getHours() < 12 ? "Good morning" : today.getHours() < 18 ? "Good afternoon" : "Good evening";
 
   const tasks = todayData?.items || [];
   const tasksToday = tasks.filter((t) => {
     if (!t.dueDate) return false;
     const d = new Date(t.dueDate);
-    return d.toDateString() === today.toDateString();
+    return d >= startOfToday && d <= endOfToday;
   });
-  const overdue = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < today && t.status !== "done");
+  const needsReplan = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done");
   const upcoming = tasks
-    .filter((t) => t.dueDate && new Date(t.dueDate) > today)
+    .filter((t) => t.dueDate && new Date(t.dueDate) > endOfToday)
     .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
     .slice(0, 5);
 
   const projects = (projData?.projects || []).filter((p) => p.status === "active").slice(0, 4);
   const lastReview = reviewData?.reviews?.[0];
-  const reviewAge = lastReview ? Math.floor((today.getTime() - new Date(lastReview.date).getTime()) / 86400000) : 999;
+  const reviewAge = lastReview
+    ? Math.floor((today.getTime() - new Date(lastReview.date).getTime()) / 86400000)
+    : 999;
+
+  // Finance monthly remaining budget (or net if no budgets configured)
+  const totalBudgetLimit = (financeSummary?.budgets || []).reduce((s, b) => s + (b.limitAmount || 0), 0);
+  const totalBudgetRemaining = (financeSummary?.budgets || []).reduce((s, b) => s + (b.remaining || 0), 0);
+  const financePulseText =
+    totalBudgetLimit > 0
+      ? `${formatCurrency(totalBudgetRemaining, financeSummary?.currency || currency)} left`
+      : financeSummary
+        ? `${formatCurrency(financeSummary.totals.expense, financeSummary.currency || currency)} spent`
+        : "Monthly view";
+
+  function handleSnoozeTomorrow(task: any) {
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 9, 0, 0, 0);
+    updateItem.mutate(
+      {
+        id: task.id,
+        dueDate: tomorrow.toISOString(),
+        rescheduleCount: (task.rescheduleCount || 0) + 1,
+      },
+      {
+        onSuccess: () => notify.success("Đã dời sang ngày mai", task.title),
+        onError: () => notify.error("Không thể dời lịch"),
+      },
+    );
+  }
+
+  function handleAiReflow() {
+    triggerProposal.mutate(
+      { type: "reflow_slipped" },
+      {
+        onSuccess: (res) => {
+          notify.success("AI đã tạo đề xuất xếp lại lịch", res.pendingActions?.length ? "Xem & duyệt ở bảng phía trên" : undefined);
+        },
+        onError: (err: any) => notify.error(err?.message || "Không thể gọi AI xếp lại lịch"),
+      },
+    );
+  }
 
   if (isLoading || tasksLoading || projectsLoading || reviewsLoading) {
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading dashboard">
-        {/* Hero skeleton */}
         <div className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-transparent p-6">
           <div className="space-y-2">
             <div className="skeleton h-4 w-28 rounded" />
             <div className="skeleton h-9 w-72 max-w-full rounded-lg" />
             <div className="skeleton h-4 w-44 rounded" />
           </div>
-          <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
         </div>
-
-        {/* Stat pills skeleton */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5">
@@ -66,108 +209,6 @@ export function DashboardView() {
               </div>
             </div>
           ))}
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          {/* Main column skeleton */}
-          <div className="space-y-6 lg:col-span-2">
-            {/* Today's focus skeleton */}
-            <div className="rounded-2xl border border-border/60 bg-card/50 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="skeleton h-4 w-4 rounded" />
-                  <div className="skeleton h-4 w-24 rounded" />
-                </div>
-                <div className="skeleton h-8 w-24 rounded-md" />
-              </div>
-              <div className="space-y-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="relative flex items-start gap-3 rounded-xl border border-border/60 bg-card/60 p-3">
-                    <div className="skeleton absolute bottom-3 left-0 top-3 w-1 rounded-full" />
-                    <div className="skeleton ml-1.5 h-5 w-5 shrink-0 rounded-md" />
-                    <div className="flex-1 space-y-1.5">
-                      <div className="skeleton h-4 w-2/3 rounded" />
-                      <div className="skeleton h-3 w-2/5 rounded" />
-                    </div>
-                    <div className="skeleton h-5 w-12 rounded-md" />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Active threads skeleton */}
-            <div className="rounded-2xl border border-border/60 bg-card/50 p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="skeleton h-4 w-4 rounded" />
-                  <div className="skeleton h-4 w-28 rounded" />
-                </div>
-                <div className="skeleton h-8 w-16 rounded-md" />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="rounded-xl border border-border/40 p-4">
-                    <div className="flex items-center gap-2">
-                      <div className="skeleton h-3 w-3 rounded-full" />
-                      <div className="skeleton h-4 w-2/3 rounded" />
-                    </div>
-                    <div className="skeleton mt-2 h-3 w-full rounded" />
-                    <div className="mt-3">
-                      <div className="mb-1 flex justify-between">
-                        <div className="skeleton h-2.5 w-12 rounded" />
-                        <div className="skeleton h-2.5 w-8 rounded" />
-                      </div>
-                      <div className="skeleton h-1.5 w-full rounded-full" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Habits and life balance skeleton */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              {Array.from({ length: 2 }).map((_, cardIndex) => (
-                <div key={cardIndex} className="rounded-2xl border border-border/60 bg-card/50 p-4">
-                  <div className="mb-3 flex items-center gap-2">
-                    <div className="skeleton h-4 w-4 rounded" />
-                    <div className="skeleton h-4 w-24 rounded" />
-                  </div>
-                  <div className="space-y-2.5">
-                    {Array.from({ length: 4 }).map((_, rowIndex) => (
-                      <div key={rowIndex} className="space-y-1.5">
-                        <div className="flex justify-between gap-3">
-                          <div className="skeleton h-3 w-20 rounded" />
-                          <div className="skeleton h-3 w-7 rounded" />
-                        </div>
-                        <div className="skeleton h-1.5 w-full rounded-full" />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Right sidebar skeleton */}
-          <div className="space-y-4">
-            {["h-52", "h-32", "h-24", "h-40", "h-28"].map((height, i) => (
-              <div key={i} className="rounded-2xl border border-border/60 bg-card/50 p-4">
-                <div className="mb-4 flex items-center gap-2">
-                  <div className="skeleton h-4 w-4 rounded" />
-                  <div className="skeleton h-4 w-24 rounded" />
-                </div>
-                <div className={`space-y-2 ${height}`}>
-                  <div className="skeleton h-3 w-full rounded" />
-                  <div className="skeleton h-3 w-3/4 rounded" />
-                  {i === 0 && (
-                    <div className="flex justify-between pt-3">
-                      {Array.from({ length: 5 }).map((_, j) => <div key={j} className="skeleton h-8 w-8 rounded-full" />)}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
     );
@@ -181,34 +222,131 @@ export function DashboardView() {
         animate={{ opacity: 1, y: 0 }}
         className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-transparent p-6"
       >
-        <div className="relative z-10">
-          <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{greeting}.</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
-            {tasksToday.length > 0
-              ? `You have ${tasksToday.length} task${tasksToday.length > 1 ? "s" : ""} due today.`
-              : overdue.length > 0
-                ? `${overdue.length} task${overdue.length > 1 ? "s" : ""} overdue.`
-                : "Your day is open. What matters most?"}
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
-            {stats?.completedToday ? ` · ${stats.completedToday} completed today` : ""}
-          </p>
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{greeting}.</p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight">
+              {tasksToday.length > 0
+                ? `You have ${tasksToday.length} task${tasksToday.length > 1 ? "s" : ""} due today.`
+                : needsReplan.length > 0
+                  ? `${needsReplan.length} item${needsReplan.length > 1 ? "s" : ""} ready to re-plan.`
+                  : "Your day is open. What matters most?"}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {today.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+              {stats?.completedToday ? ` · ${stats.completedToday} completed today` : ""}
+            </p>
+          </div>
+
+          <Button
+            onClick={() => setAiDrawerOpen(true)}
+            className="gap-2 bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm hover:from-emerald-700 hover:to-teal-700"
+          >
+            <Icon name="Sparkles" className="h-4 w-4" />
+            AI Trợ lý
+          </Button>
         </div>
         <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-emerald-500/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-teal-500/10 blur-3xl" />
       </motion.div>
+
+      {/* HITL Pending Actions Panel */}
+      <PendingActionsPanel />
+
+      {/* Calm Needs Re-planning Banner */}
+      {needsReplan.length > 0 && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setReplanOpen((v) => !v)}
+              className="flex items-center gap-2.5 text-left"
+              aria-expanded={replanOpen}
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                <Icon name="CalendarClock" className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="flex items-center gap-1.5 text-sm font-semibold">
+                  Cần xếp lại lịch ({needsReplan.length})
+                  <Icon
+                    name="ChevronDown"
+                    className={cn("h-4 w-4 text-muted-foreground transition-transform", replanOpen && "rotate-180")}
+                  />
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Những việc chưa kịp hoàn thành trước hôm nay — dời nhẹ nhàng hoặc để AI xếp lại.
+                </p>
+              </div>
+            </button>
+
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={triggerProposal.isPending}
+              onClick={handleAiReflow}
+              className="gap-1.5 border-amber-500/40 bg-background/80 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+            >
+              <Icon
+                name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
+                className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
+              />
+              AI tự xếp lại
+            </Button>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {replanOpen && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="mt-3 space-y-2 overflow-hidden border-t border-amber-500/20 pt-3"
+              >
+                {needsReplan.map((task: any) => (
+                  <div
+                    key={task.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/70 px-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openItemDetail(task.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <p className="truncate text-sm font-medium">{task.title}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {smartDate(task.dueDate)}
+                        {task.durationMinutes ? ` · ${task.durationMinutes}m` : ""}
+                      </p>
+                    </button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={updateItem.isPending}
+                      onClick={() => handleSnoozeTomorrow(task)}
+                      className="h-7 shrink-0 gap-1 text-xs text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                    >
+                      <Icon name="ArrowRight" className="h-3 w-3" />
+                      Tomorrow
+                    </Button>
+                  </div>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Stat pills */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <button onClick={() => setView("inbox")} className="text-left">
           <StatPill label="In inbox" value={stats?.inboxCount ?? "—"} color="#f59e0b" icon="Inbox" />
         </button>
-        <button onClick={() => setView("calendar")} className="text-left">
+        <button onClick={() => setView("agenda")} className="text-left">
           <StatPill label="Due today" value={stats?.tasksToday ?? "—"} color="#10b981" icon="CalendarClock" />
         </button>
-        <button onClick={() => setView("calendar")} className="text-left">
-          <StatPill label="Overdue" value={stats?.tasksOverdue ?? "—"} color="#f43f5e" icon="AlertTriangle" />
+        <button onClick={() => setReplanOpen((v) => !v)} className="text-left">
+          <StatPill label="Needs re-plan" value={needsReplan.length} color="#f59e0b" icon="RefreshCw" />
         </button>
         <button onClick={() => setView("projects")} className="text-left">
           <StatPill label="Active projects" value={stats?.activeProjects ?? "—"} color="#06b6d4" icon="FolderKanban" />
@@ -222,30 +360,25 @@ export function DashboardView() {
             title="Today's focus"
             icon="Target"
             action={
-              <Button variant="ghost" size="sm" onClick={() => openItemEditor({ type: "task" })}>
-                <Icon name="Plus" className="mr-1 h-3.5 w-3.5" /> Add task
-              </Button>
+              <div className="flex items-center gap-1">
+                <Button variant="ghost" size="sm" onClick={() => setView("agenda")}>
+                  <Icon name="CalendarRange" className="mr-1 h-3.5 w-3.5" /> Time Blocks
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => openItemEditor({ type: "task" })}>
+                  <Icon name="Plus" className="mr-1 h-3.5 w-3.5" /> Add task
+                </Button>
+              </div>
             }
           >
-            {tasksToday.length === 0 && overdue.length === 0 && upcoming.length === 0 ? (
+            {tasksToday.length === 0 && upcoming.length === 0 ? (
               <EmptyState
                 icon="Coffee"
                 title="Nothing scheduled today"
-                description="A clear calendar is a gift. Capture a thought or plan something meaningful."
+                description="A clear calendar is a gift. Capture a thought or ask AI Trợ lý to plan your day."
                 action={{ label: "Quick Capture", onClick: () => setQuickCaptureOpen(true) }}
               />
             ) : (
               <div className="space-y-4">
-                {overdue.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-rose-500">Overdue</p>
-                    <div className="space-y-2">
-                      {overdue.slice(0, 4).map((t) => (
-                        <ItemCard key={t.id} item={t} showProject onClick={() => openItemDetail(t.id)} />
-                      ))}
-                    </div>
-                  </div>
-                )}
                 {tasksToday.length > 0 && (
                   <div>
                     <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-500">Today</p>
@@ -277,7 +410,11 @@ export function DashboardView() {
             action={<Button variant="ghost" size="sm" onClick={() => setView("projects")}>View all</Button>}
           >
             {projects.length === 0 ? (
-              <EmptyState icon="FolderPlus" title="No active projects" description="Create a thread to unify related tasks, notes, and journal entries." />
+              <EmptyState
+                icon="FolderPlus"
+                title="No active projects"
+                description="Create a thread to unify related tasks, notes, and journal entries."
+              />
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {projects.map((p) => (
@@ -289,7 +426,10 @@ export function DashboardView() {
                     <div className="flex items-center gap-2">
                       <span className="h-3 w-3 rounded-full" style={{ background: p.color }} />
                       <span className="flex-1 truncate text-sm font-semibold">{p.name}</span>
-                      <Icon name="ArrowUpRight" className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                      <Icon
+                        name="ArrowUpRight"
+                        className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                      />
                     </div>
                     <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{p.description || "No description"}</p>
                     <div className="mt-3">
@@ -305,64 +445,65 @@ export function DashboardView() {
             )}
           </SectionCard>
 
-          {/* Bottom row: Life balance + Habits side by side */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            {/* Habits */}
-            {stats?.habitStats && stats.habitStats.length > 0 && (
-              <SectionCard title="Habits this week" icon="Repeat">
-                <div className="space-y-2.5">
-                  {stats.habitStats.slice(0, 4).map((h: any) => (
-                    <div key={h.id}>
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <span className="truncate font-medium">{h.title}</span>
-                        <span className="ml-2 flex-shrink-0 text-muted-foreground">{h.doneThisWeek}/7</span>
-                      </div>
-                      <div className="flex gap-1">
-                        {Array.from({ length: 7 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className="h-2 flex-1 rounded-full"
-                            style={{ background: i < h.doneThisWeek ? "#10b981" : "var(--muted)" }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </SectionCard>
-            )}
-
-            {/* Life balance */}
-            <SectionCard title="Life balance" icon="Scale">
-              <div className="space-y-1.5">
-                {DOMAINS.map((d) => {
-                  const count = stats?.byDomain?.find((b: any) => b.domain === d.key)?.count || 0;
-                  const max = Math.max(1, ...(stats?.byDomain?.map((b: any) => b.count) || [1]));
-                  return (
-                    <div key={d.key} className="flex items-center gap-2">
-                      <span className="w-16 truncate text-[10px] text-muted-foreground">{d.short}</span>
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{ width: `${(count / max) * 100}%`, background: d.color }}
-                        />
-                      </div>
-                      <span className="w-5 text-right text-[10px] tabular-nums text-muted-foreground">{count}</span>
-                    </div>
-                  );
-                })}
+          {/* Habits with 1-tap inline check-off */}
+          {stats?.habitStats && stats.habitStats.length > 0 && (
+            <SectionCard title="Habits this week" icon="Repeat">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {stats.habitStats.slice(0, 6).map((h: any) => (
+                  <DashboardHabitRow
+                    key={h.id}
+                    habit={h}
+                    todayKey={todayKey}
+                    onOpen={() => openItemDetail(h.id)}
+                  />
+                ))}
               </div>
             </SectionCard>
-          </div>
+          )}
         </div>
 
-        {/* Right sidebar — quick actions and reminders */}
+        {/* Right sidebar — streamlined 4-Domain Pulse, Mood, Reflection */}
         <div className="space-y-4">
+          {/* 4-Domain Pulse Strip */}
+          <SectionCard title="4-Domain Pulse" icon="Compass">
+            <div className="grid grid-cols-2 gap-2">
+              {DOMAINS.map((d) => {
+                const count = stats?.byDomain?.find((b: any) => b.domain === d.key)?.count || 0;
+                const isFinance = d.key === "finance";
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() => setView(d.key)}
+                    className="group rounded-xl border border-border/60 bg-background/50 p-2.5 text-left transition-all hover:border-border hover:bg-background"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                        style={{ background: `${d.color}1a`, color: d.color }}
+                      >
+                        <Icon name={d.icon} className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="truncate text-xs font-semibold">{d.short}</span>
+                    </div>
+                    <p className="mt-1.5 truncate text-[11px] font-medium tabular-nums text-muted-foreground">
+                      {isFinance ? financePulseText : `${count} active items`}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </SectionCard>
+
           {/* Mood check-in */}
           <MoodCheckIn />
 
           {/* Review prompt */}
-          <SectionCard title="Reflection" icon="NotebookPen" className="bg-gradient-to-br from-violet-500/10 to-fuchsia-500/5">
+          <SectionCard
+            title="Reflection"
+            icon="NotebookPen"
+            className="bg-gradient-to-br from-violet-500/10 to-fuchsia-500/5"
+          >
             {reviewAge > 1 ? (
               <div>
                 <p className="text-sm">
@@ -385,31 +526,6 @@ export function DashboardView() {
               </div>
             )}
           </SectionCard>
-
-          {/* Week finance */}
-          {stats?.week && (stats.week.income > 0 || stats.week.expense > 0) && (
-            <SectionCard title="This week" icon="Wallet">
-              <div className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-lg bg-emerald-500/10 p-2.5">
-                  <p className="text-[9px] uppercase tracking-wide text-emerald-600">Income</p>
-                  <p className="mt-0.5 text-base font-bold text-emerald-600">{formatCurrency(stats.week.income, currency)}</p>
-                </div>
-                <div className="rounded-lg bg-rose-500/10 p-2.5">
-                  <p className="text-[9px] uppercase tracking-wide text-rose-500">Expenses</p>
-                  <p className="mt-0.5 text-base font-bold text-rose-500">{formatCurrency(stats.week.expense, currency)}</p>
-                </div>
-              </div>
-            </SectionCard>
-          )}
-
-          {/* Follow-up reminders */}
-          <FollowUpDue />
-
-          {/* On this day */}
-          <OnThisDay />
-
-          {/* Reading list */}
-          <ReadingTracker />
         </div>
       </div>
     </div>

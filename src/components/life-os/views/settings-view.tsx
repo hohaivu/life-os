@@ -2,6 +2,12 @@
 
 import { useState, useEffect } from "react";
 import { useLifeOS } from "@/store/life-os";
+import {
+  useSlackStatus,
+  useGoogleCalendarStatus,
+  useSyncGoogleCalendar,
+  useDisconnectGoogleCalendar,
+} from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -12,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
+import { fmtDate } from "@/lib/dates";
 import QRCode from "qrcode";
 import { useTheme } from "next-themes";
 import { requestNotificationPermission, sendNotification } from "../notifications";
@@ -56,6 +63,20 @@ export function SettingsView() {
   const [qrLoginUrl, setQrLoginUrl] = useState("");
   const [qrLoginToken, setQrLoginToken] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
+
+  const { data: slackStatus } = useSlackStatus();
+  const { data: googleStatus } = useGoogleCalendarStatus();
+  const syncGoogle = useSyncGoogleCalendar();
+  const disconnectGoogle = useDisconnectGoogleCalendar();
+
+  function copyText(text: string, label: string) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(
+        () => notify.success(`Copied ${label}`),
+        () => notify.error("Copy failed"),
+      );
+    }
+  }
 
   useEffect(() => {
     fetch("/api/auth/session").then(r => r.json()).then(d => setEmail(d.email || ""));
@@ -312,50 +333,74 @@ export function SettingsView() {
                 <Select value={prefs?.aiProvider || "z-ai-sdk"} onValueChange={(v) => updatePrefs({ aiProvider: v })}>
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="z-ai-sdk">Z.AI SDK (default, free)</SelectItem>
-                    <SelectItem value="openai-compatible">OpenAI-compatible (OpenAI, Groq, Together, etc.)</SelectItem>
+                    <SelectItem value="google">Google Gemini (AI SDK)</SelectItem>
+                    <SelectItem value="openai">OpenAI (AI SDK)</SelectItem>
+                    <SelectItem value="anthropic">Anthropic Claude (AI SDK)</SelectItem>
+                    <SelectItem value="openai-compatible">OpenAI-compatible (Groq, Together, Ollama, etc.)</SelectItem>
+                    <SelectItem value="z-ai-sdk">Z.AI SDK (built-in)</SelectItem>
                     <SelectItem value="custom">Custom endpoint</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="mt-1 text-[10px] text-muted-foreground">
+                  {prefs?.aiProvider === "google" && "Uses Google Gemini via Vercel AI SDK. Default model: gemini-2.5-flash."}
+                  {prefs?.aiProvider === "openai" && "Uses OpenAI via Vercel AI SDK. Default model: gpt-4o-mini."}
+                  {prefs?.aiProvider === "anthropic" && "Uses Anthropic Claude via Vercel AI SDK. Default model: claude-sonnet-4-5."}
                   {prefs?.aiProvider === "z-ai-sdk" && "Uses the built-in z-ai-web-dev-sdk. No configuration needed."}
                   {prefs?.aiProvider === "openai-compatible" && "Works with any OpenAI-compatible API. Enter your API key and base URL below."}
                   {prefs?.aiProvider === "custom" && "Enter a custom API endpoint, key, and model name."}
                 </p>
               </div>
 
-              {(prefs?.aiProvider === "openai-compatible" || prefs?.aiProvider === "custom") && (
+              {prefs?.aiProvider && prefs.aiProvider !== "z-ai-sdk" && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3 rounded-lg border border-border/40 p-3">
                   <div>
                     <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">API Key {prefs?.hasApiKey && "(saved)"}</Label>
                     <Input
                       type="password"
                       value={aiApiKeyDraft}
-                      placeholder={prefs?.hasApiKey ? "•••••••• (saved)" : "sk-..."}
+                      placeholder={
+                        prefs?.hasApiKey
+                          ? "•••••••• (saved)"
+                          : prefs?.aiProvider === "google"
+                            ? "AIza..."
+                            : prefs?.aiProvider === "anthropic"
+                              ? "sk-ant-..."
+                              : "sk-..."
+                      }
                       onChange={(e) => setAiApiKeyDraft(e.target.value)}
                       className="h-9"
                     />
                   </div>
-                  <div>
-                    <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">Base URL</Label>
-                    <Input
-                      value={aiBaseUrlDraft}
-                      onChange={(e) => setAiBaseUrlDraft(e.target.value)}
-                      placeholder="https://api.openai.com/v1"
-                      className="h-9"
-                    />
-                  </div>
+                  {(prefs?.aiProvider === "openai-compatible" || prefs?.aiProvider === "custom") && (
+                    <div>
+                      <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">Base URL</Label>
+                      <Input
+                        value={aiBaseUrlDraft}
+                        onChange={(e) => setAiBaseUrlDraft(e.target.value)}
+                        placeholder="https://api.openai.com/v1"
+                        className="h-9"
+                      />
+                    </div>
+                  )}
                   <div>
                     <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">Model</Label>
                     <Input
                       value={aiModelDraft}
                       onChange={(e) => setAiModelDraft(e.target.value)}
-                      placeholder="gpt-4o-mini"
+                      placeholder={
+                        prefs?.aiProvider === "google"
+                          ? "gemini-2.5-flash"
+                          : prefs?.aiProvider === "anthropic"
+                            ? "claude-sonnet-4-5"
+                            : "gpt-4o-mini"
+                      }
                       className="h-9"
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <p className="text-[10px] text-muted-foreground">Works with: OpenAI, Groq, Together AI, Anyscale, Ollama, LM Studio, and any OpenAI-compatible API.</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      Model hints: gemini-2.5-flash, gpt-4o-mini, claude-sonnet-4-5.
+                    </p>
                     <Button size="sm" onClick={saveAiSettings} disabled={savingAi} className="shrink-0 gap-1.5">
                       <Icon name={savingAi ? "Loader2" : "Save"} className={`h-3.5 w-3.5 ${savingAi ? "animate-spin" : ""}`} />
                       Save AI Settings
@@ -407,36 +452,157 @@ export function SettingsView() {
         </div>
       </SectionCard>
 
-      {/* Integrations (Phase 2 / Phase 3) */}
+      {/* Integrations (Slack & Google Calendar) */}
       <SectionCard title="Integrations" icon="Plug">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 p-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500">
-                <Icon name="MessageSquare" className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-sm font-medium">Slack Assistant</p>
-                <p className="text-[11px] text-muted-foreground">Two-way capture, daily briefings, and HITL confirmations</p>
+        <div className="space-y-4">
+          {/* Slack Assistant */}
+          <div className="rounded-xl border border-border/50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-500/10 text-violet-500">
+                  <Icon name="MessageSquare" className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium">Slack Assistant</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Two-way capture, daily briefings, and HITL confirmations
+                  </p>
+                </div>
               </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${
+                  slackStatus?.configured
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {slackStatus?.configured ? "Configured" : "Not configured"}
+              </span>
             </div>
-            <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Phase 2 · Not connected
-            </span>
+
+            {slackStatus && (
+              <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className={`rounded-md px-2 py-0.5 ${slackStatus.hasBotToken ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+                    Bot Token: {slackStatus.hasBotToken ? "OK" : "Missing"}
+                  </span>
+                  <span className={`rounded-md px-2 py-0.5 ${slackStatus.hasSigningSecret ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+                    Signing Secret: {slackStatus.hasSigningSecret ? "OK" : "Missing"}
+                  </span>
+                  <span className={`rounded-md px-2 py-0.5 ${slackStatus.hasAllowedUser ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}>
+                    Allowed User: {slackStatus.hasAllowedUser ? "OK" : "Missing"}
+                  </span>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]">
+                    <span className="truncate font-mono text-muted-foreground">
+                      {slackStatus.eventsUrl || "/api/slack/events"}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[10px]"
+                      onClick={() => copyText(slackStatus.eventsUrl || "/api/slack/events", "Events URL")}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]">
+                    <span className="truncate font-mono text-muted-foreground">
+                      {slackStatus.interactionsUrl || "/api/slack/interactions"}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-[10px]"
+                      onClick={() => copyText(slackStatus.interactionsUrl || "/api/slack/interactions", "Interactions URL")}
+                    >
+                      Copy
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/40 p-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-500">
-                <Icon name="Calendar" className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-sm font-medium">Google Calendar</p>
-                <p className="text-[11px] text-muted-foreground">Two-way event & time-block synchronization</p>
+
+          {/* Google Calendar */}
+          <div className="rounded-xl border border-border/50 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/10 text-cyan-500">
+                  <Icon name="Calendar" className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium">Google Calendar</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {googleStatus?.connected
+                      ? `Calendar: ${googleStatus.calendarId || "primary"}${
+                          googleStatus.lastSyncedAt
+                            ? ` · Last synced ${fmtDate(googleStatus.lastSyncedAt, "MMM d, HH:mm")}`
+                            : ""
+                        }`
+                      : "Two-way event & time-block synchronization"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {googleStatus?.connected ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={syncGoogle.isPending}
+                      onClick={() =>
+                        syncGoogle.mutate(undefined, {
+                          onSuccess: (d) =>
+                            notify.success("Google Calendar synced", `Pulled ${d.pulled}, pushed ${d.pushed}`),
+                          onError: (e: any) => notify.error(e?.message || "Sync failed"),
+                        })
+                      }
+                      className="h-8 gap-1.5 text-xs"
+                    >
+                      <Icon
+                        name={syncGoogle.isPending ? "Loader2" : "RefreshCw"}
+                        className={`h-3.5 w-3.5 ${syncGoogle.isPending ? "animate-spin" : ""}`}
+                      />
+                      Sync Now
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={disconnectGoogle.isPending}
+                      onClick={() =>
+                        disconnectGoogle.mutate(undefined, {
+                          onSuccess: () => notify.success("Google Calendar disconnected"),
+                          onError: (e: any) => notify.error(e?.message || "Disconnect failed"),
+                        })
+                      }
+                      className="h-8 text-xs text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
+                    >
+                      Disconnect
+                    </Button>
+                  </>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    {googleStatus && !googleStatus.configured && (
+                      <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        OAuth env missing
+                      </span>
+                    )}
+                    <Button asChild size="sm" className="h-8 gap-1.5 text-xs">
+                      <a href="/api/integrations/google/connect">
+                        <Icon name="Link" className="h-3.5 w-3.5" />
+                        Connect Google Calendar
+                      </a>
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
-            <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Phase 3 · Not connected
-            </span>
           </div>
         </div>
       </SectionCard>
