@@ -36,7 +36,7 @@ export interface LifeItemLike {
   habitLogs?: LifeItemHabitLogLike[];
 }
 
-function toIsoOrNull(value: Date | string | null | undefined): string | null {
+export function toIsoOrNull(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString();
@@ -161,6 +161,26 @@ export function parseIsoDateInput(
     throw new Error(`Invalid date for '${fieldName}': ${value}`);
   }
   return parsed;
+}
+
+/**
+ * Compute the next `completedAt` value for a status transition.
+ * Returns `undefined` when `completedAt` should be left unchanged.
+ */
+export function completedAtForStatus(
+  next: string | undefined,
+  existing: { status: string; completedAt?: Date | string | null },
+): Date | null | undefined {
+  if (next === undefined || next === "archived") return undefined;
+  if (next === "done") {
+    if (existing.status === "done" && existing.completedAt) {
+      if (existing.completedAt instanceof Date) return existing.completedAt;
+      const parsed = new Date(existing.completedAt);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return new Date();
+  }
+  return null;
 }
 
 /**

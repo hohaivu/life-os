@@ -8,6 +8,7 @@ import {
   buildHabitMetadata,
   buildJournalMetadata,
   buildSymptomMetadata,
+  completedAtForStatus,
   findTypedItem,
   getEffectiveTimestampMs,
   getLocalAnchorUtcDate,
@@ -22,9 +23,9 @@ import {
 } from "@/lib/services/life";
 import { formatDateKeyInTimezone } from "./timezone";
 
-const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
+export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 
-const DOMAIN_PROJECT_INCLUDE = {
+export const DOMAIN_PROJECT_INCLUDE = {
   domain: { select: { key: true, name: true } },
   project: { select: { id: true, name: true } },
 } as const;
@@ -33,7 +34,7 @@ const DOMAIN_ONLY_INCLUDE = {
   domain: { select: { key: true, name: true } },
 } as const;
 
-async function archiveTypedItem(type: string, id?: string, title?: string) {
+export async function archiveTypedItem(type: string, id?: string, title?: string) {
   const existing = await findTypedItem(type, { id, title });
   if (!existing) {
     throw new Error(`${type} item not found.`);
@@ -910,12 +911,9 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
         if (args.status !== undefined) {
           updateData.status = args.status;
-          if (args.status === "done") {
-            if (existing.status !== "done" || !existing.completedAt) {
-              updateData.completedAt = new Date();
-            }
-          } else if (args.status !== "archived") {
-            updateData.completedAt = null;
+          const nextCompletedAt = completedAtForStatus(args.status, existing);
+          if (nextCompletedAt !== undefined) {
+            updateData.completedAt = nextCompletedAt;
           }
         }
 

@@ -11,6 +11,7 @@ import {
 } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import { getLocalAnchorUtcDate, resolveCanonicalDomainId } from "@/lib/services/life";
+import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
   formatDateKeyInTimezone,
@@ -846,6 +847,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     ...buildLifeTools({ timezone }),
+    ...buildItemTools({ timezone }),
 
     saveUserMemory: tool({
       description:
