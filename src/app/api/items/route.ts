@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ok, bad, parseBody, parseListMeta, parseMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
@@ -6,16 +7,30 @@ import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_ORDER_BY = new Set([
-  "createdAt",
-  "updatedAt",
-  "dueDate",
-  "scheduledAt",
-  "startDate",
-  "timeBlockStart",
-  "priority",
-  "title",
-]);
+function buildItemOrderBy(
+  field: string | null,
+  order: Prisma.SortOrder,
+): Prisma.ItemOrderByWithRelationInput {
+  switch (field) {
+    case "updatedAt":
+      return { updatedAt: order };
+    case "dueDate":
+      return { dueDate: order };
+    case "scheduledAt":
+      return { scheduledAt: order };
+    case "startDate":
+      return { startDate: order };
+    case "timeBlockStart":
+      return { timeBlockStart: order };
+    case "priority":
+      return { priority: order };
+    case "title":
+      return { title: order };
+    case "createdAt":
+    default:
+      return { createdAt: order };
+  }
+}
 
 // GET /api/items — list with rich filtering
 export async function GET(req: NextRequest) {
@@ -23,8 +38,8 @@ export async function GET(req: NextRequest) {
   if (!auth) return bad("Unauthorized", 401);
 
   const sp = req.nextUrl.searchParams;
-  const where: any = {};
-  const andClauses: any[] = [];
+  const where: Prisma.ItemWhereInput = {};
+  const andClauses: Prisma.ItemWhereInput[] = [];
 
   const type = sp.get("type");
   if (type) where.type = type.split(",").length > 1 ? { in: type.split(",") } : type;
@@ -66,14 +81,13 @@ export async function GET(req: NextRequest) {
     where.AND = andClauses;
   }
 
-  const requestedOrderBy = sp.get("orderBy") || "createdAt";
-  const orderBy = ALLOWED_ORDER_BY.has(requestedOrderBy) ? requestedOrderBy : "createdAt";
-  const order = sp.get("order") === "asc" ? "asc" : "desc";
+  const order: Prisma.SortOrder = sp.get("order") === "asc" ? "asc" : "desc";
+  const orderByInput = buildItemOrderBy(sp.get("orderBy"), order);
   const limit = Math.min(Math.max(Number(sp.get("limit") || 200), 1), 500);
 
   const items = await db.item.findMany({
     where,
-    orderBy: { [orderBy]: order },
+    orderBy: orderByInput,
     take: limit,
     include: {
       tags: { include: { tag: true } },
@@ -82,7 +96,7 @@ export async function GET(req: NextRequest) {
     },
   });
 
-  return ok({ items: parseListMeta(items as any[]) });
+  return ok({ items: parseListMeta(items) });
 }
 
 // POST /api/items — create
@@ -90,7 +104,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody(req);
+  const body = await parseBody<unknown>(req);
   const parsed = createItemSchema.safeParse(body);
   if (!parsed.success) {
     return bad(parsed.error.issues[0]?.message || "Invalid item payload", 400);
@@ -129,5 +143,5 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  return ok(parseMeta(item as any));
+  return ok(parseMeta(item));
 }

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { ok, bad } from "@/lib/api";
+import { ok, bad, parseJsonObject, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import type { FinanceMetadata, HabitMetadata } from "@/types/life-os";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
   fourteenDaysAgo.setDate(now.getDate() - 13);
   fourteenDaysAgo.setHours(0, 0, 0, 0);
   const habitMatrix = habits.map((h) => {
-    const meta = h.metadata ? safeParse(h.metadata) : {};
+    const meta = parseJsonObject<HabitMetadata>(h.metadata);
     const logSet = new Set(
       h.habitLogs.filter((l) => l.date >= fourteenDaysAgo).map((l) => new Date(l.date).toISOString().slice(0, 10)),
     );
@@ -60,16 +61,16 @@ export async function GET(req: Request) {
     return {
       id: h.id,
       title: h.title,
-      target: meta.target,
-      unit: meta.unit,
-      streak: meta.streak || 0,
+      target: meta?.target,
+      unit: meta?.unit,
+      streak: meta?.streak || 0,
       consistency: Math.round((days.filter((d) => d.done).length / 14) * 100),
       days,
     };
   });
 
   // finance summary
-  const financeItems = finances.map((f) => ({ ...f, metadata: f.metadata ? safeParse(f.metadata) : {} }));
+  const financeItems = parseListMeta<(typeof finances)[number], FinanceMetadata>(finances);
   const income = financeItems.filter((f) => f.metadata?.kind === "income").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
   const expenses = financeItems.filter((f) => f.metadata?.kind === "expense").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
   const subscriptions = financeItems
@@ -152,12 +153,4 @@ export async function GET(req: Request) {
     projectHealth,
     reviewCount: reviews.length,
   });
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return {};
-  }
 }

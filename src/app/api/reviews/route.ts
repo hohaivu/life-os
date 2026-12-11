@@ -1,5 +1,6 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseBody, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createReviewSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -12,8 +13,9 @@ export async function GET(req: NextRequest) {
   if (!auth) return bad("Unauthorized", 401);
 
   const sp = req.nextUrl.searchParams;
-  const where: any = {};
-  if (sp.get("type")) where.type = sp.get("type");
+  const where: Prisma.ReviewWhereInput = {};
+  const typeParam = sp.get("type");
+  if (typeParam) where.type = typeParam;
   const reviews = await db.review.findMany({
     where,
     orderBy: { date: "desc" },
@@ -21,7 +23,7 @@ export async function GET(req: NextRequest) {
   });
   const parsed = reviews.map((r) => ({
     ...r,
-    priorities: r.priorities ? safeParse(r.priorities) : null,
+    priorities: parseStringArray(r.priorities),
   }));
   return ok({ reviews: parsed });
 }
@@ -31,7 +33,7 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody(req);
+  const body = await parseBody<unknown>(req);
   const parsed = createReviewSchema.safeParse(body);
   if (!parsed.success) {
     return bad(parsed.error.issues[0]?.message || "Invalid review payload", 400);
@@ -50,13 +52,8 @@ export async function POST(req: NextRequest) {
         : null,
     },
   });
-  return ok(review);
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return [];
-  }
+  return ok({
+    ...review,
+    priorities: parseStringArray(review.priorities),
+  });
 }

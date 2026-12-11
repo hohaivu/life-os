@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { ok, bad, parseBody, generateTOTPSecret, generateOTPAuthURL, verifyTOTP } from "@/lib/auth-utils";
 import { requireAuth } from "@/lib/auth";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
+import { setup2faSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -19,16 +20,19 @@ export async function POST(req: NextRequest) {
     return bad("Two-factor verification required", 401);
   }
 
-  const body = await parseBody(req);
-  const { action } = body;
+  const rawBody = await parseBody<unknown>(req);
+  const parsed = setup2faSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "Invalid 2FA setup payload");
+  }
+  const { action, token } = parsed.data;
 
   if (action === "confirm") {
-    const { token } = body;
     if (!token) return bad("Verification code is required");
     if (!user.totpSecret) return bad("No TOTP secret found. Please generate a new QR code.");
 
     const plainSecret = decryptSecret(user.totpSecret);
-    const valid = verifyTOTP(String(token), plainSecret);
+    const valid = verifyTOTP(token, plainSecret);
     if (!valid) return bad("Invalid code. Please try again.", 401);
 
     await db.user.update({

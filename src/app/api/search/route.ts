@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ok, bad, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
   const q = sp.get("q") || "";
   if (!q.trim()) return ok({ items: [], projects: [], tags: [] });
 
-  const itemAnd: any[] = [
+  const itemAnd: Prisma.ItemWhereInput[] = [
     {
       OR: [
         { title: { contains: q, mode: "insensitive" } },
@@ -55,5 +56,5 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
-  return ok({ items: parseListMeta(items as any[]), projects, tags });
+  return ok({ items: parseListMeta(items), projects, tags });
 }

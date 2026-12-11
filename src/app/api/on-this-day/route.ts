@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseMeta } from "@/lib/api";
+import { ok, bad, parseMeta, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       return d.getMonth() === month && d.getDate() === date &&
         !(d.getFullYear() === now.getFullYear());
     })
-    .map((j) => parseMeta(j as any));
+    .map((j) => parseMeta(j));
 
   const sameDayReviews = reviews
     .filter((r) => {
@@ -53,7 +53,7 @@ export async function GET(req: Request) {
     })
     .map((r) => ({
       ...r,
-      priorities: r.priorities ? safeParse(r.priorities) : null,
+      priorities: parseStringArray(r.priorities),
     }));
 
   const completedOnDay = await db.item.findMany({
@@ -72,26 +72,21 @@ export async function GET(req: Request) {
       return d.getMonth() === month && d.getDate() === date &&
         !(d.getFullYear() === now.getFullYear());
     })
-    .map((i) => parseMeta(i as any));
+    .map((i) => parseMeta(i));
+
+  const hasMatches =
+    sameDayJournals.length > 0 || sameDayReviews.length > 0 || sameDayCompleted.length > 0;
 
   return ok({
     journals: sameDayJournals,
     reviews: sameDayReviews,
     completed: sameDayCompleted,
-    yearsAgo: sameDayJournals.length || sameDayReviews.length || sameDayCompleted.length
+    yearsAgo: hasMatches
       ? Math.min(
-          ...sameDayJournals.map((j: any) => now.getFullYear() - new Date(j.scheduledAt || j.createdAt).getFullYear()),
-          ...sameDayReviews.map((r: any) => now.getFullYear() - new Date(r.date).getFullYear()),
-          ...sameDayCompleted.map((c: any) => now.getFullYear() - new Date(c.completedAt).getFullYear()),
+          ...sameDayJournals.map((j) => now.getFullYear() - new Date(j.scheduledAt ?? j.createdAt).getFullYear()),
+          ...sameDayReviews.map((r) => now.getFullYear() - new Date(r.date).getFullYear()),
+          ...sameDayCompleted.map((c) => now.getFullYear() - new Date(c.completedAt ?? c.createdAt).getFullYear()),
         )
       : 0,
   });
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return [];
-  }
 }

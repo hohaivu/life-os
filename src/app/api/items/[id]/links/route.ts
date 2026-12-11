@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { createLinkSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -27,12 +28,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody(req);
-  if (!body.toId) return bad("toId is required");
+  const rawBody = await parseBody<unknown>(req);
+  const parsed = createLinkSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "toId is required", 400);
+  }
+  const linkType = parsed.data.type || "related";
   const link = await db.link.upsert({
-    where: { fromId_toId_type: { fromId: id, toId: body.toId, type: body.type || "related" } },
-    update: { note: body.note },
-    create: { fromId: id, toId: body.toId, type: body.type || "related", note: body.note },
+    where: { fromId_toId_type: { fromId: id, toId: parsed.data.toId, type: linkType } },
+    update: { note: parsed.data.note },
+    create: { fromId: id, toId: parsed.data.toId, type: linkType, note: parsed.data.note },
   });
   return ok(link);
 }

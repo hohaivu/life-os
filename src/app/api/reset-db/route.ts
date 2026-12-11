@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getErrorMessage } from "@/lib/api";
 import { ok, bad } from "@/lib/auth-utils";
 import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     await db.setting.deleteMany();
 
     return ok({ success: true, message: "All data cleared. Users preserved." });
-  } catch (e: any) {
-    return bad(`Reset failed: ${e.message}`, 500);
+  } catch (e: unknown) {
+    return bad(`Reset failed: ${getErrorMessage(e)}`, 500);
   }
 }

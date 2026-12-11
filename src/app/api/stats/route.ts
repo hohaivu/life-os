@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { ok, bad } from "@/lib/api";
+import { ok, bad, parseJsonObject, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import type { FinanceMetadata, HabitMetadata } from "@/types/life-os";
 
 export const dynamic = "force-dynamic";
 
@@ -50,14 +51,14 @@ export async function GET(req: Request) {
   ]);
 
   const habitStats = habits.map((h) => {
-    const meta = h.metadata ? safeParse(h.metadata) : {};
+    const meta = parseJsonObject<HabitMetadata>(h.metadata);
     return {
       id: h.id,
       title: h.title,
-      target: meta.target,
-      unit: meta.unit,
+      target: meta?.target,
+      unit: meta?.unit,
       doneThisWeek: h.habitLogs.length,
-      streak: meta.streak || 0,
+      streak: meta?.streak || 0,
     };
   });
 
@@ -72,7 +73,7 @@ export async function GET(req: Request) {
 
   const byType = itemsByType.map((g) => ({ type: g.type, count: g._count }));
 
-  const weekFinance = upcomingFinance.map((f) => safeParseItem(f));
+  const weekFinance = parseListMeta<(typeof upcomingFinance)[number], FinanceMetadata>(upcomingFinance);
   const weekExpense = weekFinance.filter((f) => f.metadata?.kind === "expense").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
   const weekIncome = weekFinance.filter((f) => f.metadata?.kind === "income").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
 
@@ -90,15 +91,4 @@ export async function GET(req: Request) {
     reviewCount: reviews.length,
     week: { income: weekIncome, expense: weekExpense },
   });
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return {};
-  }
-}
-function safeParseItem(i: any) {
-  return { ...i, metadata: i.metadata ? safeParse(i.metadata) : null };
 }

@@ -1,21 +1,24 @@
 import { db } from "@/lib/db";
 import { ok, bad, parseBody, verifyPassword, createSession } from "@/lib/auth-utils";
 import { buildSessionCookie } from "@/lib/auth";
+import { loginSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 // POST /api/auth/login
 export async function POST(req: NextRequest) {
-  const body = await parseBody(req);
-  const { email, password } = body;
+  const rawBody = await parseBody<unknown>(req);
+  const parsed = loginSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "Email and password are required");
+  }
+  const { email, password } = parsed.data;
 
-  if (!email || !password) return bad("Email and password are required");
-
-  const user = await db.user.findUnique({ where: { email: String(email).toLowerCase() } });
+  const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
   if (!user) return bad("Invalid email or password", 401);
 
-  const valid = await verifyPassword(String(password), user.passwordHash);
+  const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) return bad("Invalid email or password", 401);
 
   // If user has 2FA enabled AND verified, require verification

@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     },
   });
   if (!item) return notFound();
-  return ok(parseMeta(item as any));
+  return ok(parseMeta(item));
 }
 
 // PATCH /api/items/[id]
@@ -33,7 +33,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody(req);
+  const body = await parseBody<unknown>(req);
   const parsed = updateItemSchema.safeParse(body);
   if (!parsed.success) {
     return bad(parsed.error.issues[0]?.message || "Invalid item update payload", 400);
@@ -86,7 +86,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     }
   }
 
-  return ok(parseMeta(item as any));
+  return ok(parseMeta(item));
 }
 
 // DELETE /api/items/[id]

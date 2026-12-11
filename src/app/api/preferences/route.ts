@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { parseJsonObject } from "@/lib/api";
 import { ok, bad, parseBody } from "@/lib/auth-utils";
 import { requireAuth, type AuthContext } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
@@ -19,6 +20,8 @@ const DEFAULT_PREFS = {
   currency: "VND",
 };
 
+type StoredPrefs = typeof DEFAULT_PREFS & { timezone?: string };
+
 async function resolvePrefsId(auth: AuthContext): Promise<string> {
   if (auth.via === "session") {
     return `prefs-${auth.userId}`;
@@ -37,7 +40,8 @@ export async function GET(req: NextRequest) {
 
   const prefsId = await resolvePrefsId(auth);
   const setting = await db.setting.findUnique({ where: { id: prefsId } });
-  const prefs = setting ? { ...DEFAULT_PREFS, ...JSON.parse(setting.value) } : DEFAULT_PREFS;
+  const saved = parseJsonObject<Partial<StoredPrefs>>(setting?.value);
+  const prefs: StoredPrefs = saved ? { ...DEFAULT_PREFS, ...saved } : DEFAULT_PREFS;
 
   const { aiApiKey, ...safePrefs } = prefs;
   return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
@@ -48,7 +52,7 @@ export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody(req);
+  const rawBody = await parseBody<unknown>(req);
   const parsed = updatePreferencesSchema.safeParse(rawBody);
   if (!parsed.success) {
     return bad(parsed.error.issues[0]?.message || "Invalid preferences payload", 400);
@@ -56,7 +60,8 @@ export async function PATCH(req: NextRequest) {
 
   const prefsId = await resolvePrefsId(auth);
   const existing = await db.setting.findUnique({ where: { id: prefsId } });
-  const current = existing ? { ...DEFAULT_PREFS, ...JSON.parse(existing.value) } : { ...DEFAULT_PREFS };
+  const savedExisting = parseJsonObject<Partial<StoredPrefs>>(existing?.value);
+  const current: StoredPrefs = savedExisting ? { ...DEFAULT_PREFS, ...savedExisting } : { ...DEFAULT_PREFS };
 
   const { aiApiKey: incomingKey, ...restData } = parsed.data;
   const merged = { ...current, ...restData };

@@ -8,6 +8,7 @@ import {
   createSession,
 } from "@/lib/auth-utils";
 import { buildSessionCookie, requireAuth } from "@/lib/auth";
+import { qrLoginSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -25,26 +26,34 @@ async function cleanupExpiredQrTokens() {
 export async function POST(req: NextRequest) {
   await cleanupExpiredQrTokens();
 
-  const body = await parseBody(req);
-  const { email, password, action } = body;
+  const rawBody = await parseBody<Record<string, unknown>>(req);
+  const parsed = qrLoginSchema.safeParse({
+    action: rawBody.action || undefined,
+    token: rawBody.token || undefined,
+    email: rawBody.email || undefined,
+    password: rawBody.password || undefined,
+  });
+  if (!parsed.success) {
+    return bad(parsed.error.issues[0]?.message || "Invalid QR login payload");
+  }
+  const { email, password, action, token: confirmToken } = parsed.data;
 
   // Phone confirming QR login — unconditionally require valid email + password
   if (action === "confirm") {
-    const { token, email: confirmEmail, password: confirmPassword } = body;
-    if (!token) return bad("Token is required");
-    if (!confirmEmail || !confirmPassword) {
+    if (!confirmToken) return bad("Token is required");
+    if (!email || !password) {
       return bad("Email and password are required", 401);
     }
 
     const user = await db.user.findUnique({
-      where: { email: String(confirmEmail).toLowerCase() },
+      where: { email: email.toLowerCase() },
     });
     if (!user) return bad("Invalid credentials", 401);
 
-    const valid = await verifyPassword(String(confirmPassword), user.passwordHash);
+    const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) return bad("Invalid credentials", 401);
 
-    const entry = await db.qrLoginToken.findUnique({ where: { token: String(token) } });
+    const entry = await db.qrLoginToken.findUnique({ where: { token: confirmToken } });
     if (!entry) return bad("Invalid or expired token", 404);
 
     if (entry.expiresAt.getTime() < Date.now()) {
@@ -78,10 +87,10 @@ export async function POST(req: NextRequest) {
     userEmail = auth.email;
   } else {
     const user = await db.user.findUnique({
-      where: { email: String(email).toLowerCase() },
+      where: { email: email.toLowerCase() },
     });
     if (!user) return bad("Invalid email or password", 401);
-    const valid = await verifyPassword(String(password), user.passwordHash);
+    const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) return bad("Invalid email or password", 401);
     userId = user.id;
     userEmail = user.email;
