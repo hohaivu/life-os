@@ -8,6 +8,30 @@ import { defineConfig } from "vite-plus";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function prismjsGlobalShim() {
+  return {
+    name: "prismjs-global-shim",
+    transform(code: string, id: string) {
+      const normalized = id.replaceAll("\\", "/");
+      const isPrismComponent =
+        normalized.includes("/prismjs/components/") &&
+        !normalized.endsWith("/prism-core.js") &&
+        !normalized.endsWith("/prism-core.min.js");
+      const isLexicalCodeImpl =
+        normalized.includes("/@lexical/code/LexicalCode.") &&
+        !normalized.endsWith("/LexicalCode.mjs");
+
+      if (isPrismComponent || isLexicalCodeImpl) {
+        return {
+          code: `import Prism from "prismjs";\nif (typeof globalThis !== "undefined") { globalThis.Prism = Prism; }\n${code}`,
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -15,6 +39,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    prismjsGlobalShim(),
     tailwindcss(),
     tanstackStart(),
     nitro({
