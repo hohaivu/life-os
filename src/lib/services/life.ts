@@ -74,6 +74,79 @@ export async function resolveCanonicalDomainId(domainKey?: string | null): Promi
 }
 
 /**
+ * Convert a persisted HabitLog `date` (stored as UTC midnight `YYYY-MM-DDT00:00:00.000Z`)
+ * back to its `YYYY-MM-DD` date key without timezone shifting.
+ */
+export function toStoredDateKey(value: Date | string): string | null {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Anchor the user's local calendar day (`YYYY-MM-DD`) to UTC midnight so
+ * HabitLog queries and 7-day consistency windows align with stored UTC date keys.
+ */
+export function getLocalAnchorUtcDate(
+  now: Date,
+  timezone: string,
+): { todayKey: string; todayUtc: Date; sevenDayWindowStartUtc: Date } {
+  const todayKey = formatDateKeyInTimezone(now, timezone);
+  const todayUtc = new Date(`${todayKey}T00:00:00.000Z`);
+  const sevenDayWindowStartUtc = new Date(todayUtc.getTime() - 6 * 86400_000);
+  return { todayKey, todayUtc, sevenDayWindowStartUtc };
+}
+
+const CONTACT_DATE_PREFIX_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].+)?$/;
+const PURE_DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Strictly validate a contact date (`YYYY-MM-DD` or ISO datetime string) before writing.
+ */
+export function validateContactDateInput(
+  value: string | undefined,
+  fieldName: string,
+): { raw: string; dateKey: string; timestampMs: number } | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  const match = CONTACT_DATE_PREFIX_RE.exec(trimmed);
+  if (!match) {
+    throw new Error(`Invalid date for '${fieldName}': ${value}`);
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utcDate.getUTCFullYear() !== year ||
+    utcDate.getUTCMonth() !== month - 1 ||
+    utcDate.getUTCDate() !== day
+  ) {
+    throw new Error(`Invalid date for '${fieldName}': ${value}`);
+  }
+
+  if (PURE_DATE_KEY_RE.test(trimmed)) {
+    return {
+      raw: trimmed,
+      dateKey: trimmed,
+      timestampMs: utcDate.getTime(),
+    };
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`Invalid date for '${fieldName}': ${value}`);
+  }
+
+  return {
+    raw: trimmed,
+    dateKey: trimmed.slice(0, 10),
+    timestampMs: parsed.getTime(),
+  };
+}
+
+/**
  * Parse an optional/nullable ISO date string for tool inputs.
  * Returns `undefined` when omitted, `null` when explicitly cleared, or a valid `Date`.
  */
@@ -92,6 +165,7 @@ export function parseIsoDateInput(
 
 /**
  * Look up an Item of a specific type by ID or exact case-insensitive title.
+ * Throws if multiple items share the same normalized title.
  */
 export async function findTypedItem(
   type: string,
@@ -119,17 +193,28 @@ export async function findTypedItem(
   }
 
   if (opts.title) {
-    const normalized = opts.title.trim().toLowerCase();
+    const trimmedTitle = opts.title.trim();
+    const normalized = trimmedTitle.toLowerCase();
     const candidates = await db.item.findMany({
       where: {
         type,
         ...(opts.includeArchived ? {} : { status: { not: "archived" } }),
+        title: { contains: trimmedTitle, mode: "insensitive" },
       },
       ...(include ? { include } : {}),
       orderBy: { updatedAt: "desc" },
-      take: 100,
     });
-    return candidates.find((item) => item.title.trim().toLowerCase() === normalized) ?? null;
+    const matches = candidates.filter((item) => item.title.trim().toLowerCase() === normalized);
+    if (matches.length > 1) {
+      const ids = matches
+        .slice(0, 5)
+        .map((m) => m.id)
+        .join(", ");
+      throw new Error(
+        `Multiple ${type} items match title "${trimmedTitle}" (${ids}). Please provide an explicit ID instead.`,
+      );
+    }
+    return matches[0] ?? null;
   }
 
   return null;
@@ -242,14 +327,9 @@ export function serializeHabit(
 
   if (!logs) return base;
 
-  const todayKey = opts.timezone ? formatDateKeyInTimezone(now, opts.timezone) : null;
-  const doneToday = todayKey
-    ? logs.some((l) => {
-        const d = l.date instanceof Date ? l.date : new Date(l.date);
-        return (
-          !Number.isNaN(d.getTime()) && formatDateKeyInTimezone(d, opts.timezone!) === todayKey
-        );
-      })
+  const anchor = opts.timezone ? getLocalAnchorUtcDate(now, opts.timezone) : null;
+  const doneToday = anchor
+    ? logs.some((l) => toStoredDateKey(l.date) === anchor.todayKey)
     : undefined;
 
   return {
@@ -257,7 +337,7 @@ export function serializeHabit(
     ...(doneToday !== undefined ? { doneToday } : {}),
     consistency7d: computeSevenDayConsistency(
       logs.map((l) => l.date),
-      now,
+      anchor ? anchor.todayUtc : now,
     ),
     recentLogs: logs.map((l) => ({
       date: toIsoOrNull(l.date),

@@ -10,7 +10,7 @@ import {
   toFinanceNumber,
 } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
-import { resolveCanonicalDomainId } from "@/lib/services/life";
+import { getLocalAnchorUtcDate, resolveCanonicalDomainId } from "@/lib/services/life";
 import { buildLifeTools } from "./life-tools";
 import {
   formatDateKeyInTimezone,
@@ -809,10 +809,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       }),
       execute: async (input) => {
         const { itemId, date, value, note } = input;
-        const dateKey =
-          date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
-            ? date.trim()
-            : formatDateKeyInTimezone(new Date(), timezone);
+        const now = new Date();
+        const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
+        const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
         const dayUtc = new Date(`${dateKey}T00:00:00.000Z`);
         const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
 
@@ -834,11 +833,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           logged = true;
         }
 
-        const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
         const recentLogs = await db.habitLog.findMany({
-          where: { itemId, date: { gte: sevenDaysAgo } },
+          where: { itemId, date: { gte: sevenDayWindowStartUtc } },
         });
-        const consistency7d = computeSevenDayConsistency(recentLogs.map((l) => l.date));
+        const consistency7d = computeSevenDayConsistency(
+          recentLogs.map((l) => l.date),
+          todayUtc,
+        );
 
         return { itemId, date: dateKey, logged, value: logged ? (value ?? 1) : 0, consistency7d };
       },

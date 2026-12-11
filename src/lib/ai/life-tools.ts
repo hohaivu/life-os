@@ -10,6 +10,7 @@ import {
   buildSymptomMetadata,
   findTypedItem,
   getEffectiveTimestampMs,
+  getLocalAnchorUtcDate,
   parseIsoDateInput,
   resolveCanonicalDomainId,
   serializeContact,
@@ -17,6 +18,7 @@ import {
   serializeJournal,
   serializeSymptom,
   serializeTask,
+  validateContactDateInput,
 } from "@/lib/services/life";
 import { formatDateKeyInTimezone } from "./timezone";
 
@@ -78,7 +80,7 @@ export function buildLifeTools(opts: { timezone: string }) {
       execute: async (args) => {
         if (args.action === "list") {
           const now = new Date();
-          const sevenDaysAgo = new Date(now.getTime() - 7 * 86400_000);
+          const { sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
           const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
           const items = await db.item.findMany({
             where: {
@@ -89,7 +91,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             include: {
               ...DOMAIN_PROJECT_INCLUDE,
               habitLogs: {
-                where: { date: { gte: sevenDaysAgo } },
+                where: { date: { gte: sevenDayWindowStartUtc } },
                 orderBy: { date: "desc" },
               },
             },
@@ -216,25 +218,37 @@ export function buildLifeTools(opts: { timezone: string }) {
           const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
           const fromDate = parseIsoDateInput(args.dateFrom, "dateFrom");
           const toDate = parseIsoDateInput(args.dateTo, "dateTo");
+          const andClauses: Prisma.ItemWhereInput[] = [];
+          if (args.query?.trim()) {
+            const q = args.query.trim();
+            andClauses.push({
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { content: { contains: q, mode: "insensitive" } },
+              ],
+            });
+          }
+          if (fromDate || toDate) {
+            const dateRange: Prisma.DateTimeFilter = {
+              ...(fromDate ? { gte: fromDate } : {}),
+              ...(toDate ? { lte: toDate } : {}),
+            };
+            andClauses.push({
+              OR: [{ scheduledAt: dateRange }, { scheduledAt: null, createdAt: dateRange }],
+            });
+          }
           const where: Prisma.ItemWhereInput = {
             type: "journal",
             status: { not: "archived" },
             ...(domainId ? { domainId } : {}),
+            ...(andClauses.length > 0 ? { AND: andClauses } : {}),
           };
-          if (args.query?.trim()) {
-            const q = args.query.trim();
-            where.OR = [
-              { title: { contains: q, mode: "insensitive" } },
-              { content: { contains: q, mode: "insensitive" } },
-            ];
-          }
 
           const limit = args.limit ?? 10;
           const rows = await db.item.findMany({
             where,
             include: DOMAIN_PROJECT_INCLUDE,
             orderBy: { createdAt: "desc" },
-            take: fromDate || toDate ? Math.max(limit * 3, 50) : limit,
           });
 
           const filtered = rows
@@ -392,26 +406,38 @@ export function buildLifeTools(opts: { timezone: string }) {
       execute: async (args) => {
         if (args.action === "list") {
           const domainId = args.domainKey ? await resolveCanonicalDomainId(args.domainKey) : null;
-          const cutoffMs = args.days ? Date.now() - args.days * 86400_000 : null;
+          const cutoffDate = args.days ? new Date(Date.now() - args.days * 86400_000) : null;
+          const cutoffMs = cutoffDate ? cutoffDate.getTime() : null;
+          const andClauses: Prisma.ItemWhereInput[] = [];
+          if (args.query?.trim()) {
+            const q = args.query.trim();
+            andClauses.push({
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { content: { contains: q, mode: "insensitive" } },
+              ],
+            });
+          }
+          if (cutoffDate) {
+            andClauses.push({
+              OR: [
+                { scheduledAt: { gte: cutoffDate } },
+                { scheduledAt: null, createdAt: { gte: cutoffDate } },
+              ],
+            });
+          }
           const where: Prisma.ItemWhereInput = {
             type: "symptom",
             status: { not: "archived" },
             ...(domainId ? { domainId } : {}),
+            ...(andClauses.length > 0 ? { AND: andClauses } : {}),
           };
-          if (args.query?.trim()) {
-            const q = args.query.trim();
-            where.OR = [
-              { title: { contains: q, mode: "insensitive" } },
-              { content: { contains: q, mode: "insensitive" } },
-            ];
-          }
 
           const limit = args.limit ?? 30;
           const rows = await db.item.findMany({
             where,
             include: DOMAIN_ONLY_INCLUDE,
             orderBy: { createdAt: "desc" },
-            take: args.minSeverity || cutoffMs ? Math.max(limit * 3, 50) : limit,
           });
 
           const symptoms = rows
@@ -587,7 +613,6 @@ export function buildLifeTools(opts: { timezone: string }) {
             where,
             include: DOMAIN_ONLY_INCLUDE,
             orderBy: { updatedAt: "desc" },
-            take: args.onlyDue || args.relationship ? Math.max(limit * 3, 50) : limit,
           });
 
           const targetRel = args.relationship?.trim().toLowerCase();
@@ -618,11 +643,13 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!args.name) {
             throw new Error("Creating a contact requires 'name'.");
           }
+          const validatedBirthday = validateContactDateInput(args.birthday, "birthday");
+          const validatedLastContact = validateContactDateInput(args.lastContact, "lastContact");
           const domainId = await resolveCanonicalDomainId("life");
           const metadata = buildContactMetadata({
             relationship: args.relationship,
-            birthday: args.birthday,
-            lastContact: args.lastContact,
+            birthday: validatedBirthday?.raw,
+            lastContact: validatedLastContact?.raw,
           });
           const created = await db.item.create({
             data: {
@@ -651,30 +678,59 @@ export function buildLifeTools(opts: { timezone: string }) {
           };
         }
 
-        const existing = await findTypedItem("contact", {
-          id: args.contactId,
-          title: args.name,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Contact not found.");
-        }
-        const existingMeta = parseItemMetadata(existing.metadata);
-
         if (args.action === "log_contact") {
-          const dateStr = args.contactedAt?.trim() || formatDateKeyInTimezone(now, timezone);
-          const datePrefix = dateStr.slice(0, 10);
-          const nextMeta = buildContactMetadata({
-            lastContact: dateStr,
-            existing: existingMeta ?? {},
+          const loggedDate = validateContactDateInput(
+            args.contactedAt !== undefined
+              ? args.contactedAt
+              : formatDateKeyInTimezone(now, timezone),
+            "contactedAt",
+          )!;
+          const existing = await findTypedItem("contact", {
+            id: args.contactId,
+            title: args.name,
+            includeArchived: true,
+            includeDomainAndProject: true,
           });
-          const updateData: Prisma.ItemUncheckedUpdateInput = {
-            metadata: JSON.stringify(nextMeta),
-          };
+          if (!existing) {
+            throw new Error("Contact not found.");
+          }
+          const existingMeta = parseItemMetadata(existing.metadata);
+
+          let existingLastMs: number | null = null;
+          if (typeof existingMeta?.lastContact === "string" && existingMeta.lastContact.trim()) {
+            try {
+              existingLastMs = validateContactDateInput(
+                existingMeta.lastContact,
+                "lastContact",
+              )!.timestampMs;
+            } catch {
+              const parsedFallback = Date.parse(existingMeta.lastContact);
+              existingLastMs = Number.isNaN(parsedFallback) ? null : parsedFallback;
+            }
+          }
+
+          const shouldUpdateLastContact =
+            existingLastMs === null || loggedDate.timestampMs >= existingLastMs;
+          const updateData: Prisma.ItemUncheckedUpdateInput = {};
+          if (shouldUpdateLastContact) {
+            const nextMeta = buildContactMetadata({
+              lastContact: loggedDate.raw,
+              existing: existingMeta ?? {},
+            });
+            updateData.metadata = JSON.stringify(nextMeta);
+          }
           if (args.note?.trim()) {
-            const logLine = `[${datePrefix}] ${args.note.trim()}`;
+            const logLine = `[${loggedDate.dateKey}] ${args.note.trim()}`;
             updateData.content = existing.content ? `${existing.content}\n${logLine}` : logLine;
           }
+
+          if (Object.keys(updateData).length === 0) {
+            return {
+              action: "log_contact",
+              contact: serializeContact(existing, now),
+            };
+          }
+
           const updated = await db.item.update({
             where: { id: existing.id },
             data: updateData,
@@ -687,20 +743,31 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
+        const validatedBirthday = validateContactDateInput(args.birthday, "birthday");
+        const validatedLastContact = validateContactDateInput(args.lastContact, "lastContact");
+        const existing = await findTypedItem("contact", {
+          id: args.contactId,
+          title: args.name,
+          includeArchived: true,
+        });
+        if (!existing) {
+          throw new Error("Contact not found.");
+        }
+        const existingMeta = parseItemMetadata(existing.metadata);
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextName = args.newName ?? (args.contactId && args.name ? args.name : undefined);
         if (nextName !== undefined) updateData.title = nextName;
         if (args.content !== undefined) updateData.content = args.content;
         if (
           args.relationship !== undefined ||
-          args.birthday !== undefined ||
-          args.lastContact !== undefined
+          validatedBirthday !== undefined ||
+          validatedLastContact !== undefined
         ) {
           updateData.metadata = JSON.stringify(
             buildContactMetadata({
               relationship: args.relationship,
-              birthday: args.birthday,
-              lastContact: args.lastContact,
+              birthday: validatedBirthday?.raw,
+              lastContact: validatedLastContact?.raw,
               existing: existingMeta ?? {},
             }),
           );
@@ -843,7 +910,13 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
         if (args.status !== undefined) {
           updateData.status = args.status;
-          updateData.completedAt = args.status === "done" ? new Date() : null;
+          if (args.status === "done") {
+            if (existing.status !== "done" || !existing.completedAt) {
+              updateData.completedAt = new Date();
+            }
+          } else if (args.status !== "archived") {
+            updateData.completedAt = null;
+          }
         }
 
         const updated = await db.item.update({
