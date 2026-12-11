@@ -23,25 +23,30 @@ import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { smartDate } from "@/lib/dates";
+import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
+import type { DashboardStatsDTO, HabitLogDTO, HabitToggleResponse, ItemDTO } from "@/types/life-os";
+
+type HabitStat = DashboardStatsDTO["habitStats"][number];
+type DomainCount = DashboardStatsDTO["byDomain"][number];
 
 function DashboardHabitRow({
   habit,
   todayKey,
   onOpen,
 }: {
-  habit: { id: string; title: string; doneThisWeek: number };
+  habit: HabitStat;
   todayKey: string;
   onOpen: () => void;
 }) {
   const { data } = useHabitLogs(habit.id);
   const toggleHabit = useToggleHabit();
 
-  const logs = data?.logs || [];
-  const doneToday = logs.some((l: any) => {
+  const logs: HabitLogDTO[] = data?.logs || [];
+  const doneToday = logs.some((l) => {
     const d = new Date(l.date);
     return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM-dd") === todayKey;
   });
@@ -51,7 +56,7 @@ function DashboardHabitRow({
     toggleHabit.mutate(
       { id: habit.id, date: todayKey },
       {
-        onSuccess: (res: any) => {
+        onSuccess: (res: HabitToggleResponse) => {
           notify.success(res?.logged ? `Checked off: ${habit.title}` : `Unchecked: ${habit.title}`);
         },
         onError: () => notify.error("Could not update habit"),
@@ -143,7 +148,7 @@ export function DashboardView() {
   const needsReplan = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done");
   const upcoming = tasks
     .filter((t) => t.dueDate && new Date(t.dueDate) > endOfToday)
-    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+    .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
     .slice(0, 5);
 
   const projects = (projData?.projects || []).filter((p) => p.status === "active").slice(0, 4);
@@ -162,7 +167,7 @@ export function DashboardView() {
         ? `${formatCurrency(financeSummary.totals.expense, financeSummary.currency || currency)} spent`
         : "Monthly view";
 
-  function handleSnoozeTomorrow(task: any) {
+  function handleSnoozeTomorrow(task: ItemDTO) {
     const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 9, 0, 0, 0);
     updateItem.mutate(
       {
@@ -184,7 +189,7 @@ export function DashboardView() {
         onSuccess: (res) => {
           notify.success("AI đã tạo đề xuất xếp lại lịch", res.pendingActions?.length ? "Xem & duyệt ở bảng phía trên" : undefined);
         },
-        onError: (err: any) => notify.error(err?.message || "Không thể gọi AI xếp lại lịch"),
+        onError: (err) => notify.error(getErrorMessage(err, "Không thể gọi AI xếp lại lịch")),
       },
     );
   }
@@ -303,7 +308,7 @@ export function DashboardView() {
                 exit={{ opacity: 0, height: 0 }}
                 className="mt-3 space-y-2 overflow-hidden border-t border-amber-500/20 pt-3"
               >
-                {needsReplan.map((task: any) => (
+                {needsReplan.map((task) => (
                   <div
                     key={task.id}
                     className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/70 px-3 py-2"
@@ -449,7 +454,7 @@ export function DashboardView() {
           {stats?.habitStats && stats.habitStats.length > 0 && (
             <SectionCard title="Habits this week" icon="Repeat">
               <div className="grid gap-2.5 sm:grid-cols-2">
-                {stats.habitStats.slice(0, 6).map((h: any) => (
+                {stats.habitStats.slice(0, 6).map((h: HabitStat) => (
                   <DashboardHabitRow
                     key={h.id}
                     habit={h}
@@ -468,7 +473,7 @@ export function DashboardView() {
           <SectionCard title="4-Domain Pulse" icon="Compass">
             <div className="grid grid-cols-2 gap-2">
               {DOMAINS.map((d) => {
-                const count = stats?.byDomain?.find((b: any) => b.domain === d.key)?.count || 0;
+                const count = stats?.byDomain?.find((b: DomainCount) => b.domain === d.key)?.count || 0;
                 const isFinance = d.key === "finance";
                 return (
                   <button

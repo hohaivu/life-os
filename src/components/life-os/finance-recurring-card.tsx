@@ -97,7 +97,7 @@ export function FinanceRecurringCard({
       setNewRule("monthly");
       setCreateOpen(false);
       notify.success("Đã thêm chi phí định kỳ", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể thêm chi phí định kỳ");
     }
   }
@@ -126,7 +126,7 @@ export function FinanceRecurringCard({
       });
       setEditingId(null);
       notify.success("Đã cập nhật chi phí định kỳ", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể cập nhật chi phí định kỳ");
     }
   }
@@ -136,7 +136,7 @@ export function FinanceRecurringCard({
       await deleteTx.mutateAsync(sub.id);
       if (editingId === sub.id) setEditingId(null);
       notify.success("Đã xóa chi phí định kỳ", sub.title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể xóa chi phí định kỳ");
     }
   }

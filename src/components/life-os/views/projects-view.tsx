@@ -21,6 +21,7 @@ import { fmtDate, smartDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
+import type { ItemDTO } from "@/types/life-os";
 
 const COLORS = ["#ec4899", "#10b981", "#f59e0b", "#06b6d4", "#a78bfa", "#f43f5e", "#3b82f6", "#71717a"];
 const ICONS = ["FolderKanban", "Plane", "Rocket", "HeartPulse", "BookOpen", "TrendingUp", "Target", "Palette", "Home", "GraduationCap"];
@@ -155,13 +156,13 @@ function ProjectDetail({ id }: { id: string }) {
   }
 
   const { project, stats } = data;
-  const byType = (data.byType ?? {}) as Record<string, any[]>;
+  const byType: Record<string, ItemDTO[]> = data.byType ?? {};
   const tasks = (byType.task || []).sort((a, b) => (a.status === "done" ? 1 : 0) - (b.status === "done" ? 1 : 0) || (new Date(a.dueDate || 0).getTime() - new Date(b.dueDate || 0).getTime()));
   const notes = byType.note || [];
   const journals = (byType.journal || []).sort((a, b) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
   const finances = byType.finance || [];
   const habits = byType.habit || [];
-  const others = Object.entries(byType).filter(([t]) => !["task", "note", "journal", "finance", "habit"].includes(t)).flatMap(([, v]) => v);
+  const others = Object.entries(byType).filter(([t]) => !["task", "note", "journal", "finance", "habit"].includes(t)).flatMap(([, v]) => v ?? []);
 
   return (
     <div className="space-y-6">
@@ -337,7 +338,7 @@ function CreateProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">No domain</SelectItem>
-                  {domains.map((domain: any) => (
+                  {domains.map((domain) => (
                     <SelectItem key={domain.id} value={domain.id}>
                       <span className="inline-flex items-center gap-2">
                         <span className="h-2 w-2 rounded-full" style={{ background: domain.color }} />

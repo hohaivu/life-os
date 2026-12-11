@@ -2,6 +2,11 @@ import type { FinanceBudget, Item, Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { LEGACY_DOMAIN_REMAP, type DomainKey } from "@/lib/constants";
 import { updateSlackProposalMessage } from "@/lib/slack/client";
+import type {
+  PendingActionPayload,
+  PendingActionPayloadEntry,
+  PendingActionServerExecutionResult,
+} from "@/types/life-os";
 
 export type PendingDecision = "approve" | "reject" | "edit";
 
@@ -9,6 +14,7 @@ export interface SlackChannelRef {
   channelId?: string;
   messageTs?: string;
   threadTs?: string;
+  tokenId?: string;
 }
 
 export class PendingActionConflictError extends Error {
@@ -40,14 +46,28 @@ export function canonicalizeDomainKey(raw?: string | null): DomainKey | null {
   return LEGACY_DOMAIN_REMAP[key] ?? null;
 }
 
-function asRecord(val: unknown): Record<string, unknown> {
+function asPendingActionPayload(val: Prisma.JsonValue | PendingActionPayload | null | undefined): PendingActionPayload {
   if (val && typeof val === "object" && !Array.isArray(val)) {
-    return val as Record<string, unknown>;
+    return val as PendingActionPayload;
   }
   return {};
 }
 
-function parseOptionalDate(val: unknown): Date | null | undefined {
+function asPayloadEntry(val: PendingActionPayloadEntry | string): PendingActionPayloadEntry {
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    return val;
+  }
+  return typeof val === "string" ? { title: val } : {};
+}
+
+function asSlackChannelRef(val: Prisma.JsonValue | SlackChannelRef | null | undefined): SlackChannelRef {
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    return val as SlackChannelRef;
+  }
+  return {};
+}
+
+function parseOptionalDate(val: string | Date | null | undefined): Date | null | undefined {
   if (val === undefined) return undefined;
   if (val === null || val === "") return null;
   if (val instanceof Date) return Number.isNaN(val.getTime()) ? undefined : val;
@@ -75,10 +95,10 @@ async function resolveDomainId(
 
 export interface CreatePendingActionInput {
   source: string;
-  channelRef?: SlackChannelRef | Record<string, unknown> | null;
+  channelRef?: SlackChannelRef | null;
   actionType: string;
   summary: string;
-  payload: Record<string, unknown>;
+  payload: PendingActionPayload;
   expiresHours?: number;
 }
 
@@ -105,8 +125,8 @@ export async function createPendingAction(
 async function executeActionPayload(
   tx: Prisma.TransactionClient,
   actionType: string,
-  payload: Record<string, unknown>,
-): Promise<unknown> {
+  payload: PendingActionPayload,
+): Promise<PendingActionServerExecutionResult> {
   switch (actionType) {
     case "decompose_goal": {
       const name = String(payload.goalTitle || payload.projectName || payload.title || "").trim();
@@ -142,7 +162,7 @@ async function executeActionPayload(
 
       const createdItems: Item[] = [];
       for (const entry of rawTasks) {
-        const t = asRecord(entry);
+        const t = asPayloadEntry(entry);
         const title = String(t.title || "").trim();
         if (!title) continue;
 
@@ -179,7 +199,7 @@ async function executeActionPayload(
 
       const updatedItems: Item[] = [];
       for (const entry of rawBlocks) {
-        const blk = asRecord(entry);
+        const blk = asPayloadEntry(entry);
         const start = parseOptionalDate(blk.timeBlockStart);
         const end = parseOptionalDate(blk.timeBlockEnd);
         if (!start || !end) {
@@ -240,7 +260,7 @@ async function executeActionPayload(
       const rescheduledItems: Item[] = [];
 
       for (const entry of rawUpdates) {
-        const u = asRecord(entry);
+        const u = asPayloadEntry(entry);
         const itemId = typeof u.itemId === "string" ? u.itemId.trim() : "";
         if (!itemId) continue;
 
@@ -283,7 +303,7 @@ async function executeActionPayload(
       const budgets: FinanceBudget[] = [];
 
       for (const entry of entries) {
-        const b = asRecord(entry);
+        const b = asPayloadEntry(entry);
         const month = String(b.month || "").trim();
         const category = String(b.category || "").trim();
         const limitAmount = Number(b.limitAmount);
@@ -310,7 +330,7 @@ async function executeActionPayload(
 
       const createdItems: Item[] = [];
       for (const entry of rawItems) {
-        const item = asRecord(entry);
+        const item = asPayloadEntry(entry);
         const title = String(item.title || "").trim();
         if (!title) continue;
 
@@ -348,7 +368,7 @@ async function executeActionPayload(
 
 export interface ResolvePendingActionInput {
   decision: PendingDecision;
-  editedPayload?: Record<string, unknown>;
+  editedPayload?: PendingActionPayload;
   resolvedBy: string;
 }
 
@@ -386,11 +406,11 @@ export async function resolvePendingAction(
   });
 
   let finalAction = claimed;
-  let result: unknown = null;
+  let result: PendingActionServerExecutionResult = null;
 
   if (input.decision !== "reject") {
-    const basePayload = asRecord(claimed.payload);
-    const effectivePayload = input.editedPayload
+    const basePayload = asPendingActionPayload(claimed.payload);
+    const effectivePayload: PendingActionPayload = input.editedPayload
       ? { ...basePayload, ...input.editedPayload }
       : basePayload;
 
@@ -422,7 +442,7 @@ export async function resolvePendingAction(
   }
 
   // Best-effort Slack sync so Web UI & Slack stay aligned
-  const channelRef = asRecord(finalAction.channelRef);
+  const channelRef = asSlackChannelRef(finalAction.channelRef);
   const channelId = typeof channelRef.channelId === "string" ? channelRef.channelId : "";
   const messageTs = typeof channelRef.messageTs === "string" ? channelRef.messageTs : "";
   if (channelId && messageTs) {

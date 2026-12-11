@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok } from "@/lib/api";
+import { ok, parseJsonObject } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
 
@@ -10,13 +10,11 @@ export async function GET() {
   let qrLoginEnabled = true;
   for (const s of settings) {
     if (s.id.startsWith("prefs-")) {
-      try {
-        const prefs = JSON.parse(s.value);
-        if (prefs.qrLoginEnabled === false) {
-          qrLoginEnabled = false;
-          break;
-        }
-      } catch {}
+      const prefs = parseJsonObject<{ qrLoginEnabled?: boolean }>(s.value);
+      if (prefs?.qrLoginEnabled === false) {
+        qrLoginEnabled = false;
+        break;
+      }
     }
   }
 

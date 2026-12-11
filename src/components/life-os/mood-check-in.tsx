@@ -34,7 +34,7 @@ export function MoodCheckIn() {
   // Check if already logged today
   const today = new Date().toISOString().slice(0, 10);
   const todayReview = (reviewData?.reviews || []).find(
-    (r: any) => new Date(r.date).toISOString().slice(0, 10) === today,
+    (r) => new Date(r.date).toISOString().slice(0, 10) === today,
   );
 
   if (todayReview && !saved) {

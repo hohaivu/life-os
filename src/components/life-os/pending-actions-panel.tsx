@@ -13,7 +13,9 @@ import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import type { CurrencyCode, PendingActionPayload, PendingActionPayloadEntry } from "@/types/life-os";
 import { motion, AnimatePresence } from "framer-motion";
 
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
@@ -42,10 +44,15 @@ function formatTimeRange(start?: string | null, end?: string | null, durationMin
   return null;
 }
 
-function PayloadPreview({ payload, currency }: { payload: any; currency: "VND" | "USD" }) {
+interface PayloadPreviewProps {
+  payload: PendingActionPayload | null | undefined;
+  currency: CurrencyCode;
+}
+
+function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
   if (!payload || typeof payload !== "object") return null;
 
-  const listItems: any[] =
+  const listItems: Array<PendingActionPayloadEntry | string> =
     (Array.isArray(payload.blocks) && payload.blocks) ||
     (Array.isArray(payload.timeBlocks) && payload.timeBlocks) ||
     (Array.isArray(payload.schedule) && payload.schedule) ||
@@ -94,7 +101,7 @@ function PayloadPreview({ payload, currency }: { payload: any; currency: "VND" |
           )}
           {(payload.amount != null || payload.limitAmount != null) && (
             <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-              {formatCurrency(payload.amount ?? payload.limitAmount, payload.currency || currency)}
+              {formatCurrency(payload.amount ?? payload.limitAmount ?? 0, payload.currency || currency)}
             </span>
           )}
           {payload.note && <span className="text-muted-foreground">· {payload.note}</span>}
@@ -104,7 +111,7 @@ function PayloadPreview({ payload, currency }: { payload: any; currency: "VND" |
 
       {listItems.length > 0 && (
         <div className="space-y-1">
-          {listItems.slice(0, 6).map((entry: any, idx: number) => {
+          {listItems.slice(0, 6).map((entry, idx) => {
             const title =
               typeof entry === "string"
                 ? entry
@@ -119,7 +126,7 @@ function PayloadPreview({ payload, currency }: { payload: any; currency: "VND" |
                 : null;
             return (
               <div
-                key={entry?.id || entry?.itemId || idx}
+                key={typeof entry === "string" ? idx : entry.id || entry.itemId || idx}
                 className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1"
               >
                 <span className="truncate font-medium text-foreground/90">{title}</span>
@@ -178,8 +185,8 @@ export function PendingActionCard({
       await resolve.mutateAsync({ id: action.id, decision });
       notify.success(decision === "approve" ? "Đã duyệt đề xuất" : "Đã từ chối đề xuất");
       onResolved?.();
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể xử lý đề xuất");
+    } catch (err) {
+      notify.error(getErrorMessage(err, "Không thể xử lý đề xuất"));
     }
   }
 

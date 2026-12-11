@@ -15,6 +15,7 @@ import { useLifeOS } from "@/store/life-os";
 import { useItem, useUpdateItem, useDeleteItem, useCreateLink, useDeleteLink, useItems, useToggleHabit } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
+import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate, dateColor } from "@/lib/dates";
 import { notify } from "@/lib/toast";
@@ -33,6 +34,14 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 
+function isItemStatus(status: string): status is ItemStatus {
+  return status in STATUS_META;
+}
+
+function getStatusMeta(status: string): { name: string; color: string } {
+  return isItemStatus(status) ? STATUS_META[status] : { name: status, color: "#71717a" };
+}
+
 export function ItemDetailSheet() {
   const { itemDetailId, closeItemDetail, openItemEditor } = useLifeOS();
   const { data: item, isLoading } = useItem(itemDetailId);
@@ -49,23 +58,31 @@ export function ItemDetailSheet() {
 
   if (!itemDetailId) return null;
 
-  const typeMeta = ITEM_TYPE_MAP[item?.type] || { icon: "Circle", color: "#71717a", name: item?.type };
+  const typeMeta = (item?.type ? ITEM_TYPE_MAP[item.type] : undefined) || {
+    icon: "Circle",
+    color: "#71717a",
+    name: item?.type ?? "",
+  };
   const domain = item?.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const isDone = item?.status === "done";
+  const statusMeta = item ? getStatusMeta(item.status) : { name: "", color: "#71717a" };
 
   async function saveContent() {
+    if (!item) return;
     await update.mutateAsync({ id: item.id, content: contentDraft });
     setEditingContent(false);
     notify.success("Notes saved");
   }
 
   async function addLink(toId: string) {
+    if (!item) return;
     await createLink.mutateAsync({ fromId: item.id, toId, type: "related" });
     setLinkSearch("");
     notify.success("Connected");
   }
 
   async function removeLink(linkId: string, direction: "out" | "in") {
+    if (!item) return;
     if (direction === "out") {
       await deleteLink.mutateAsync({ fromId: item.id, toId: linkId });
     } else {
@@ -75,6 +92,7 @@ export function ItemDetailSheet() {
   }
 
   async function handleDelete() {
+    if (!item) return;
     await del.mutateAsync(item.id);
     closeItemDetail();
     notify.success("Deleted");
@@ -147,12 +165,12 @@ export function ItemDetailSheet() {
                   <span
                     className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize"
                     style={{
-                      background: `${(STATUS_META as any)[item.status]?.color || "#71717a"}20`,
-                      color: (STATUS_META as any)[item.status]?.color || "#71717a",
+                      background: `${statusMeta.color}20`,
+                      color: statusMeta.color,
                     }}
                   >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: (STATUS_META as any)[item.status]?.color }} />
-                    {(STATUS_META as any)[item.status]?.name || item.status}
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusMeta.color }} />
+                    {statusMeta.name}
                   </span>
                   {item.priority > 0 && (
                     <span
@@ -192,9 +210,9 @@ export function ItemDetailSheet() {
                 )}
 
                 {/* Tags */}
-                {item.tags?.length > 0 && (
+                {(item.tags?.length ?? 0) > 0 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {item.tags.map((t: any) => (
+                    {(item.tags ?? []).map((t) => (
                       <span
                         key={t.tag.id}
                         className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
@@ -294,7 +312,7 @@ export function ItemDetailSheet() {
                           exit={{ opacity: 0, y: -4 }}
                           className="absolute z-10 mt-1 max-h-52 w-full overflow-y-auto rounded-lg border border-border bg-popover shadow-lg"
                         >
-                          {linkResults.filter((i: any) => i.id !== item.id).slice(0, 8).map((i: any) => {
+                          {linkResults.filter((i) => i.id !== item.id).slice(0, 8).map((i) => {
                             const m = ITEM_TYPE_MAP[i.type] || { icon: "Circle", color: "#71717a" };
                             return (
                               <button
@@ -317,7 +335,7 @@ export function ItemDetailSheet() {
 
                   {/* Connection list — compact rows */}
                   <div className="space-y-1.5">
-                    {item.linksFrom?.map((l: any) => {
+                    {item.linksFrom?.map((l) => {
                       const m = ITEM_TYPE_MAP[l.to.type] || { icon: "Circle", color: "#71717a" };
                       return (
                         <ConnectionRow
@@ -332,7 +350,7 @@ export function ItemDetailSheet() {
                         />
                       );
                     })}
-                    {item.linksTo?.map((l: any) => {
+                    {item.linksTo?.map((l) => {
                       const m = ITEM_TYPE_MAP[l.from.type] || { icon: "Circle", color: "#71717a" };
                       return (
                         <ConnectionRow
@@ -417,14 +435,21 @@ export function ItemDetailSheet() {
   );
 }
 
+interface TypeHighlightProps {
+  item: ItemDetailDTO;
+  typeMeta: { icon: string; color: string; name: string };
+}
+
 // ── Type-specific highlight card ──
-function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
-  const m = item.metadata || {};
+function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
+  const m: ItemMetadata = item.metadata ?? {};
   const storeCurrency = useLifeOS((s) => s.currency);
   const itemCurrency = m.currency || storeCurrency;
 
   // Finance: prominent amount display
   if (item.type === "finance" && m.amount != null) {
+    const amount = m.amount;
+    const current = m.current;
     const isIncome = m.kind === "income";
     const isGoal = m.kind === "goal";
     return (
@@ -443,7 +468,7 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
               className="mt-0.5 text-3xl font-bold tabular-nums"
               style={{ color: isIncome ? "#10b981" : isGoal ? "#3b82f6" : "#f43f5e" }}
             >
-              {isIncome ? "+" : isGoal ? "" : "−"}{formatCurrency(m.amount, itemCurrency)}
+              {isIncome ? "+" : isGoal ? "" : "−"}{formatCurrency(amount, itemCurrency)}
             </p>
           </div>
           {m.recurring && m.recurring !== "one-time" && (
@@ -453,16 +478,16 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
             </span>
           )}
         </div>
-        {isGoal && m.current != null && (
+        {isGoal && current != null && (
           <div className="mt-3">
             <div className="mb-1 flex justify-between text-[11px] text-muted-foreground">
-              <span>{formatCurrency(m.current, itemCurrency)} saved</span>
-              <span>{m.amount > 0 ? Math.round((m.current / m.amount) * 100) : 0}%</span>
+              <span>{formatCurrency(current, itemCurrency)} saved</span>
+              <span>{amount > 0 ? Math.round((current / amount) * 100) : 0}%</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-muted">
               <motion.div
                 initial={{ width: 0 }}
-                animate={{ width: `${m.amount > 0 ? Math.min(100, (m.current / m.amount) * 100) : 0}%` }}
+                animate={{ width: `${amount > 0 ? Math.min(100, (current / amount) * 100) : 0}%` }}
                 transition={{ duration: 0.6, ease: "easeOut" }}
                 className="h-full rounded-full bg-blue-500"
               />
@@ -479,7 +504,10 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
     const isMedia = m.medium === "movie" || m.medium === "video" || m.medium === "podcast";
     const statusLabel = m.status === "reading" ? "Reading" : m.status === "finished" ? "Finished" : isMedia ? "To watch" : "Queued";
     const statusColor = m.status === "finished" ? "#10b981" : m.status === "reading" ? "#3b82f6" : isMedia ? "#ec4899" : "#71717a";
-    const readingPct = isBook && m.totalPages > 0 ? Math.min(100, Math.round(((m.currentPage || 0) / m.totalPages) * 100)) : 0;
+    const totalPages = m.totalPages ?? 0;
+    const currentPage = m.currentPage ?? 0;
+    const rating = m.rating ?? 0;
+    const readingPct = isBook && totalPages > 0 ? Math.min(100, Math.round((currentPage / totalPages) * 100)) : 0;
 
     return (
       <motion.div
@@ -505,11 +533,11 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
         </div>
 
         {/* Book reading progress */}
-        {isBook && m.totalPages > 0 && (
+        {isBook && totalPages > 0 && (
           <div className="mt-3">
             <div className="mb-1 flex items-center justify-between text-[11px]">
               <span className="text-muted-foreground">
-                Page {m.currentPage || 0} of {m.totalPages}
+                Page {currentPage} of {totalPages}
               </span>
               <span className="font-semibold" style={{ color: typeMeta.color }}>{readingPct}%</span>
             </div>
@@ -526,12 +554,12 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
         )}
 
         {/* Book quick progress update */}
-        {isBook && m.totalPages > 0 && m.status !== "finished" && (
-          <ReadingProgressUpdater item={item} currentPage={m.currentPage || 0} totalPages={m.totalPages} accentColor={typeMeta.color} />
+        {isBook && totalPages > 0 && m.status !== "finished" && (
+          <ReadingProgressUpdater item={item} currentPage={currentPage} totalPages={totalPages} accentColor={typeMeta.color} />
         )}
 
         {/* Rating */}
-        {m.rating > 0 && (
+        {rating > 0 && (
           <div className="mt-2 flex items-center gap-1">
             <span className="text-[10px] text-muted-foreground">Rating:</span>
             <div className="flex gap-0.5">
@@ -539,7 +567,7 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
                 <Icon
                   key={i}
                   name="Star"
-                  className={cn("h-3.5 w-3.5", i < m.rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30")}
+                  className={cn("h-3.5 w-3.5", i < rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/30")}
                 />
               ))}
             </div>
@@ -616,7 +644,8 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
 
   // Symptom: severity meter
   if (item.type === "symptom" && m.severity != null) {
-    const sevColor = m.severity >= 4 ? "#f43f5e" : m.severity >= 3 ? "#f59e0b" : "#eab308";
+    const severity = m.severity;
+    const sevColor = severity >= 4 ? "#f43f5e" : severity >= 3 ? "#f59e0b" : "#eab308";
     return (
       <motion.div
         initial={{ opacity: 0, y: 4 }}
@@ -627,10 +656,10 @@ function TypeHighlight({ item, typeMeta }: { item: any; typeMeta: any }) {
           <Icon name="Activity" className="h-5 w-5" />
         </span>
         <div className="flex-1">
-          <p className="text-sm font-medium">Severity: {m.severity}/5</p>
+          <p className="text-sm font-medium">Severity: {severity}/5</p>
           <div className="mt-1 flex gap-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < m.severity ? sevColor : "var(--muted)" }} />
+              <div key={i} className="h-1.5 flex-1 rounded-full" style={{ background: i < severity ? sevColor : "var(--muted)" }} />
             ))}
           </div>
         </div>
@@ -738,8 +767,15 @@ function JournalEditor({
   );
 }
 
+interface ReadingProgressUpdaterProps {
+  item: ItemDetailDTO;
+  currentPage: number;
+  totalPages: number;
+  accentColor: string;
+}
+
 // ── Reading progress updater (for books) ──
-function ReadingProgressUpdater({ item, currentPage, totalPages, accentColor }: { item: any; currentPage: number; totalPages: number; accentColor: string }) {
+function ReadingProgressUpdater({ item, currentPage, totalPages, accentColor }: ReadingProgressUpdaterProps) {
   const update = useUpdateItem();
   const [pageInput, setPageInput] = useState(String(currentPage));
 
@@ -810,8 +846,13 @@ function ReadingProgressUpdater({ item, currentPage, totalPages, accentColor }: 
   );
 }
 
+interface MetadataGridProps {
+  metadata: ItemMetadata;
+  type: string;
+}
+
 // ── Metadata grid (filtered to useful fields) ──
-function MetadataGrid({ metadata, type }: { metadata: any; type: string }) {
+function MetadataGrid({ metadata, type }: MetadataGridProps) {
   // Skip fields already shown in TypeHighlight
   const skip: Record<string, string[]> = {
     finance: ["kind", "amount", "recurring", "current", "currency"],
@@ -826,7 +867,7 @@ function MetadataGrid({ metadata, type }: { metadata: any; type: string }) {
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      {entries.map(([k, v]: any) => (
+      {entries.map(([k, v]) => (
         <div key={k} className="rounded-lg border border-border/40 bg-card/20 p-2.5">
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{k.replace(/_/g, " ")}</p>
           <p className="mt-0.5 truncate text-sm font-medium">{String(v)}</p>
@@ -872,8 +913,15 @@ function ConnectionRow({
   );
 }
 
+interface HabitSectionProps {
+  itemId: string;
+  logs: HabitLogDTO[];
+  meta: ItemMetadata | null;
+  accentColor: string;
+}
+
 // ── Habit section with improved heatmap ──
-function HabitSection({ itemId, logs, meta, accentColor }: { itemId: string; logs: any[]; meta: any; accentColor: string }) {
+function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
   const toggle = useToggleHabit();
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -964,7 +1012,7 @@ function DetailSkeleton() {
 }
 
 // ── Helpers ──
-function hasUsefulMetadata(metadata: any, type: string) {
+function hasUsefulMetadata(metadata: ItemMetadata, type: string) {
   const skip: Record<string, string[]> = {
     finance: ["kind", "amount", "recurring", "current", "currency"],
     bookmark: ["medium", "author", "status", "rating", "url", "currentPage", "totalPages"],

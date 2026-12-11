@@ -126,7 +126,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <div className="space-y-0.5">
           {DOMAINS.map((d) => {
             const active = view === d.key;
-            const count = stats?.byDomain?.find((b: any) => b.domain === d.key)?.count;
+            const count = stats?.byDomain?.find((b) => b.domain === d.key)?.count;
             return (
               <button
                 key={d.key}

@@ -1,5 +1,7 @@
+import type { Prisma } from "@prisma/client";
+import type { CalendarDateField } from "@/types/life-os";
 import { db } from "@/lib/db";
-import { ok, bad, parseMeta } from "@/lib/api";
+import { ok, bad, parseListMeta, parseMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import type { NextRequest } from "next/server";
 
@@ -17,7 +19,7 @@ export async function GET(req: NextRequest) {
   const layers = sp.get("layers"); // comma separated types or domain keys
   const layerMode = (sp.get("layerMode") || "type") as "type" | "domain";
 
-  const where: any = {
+  const where: Prisma.ItemWhereInput = {
     AND: [
       {
         OR: [
@@ -44,15 +46,23 @@ export async function GET(req: NextRequest) {
     orderBy: [{ dueDate: "asc" }, { scheduledAt: "asc" }],
   });
 
-  // bucket by day
-  const days: Record<string, any[]> = {};
+  type ParsedCalendarItem = ReturnType<typeof parseMeta<(typeof items)[number]>> & {
+    _dateField: CalendarDateField;
+  };
+  const days: Record<string, ParsedCalendarItem[]> = {};
   for (const it of items) {
-    const dates = [it.dueDate, it.scheduledAt, it.startDate].filter(Boolean);
-    for (const d of dates) {
-      const key = new Date(d!).toISOString().slice(0, 10);
-      (days[key] ||= []).push({ ...parseMeta(it as any), _dateField: it.dueDate === d ? "due" : it.scheduledAt === d ? "scheduled" : "start" });
+    const parsedItem = parseMeta(it);
+    const dateFields: Array<[Date | null, CalendarDateField]> = [
+      [it.dueDate, "due"],
+      [it.scheduledAt, "scheduled"],
+      [it.startDate, "start"],
+    ];
+    for (const [d, field] of dateFields) {
+      if (!d) continue;
+      const key = new Date(d).toISOString().slice(0, 10);
+      (days[key] ||= []).push({ ...parsedItem, _dateField: field });
     }
   }
 
-  return ok({ from: from.toISOString(), to: to.toISOString(), days, items: items.map((i) => parseMeta(i as any)) });
+  return ok({ from: from.toISOString(), to: to.toISOString(), days, items: parseListMeta(items) });
 }

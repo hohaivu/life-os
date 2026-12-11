@@ -1,5 +1,6 @@
 import { addDays, addMonths, addWeeks, addYears } from "date-fns";
 import type { PrismaClient } from "@prisma/client";
+import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 
 export type RecurrencePeriod = "daily" | "weekly" | "monthly" | "yearly";
@@ -62,15 +63,6 @@ export function computeSevenDayConsistency(logDates: (Date | string)[], now: Dat
   return Math.min(100, Math.round((loggedDays.size / 7) * 100));
 }
 
-function safeParseMeta(s: string | null | undefined): Record<string, unknown> {
-  if (!s) return {};
-  try {
-    return JSON.parse(s) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
 export interface SchedulerResult {
   runAt: string;
   results: { type: string; created: number; details: string[] }[];
@@ -95,7 +87,7 @@ export async function runScheduler(prisma: PrismaClient = db, now: Date = new Da
 
   const financeDetails: string[] = [];
   for (const f of recurringFinances) {
-    const meta = safeParseMeta(f.metadata);
+    const meta = parseJsonObject(f.metadata) ?? {};
     const rule = normalizeRecurrenceRule(f.recurrenceRule ?? (typeof meta.recurring === "string" ? meta.recurring : null));
     if (!rule) continue;
 
@@ -149,7 +141,7 @@ export async function runScheduler(prisma: PrismaClient = db, now: Date = new Da
 
   const habitDetails: string[] = [];
   for (const h of habits) {
-    const meta = safeParseMeta(h.metadata);
+    const meta = parseJsonObject(h.metadata) ?? {};
     const consistency7d = computeSevenDayConsistency(
       h.habitLogs.map((l) => l.date),
       now,

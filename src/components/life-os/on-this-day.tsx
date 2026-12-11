@@ -56,7 +56,7 @@ export function OnThisDay() {
       </div>
 
       <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
-        {journals.map((j: any, i: number) => {
+        {journals.map((j, i) => {
           const yearsAgo = new Date().getFullYear() - new Date(j.scheduledAt || j.createdAt).getFullYear();
           return (
             <motion.button
@@ -77,7 +77,7 @@ export function OnThisDay() {
           );
         })}
 
-        {reviews.map((r: any, i: number) => {
+        {reviews.map((r, i) => {
           const yearsAgo = new Date().getFullYear() - new Date(r.date).getFullYear();
           return (
             <motion.div
@@ -99,8 +99,8 @@ export function OnThisDay() {
           );
         })}
 
-        {completed.map((c: any, i: number) => {
-          const yearsAgo = new Date().getFullYear() - new Date(c.completedAt).getFullYear();
+        {completed.map((c, i) => {
+          const yearsAgo = new Date().getFullYear() - new Date(c.completedAt ?? c.createdAt).getFullYear();
           const m = ITEM_TYPE_MAP[c.type] || { icon: "Check", color: "#10b981" };
           return (
             <motion.button

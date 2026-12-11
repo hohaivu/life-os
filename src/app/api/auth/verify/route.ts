@@ -1,7 +1,8 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, verifyTOTP, createSession } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody, verifyTOTP, createSession } from "@/lib/auth-utils";
 import { buildSessionCookie, requireAuth } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
+import { verify2faSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -11,9 +12,11 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowPending2FA: true });
   if (!auth) return bad("Invalid or expired session", 401);
 
-  const body = await parseBody(req);
-  const { token } = body;
-  if (!token) return bad("Verification code is required");
+  const parsed = await parseValidatedBody(req, verify2faSchema);
+  if (!parsed.success) {
+    return bad(parsed.error);
+  }
+  const { token } = parsed.data;
 
   const user = await db.user.findUnique({ where: { id: auth.userId } });
   if (!user) return bad("User not found", 401);
@@ -21,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (!user.totpSecret) return bad("2FA is not set up. Please set up 2FA first.");
 
   const plainSecret = decryptSecret(user.totpSecret);
-  const valid = verifyTOTP(String(token), plainSecret);
+  const valid = verifyTOTP(token, plainSecret);
   if (!valid) return bad("Invalid verification code. Please try again.", 401);
 
   // Upgrade session to verified

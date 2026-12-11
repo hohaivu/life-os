@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, notFound, parseBody, parseMeta } from "@/lib/api";
+import { ok, bad, notFound, parseValidatedBody, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { updateProjectSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -23,19 +23,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     include: { tags: { include: { tag: true } }, domain: true },
   });
 
-  const byType: Record<string, any[]> = {};
-  for (const it of items) {
-    (byType[it.type] ||= []).push(parseMeta(it as any));
+  const parsedItems = parseListMeta(items);
+  const byType: Record<string, typeof parsedItems> = {};
+  for (const it of parsedItems) {
+    (byType[it.type] ||= []).push(it);
   }
 
-  const tasks = items.filter((i) => i.type === "task");
-  const finances = items.filter((i) => i.type === "finance").map((f) => parseMeta(f as any));
+  const tasks = parsedItems.filter((i) => i.type === "task");
+  const finances = parsedItems.filter((i) => i.type === "finance");
   const income = finances.filter((f) => f.metadata?.kind === "income").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
   const expense = finances.filter((f) => f.metadata?.kind === "expense").reduce((s, f) => s + (f.metadata?.amount || 0), 0);
 
   return ok({
     project,
-    items: items.map((i) => parseMeta(i as any)),
+    items: parsedItems,
     byType,
     stats: {
       total: items.length,
@@ -53,10 +54,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody(req);
-  const parsed = updateProjectSchema.safeParse(body);
+  const parsed = await parseValidatedBody(req, updateProjectSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid project update payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const project = await db.project.update({
@@ -64,7 +64,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
     data: parsed.data,
     include: { domain: true },
   });
-  return ok(parseMeta(project as any));
+  return ok(project);
 }
 
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {

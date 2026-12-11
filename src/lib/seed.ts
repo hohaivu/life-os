@@ -1,7 +1,12 @@
 // Life OS — seed script
 // Run with: bun run src/lib/seed.ts
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
+import type { ItemMetadata } from "@/types/life-os";
 import { DOMAINS } from "./constants";
+
+export type SeedItemInput = Omit<Prisma.ItemUncheckedCreateInput, "metadata"> & {
+  metadata?: ItemMetadata | string | null;
+};
 
 const db = new PrismaClient();
 
@@ -42,67 +47,78 @@ async function main() {
   const dmap = Object.fromEntries(domains.map((d) => [d.key, d.id]));
 
   // Projects / Threads
+  const projectInputs: Prisma.ProjectUncheckedCreateInput[] = [
+    {
+      name: "Japan Trip 2025",
+      description: "Two-week adventure across Tokyo, Kyoto, and Osaka.",
+      color: "#f43f5e",
+      icon: "Plane",
+      domainId: dmap.life,
+      status: "active",
+      progress: 35,
+      targetDate: daysFromNow(120),
+    },
+    {
+      name: "Health Transformation",
+      description: "Build strength, improve sleep, and run a half-marathon.",
+      color: "#f43f5e",
+      icon: "HeartPulse",
+      domainId: dmap.life,
+      status: "active",
+      progress: 55,
+      targetDate: daysFromNow(200),
+    },
+    {
+      name: "Launch Startup",
+      description: "Ship the MVP and get first 100 paying customers.",
+      color: "#f59e0b",
+      icon: "Rocket",
+      domainId: dmap.work,
+      status: "active",
+      progress: 20,
+      targetDate: daysFromNow(90),
+    },
+    {
+      name: "Get out of Debt",
+      description: "Pay off credit card and student loans.",
+      color: "#10b981",
+      icon: "TrendingDown",
+      domainId: dmap.finance,
+      status: "active",
+      progress: 40,
+      targetDate: daysFromNow(300),
+    },
+    {
+      name: "Read 24 Books",
+      description: "Two books a month for a year.",
+      color: "#3b82f6",
+      icon: "BookOpen",
+      domainId: dmap.growth,
+      status: "active",
+      progress: 50,
+      targetDate: daysFromNow(180),
+    },
+  ];
   const projects = await Promise.all(
-    [
-      {
-        name: "Japan Trip 2025",
-        description: "Two-week adventure across Tokyo, Kyoto, and Osaka.",
-        color: "#f43f5e",
-        icon: "Plane",
-        domainId: dmap.life,
-        status: "active",
-        progress: 35,
-        targetDate: daysFromNow(120),
-      },
-      {
-        name: "Health Transformation",
-        description: "Build strength, improve sleep, and run a half-marathon.",
-        color: "#f43f5e",
-        icon: "HeartPulse",
-        domainId: dmap.life,
-        status: "active",
-        progress: 55,
-        targetDate: daysFromNow(200),
-      },
-      {
-        name: "Launch Startup",
-        description: "Ship the MVP and get first 100 paying customers.",
-        color: "#f59e0b",
-        icon: "Rocket",
-        domainId: dmap.work,
-        status: "active",
-        progress: 20,
-        targetDate: daysFromNow(90),
-      },
-      {
-        name: "Get out of Debt",
-        description: "Pay off credit card and student loans.",
-        color: "#10b981",
-        icon: "TrendingDown",
-        domainId: dmap.finance,
-        status: "active",
-        progress: 40,
-        targetDate: daysFromNow(300),
-      },
-      {
-        name: "Read 24 Books",
-        description: "Two books a month for a year.",
-        color: "#3b82f6",
-        icon: "BookOpen",
-        domainId: dmap.growth,
-        status: "active",
-        progress: 50,
-        targetDate: daysFromNow(180),
-      },
-    ].map((p) => db.project.create({ data: p as any })),
+    projectInputs.map((p) => db.project.create({ data: p })),
   );
   const pmap = Object.fromEntries(projects.map((p) => [p.name, p.id]));
 
   // Helper to create item + metadata
-  async function item(data: Record<string, any>) {
-    const meta = data.metadata ? { metadata: JSON.stringify(data.metadata) } : {};
+  async function item(data: SeedItemInput) {
     const { metadata, ...rest } = data;
-    return db.item.create({ data: { ...rest, ...meta } as any });
+    const serializedMetadata =
+      typeof metadata === "string"
+        ? metadata
+        : metadata
+          ? JSON.stringify(metadata)
+          : undefined;
+    return db.item.create({
+      data: {
+        ...rest,
+        ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+      },
+    });
   }
 
   // ── Tasks (Life & Work) ──

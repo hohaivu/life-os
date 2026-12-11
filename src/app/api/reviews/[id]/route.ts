@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseValidatedBody, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { updateReviewSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -11,10 +11,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody(req);
-  const parsed = updateReviewSchema.safeParse(body);
+  const parsed = await parseValidatedBody(req, updateReviewSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid review update payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const { priorities, ...rest } = parsed.data;
@@ -34,7 +33,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
       ...(serializedPriorities !== undefined ? { priorities: serializedPriorities } : {}),
     },
   });
-  return ok(review);
+  return ok({
+    ...review,
+    priorities: parseStringArray(review.priorities),
+  });
 }
 
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {

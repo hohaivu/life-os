@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, getErrorMessage, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { backupPayloadSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -37,8 +38,9 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody(req);
-  if (!body || !body.version) return bad("Invalid backup file");
+  const parsed = await parseValidatedBody(req, backupPayloadSchema);
+  if (!parsed.success) return bad("Invalid backup file");
+  const body = parsed.data;
 
   try {
     await db.$transaction(async (tx) => {
@@ -55,26 +57,25 @@ export async function POST(req: Request) {
 
       if (body.domains) {
         for (const d of body.domains) {
-          await tx.domain.create({ data: { ...d, items: undefined, projects: undefined } });
+          await tx.domain.create({ data: d });
         }
       }
 
       if (body.tags) {
         for (const t of body.tags) {
-          await tx.tag.create({ data: { ...t, items: undefined } });
+          await tx.tag.create({ data: t });
         }
       }
 
       if (body.projects) {
         for (const p of body.projects) {
-          await tx.project.create({ data: { ...p, items: undefined, domain: undefined } });
+          await tx.project.create({ data: p });
         }
       }
 
       if (body.items) {
         for (const i of body.items) {
-          const { tags, domain, project, ...itemData } = i;
-          await tx.item.create({ data: itemData });
+          await tx.item.create({ data: i });
         }
       }
 
@@ -86,8 +87,7 @@ export async function POST(req: Request) {
 
       if (body.reviews) {
         for (const r of body.reviews) {
-          const { items, ...reviewData } = r;
-          await tx.review.create({ data: reviewData });
+          await tx.review.create({ data: r });
         }
       }
 
@@ -99,7 +99,7 @@ export async function POST(req: Request) {
     });
 
     return ok({ success: true, message: "Backup restored successfully" });
-  } catch (e: any) {
-    return bad(`Restore failed: ${e.message}`, 500);
+  } catch (e) {
+    return bad(`Restore failed: ${getErrorMessage(e)}`, 500);
   }
 }

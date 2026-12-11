@@ -12,4 +12,4 @@ export {
   type SessionData,
 } from "./auth";
 
-export { ok, bad, parseBody } from "./api";
+export { ok, bad, parseBody, parseValidatedBody } from "./api";

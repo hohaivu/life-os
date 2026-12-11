@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ok, bad, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
@@ -13,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (!auth) return bad("Unauthorized", 401);
 
   const monthParam = req.nextUrl.searchParams.get("month");
-  const where: Record<string, unknown> = {};
+  const where: Prisma.FinanceTransactionWhereInput = {};
   if (monthParam) {
     const { start, end } = getMonthRange(monthParam);
     where.occurredAt = { gte: start, lte: end };

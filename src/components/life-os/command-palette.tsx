@@ -76,7 +76,7 @@ export function CommandPalette() {
   const searchProjects = searchData?.projects || [];
   const upcomingTasks = (tasksData?.items || [])
     .filter((t) => t.dueDate && new Date(t.dueDate) >= new Date())
-    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+    .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
     .slice(0, 5);
 
   // client-side filter helper (since shouldFilter is disabled for custom control)
@@ -84,7 +84,7 @@ export function CommandPalette() {
   const matches = (...texts: string[]) => !ql || texts.some((t) => t.toLowerCase().includes(ql));
   const filteredNav = NAV_ITEMS.filter((n) => matches(n.name));
   const filteredDomains = DOMAINS.filter((d) => matches(d.name, d.short));
-  const filteredProjects = projects.filter((p: any) => matches(p.name, p.description || ""));
+  const filteredProjects = projects.filter((p) => matches(p.name, p.description || ""));
   const filteredUpcoming = upcomingTasks.filter((t) => matches(t.title));
   const hasResults =
     !ql ||
@@ -170,7 +170,7 @@ export function CommandPalette() {
           <>
             <CommandSeparator />
             <CommandGroup heading="Projects">
-              {filteredProjects.slice(0, 8).map((p: any) => (
+              {filteredProjects.slice(0, 8).map((p) => (
                 <CommandItem key={p.id} value={`project ${p.name}`} onSelect={run(() => openProject(p.id))} className="gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} />
                   <span className="flex-1">{p.name}</span>
@@ -202,7 +202,7 @@ export function CommandPalette() {
           <>
             {searchProjects.length > 0 && (
               <CommandGroup heading={`Projects matching "${q}"`}>
-                {searchProjects.map((p: any) => (
+                {searchProjects.map((p) => (
                   <CommandItem key={p.id} value={`search project ${p.name}`} onSelect={run(() => openProject(p.id))} className="gap-2">
                     <Icon name="FolderKanban" className="h-4 w-4" style={{ color: p.color }} />
                     <span>{p.name}</span>
@@ -212,11 +212,11 @@ export function CommandPalette() {
             )}
             {searchItems.length > 0 && (
               <CommandGroup heading={`Items matching "${q}"`}>
-                {searchItems.map((i: any) => {
+                {searchItems.map((i) => {
                   const m = ITEM_TYPE_MAP[i.type] || { icon: "Circle", color: "#71717a" };
                   return (
                     <CommandItem key={i.id} value={`search item ${i.title}`} onSelect={run(() => openItemDetail(i.id))} className="gap-2">
-                      <Icon name={(m as any).icon} className="h-4 w-4" style={{ color: (m as any).color }} />
+                      <Icon name={m.icon} className="h-4 w-4" style={{ color: m.color }} />
                       <span className="flex-1 truncate">{i.title}</span>
                     </CommandItem>
                   );

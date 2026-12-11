@@ -9,6 +9,23 @@ import { verifySlackSignature } from "@/lib/slack/verify";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+interface SlackEventObject {
+  type?: string;
+  bot_id?: string;
+  subtype?: string;
+  user?: string;
+  text?: string;
+  channel?: string;
+  thread_ts?: string;
+  ts?: string;
+}
+
+interface SlackEventPayload {
+  type?: string;
+  challenge?: string;
+  event?: SlackEventObject;
+}
+
 export async function POST(req: Request) {
   if (req.headers.get("x-slack-retry-num")) {
     return NextResponse.json({ ok: true, ignored: "retry" });
@@ -26,9 +43,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid Slack signature" }, { status: 401 });
   }
 
-  let body: Record<string, unknown>;
+  let body: SlackEventPayload;
   try {
-    body = JSON.parse(rawBody) as Record<string, unknown>;
+    body = JSON.parse(rawBody) as SlackEventPayload;
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
@@ -41,7 +58,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   }
 
-  const event = body.event as Record<string, unknown>;
+  const event = body.event;
   if (event.bot_id || (event.subtype && event.subtype !== "file_share")) {
     return NextResponse.json({ ok: true });
   }

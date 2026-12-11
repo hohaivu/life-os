@@ -6,8 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Brain, ArrowRight, Shield, Check, Loader2, QrCode, X, Lock, Mail, PlayCircle, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import type { SessionResponse } from "@/types/life-os";
 
 type Step = "auth" | "verify" | "qr-confirm" | "done";
+interface AuthActionResponse extends Partial<SessionResponse> {
+  requiresVerification?: boolean;
+  name?: string | null;
+  error?: string;
+}
 const DEMO_EMAIL = "demo@gmail.com";
 const DEMO_PASSWORD = "Password123";
 
@@ -24,9 +30,11 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
-    fetch("/api/auth/session").then(r => r.json()).then(d => {
-      if (d.authenticated) window.location.href = "/app";
-    });
+    fetch("/api/auth/session")
+      .then((r) => r.json() as Promise<SessionResponse>)
+      .then((d) => {
+        if (d.authenticated) window.location.href = "/app";
+      });
 
     const params = new URLSearchParams(window.location.search);
     const qrToken = params.get("qr");
@@ -47,7 +55,7 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password, name }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as AuthActionResponse;
       if (!res.ok) { setError(data.error || "Authentication failed"); return; }
       if (data.requiresVerification) { setStep("verify"); }
       else if (data.authenticated) { setStep("done"); setTimeout(() => { window.location.href = "/app"; }, 800); }
@@ -65,7 +73,7 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: verifyCode }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as AuthActionResponse;
       if (!res.ok) { setError(data.error || "Verification failed"); return; }
       setStep("done");
       setTimeout(() => { window.location.href = "/app"; }, 800);
@@ -292,7 +300,7 @@ export default function LoginPage() {
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({ action: "confirm", token: qrConfirmToken, email, password }),
                     });
-                    const data = await res.json();
+                    const data = (await res.json()) as AuthActionResponse;
                     if (!res.ok) { setError(data.error || "Failed to confirm"); return; }
                     setStep("done");
                     setTimeout(() => { window.location.href = "/app"; }, 800);

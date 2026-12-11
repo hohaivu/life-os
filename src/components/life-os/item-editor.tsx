@@ -12,7 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useLifeOS } from "@/store/life-os";
 import { useCreateItem, useUpdateItem, useProjects, useDomains, useTags } from "@/lib/hooks";
 import {
   ITEM_TYPES,
@@ -21,9 +20,13 @@ import {
   PRIORITY_META,
   ENERGY_META,
   ITEM_TYPE_MAP,
+  STATUS_META,
 } from "@/lib/constants";
+import { useLifeOS, type ItemEditorSeed } from "@/store/life-os";
+import type { CreateItemPayload, ItemMetadata, ItemStatus, ItemType } from "@/types/life-os";
 import { Icon } from "./icon";
 import { notify } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/api";
 import { toDateInput, fromDateInput } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +34,83 @@ const DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
 const CORE_TYPE_SET = new Set<string>(CORE_ITEM_TYPES);
 const CORE_TYPE_METAS = CORE_ITEM_TYPES.map((t) => ITEM_TYPE_MAP[t]).filter(Boolean);
 const SECONDARY_TYPE_METAS = ITEM_TYPES.filter((t) => !CORE_TYPE_SET.has(t.type));
+
+/** Form inputs keep raw string values for numeric metadata until save. */
+type ItemEditorFormMetadata = { [K in keyof ItemMetadata]?: ItemMetadata[K] | string };
+
+function toNumericField(v: number | string | undefined): number | undefined {
+  if (v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function sanitizeMetadata(raw: ItemEditorFormMetadata, overrides: Partial<ItemMetadata> = {}): ItemMetadata {
+  return {
+    ...raw,
+    target: toNumericField(raw.target),
+    streak: toNumericField(raw.streak),
+    consistency7d: toNumericField(raw.consistency7d),
+    amount: toNumericField(raw.amount),
+    current: toNumericField(raw.current),
+    rating: toNumericField(raw.rating),
+    currentPage: toNumericField(raw.currentPage),
+    totalPages: toNumericField(raw.totalPages),
+    severity: toNumericField(raw.severity),
+    mood: toNumericField(raw.mood),
+    subscription: typeof raw.subscription === "string" ? raw.subscription === "true" : raw.subscription,
+    ...overrides,
+  };
+}
+
+interface ItemEditorFormState {
+  id?: string;
+  type: ItemType;
+  title: string;
+  content: string;
+  status: ItemStatus;
+  priority: number;
+  energy: number;
+  durationMinutes: number | null;
+  domainId: string;
+  projectId: string;
+  dueDate: string;
+  scheduledAt: string;
+  metadata: ItemEditorFormMetadata;
+  tagNames: string[];
+}
+
+function isItemStatus(v: string | undefined): v is ItemStatus {
+  return typeof v === "string" && v in STATUS_META;
+}
+
+function toItemType(v: string | undefined): ItemType {
+  return (v ? ITEM_TYPE_MAP[v]?.type : undefined) ?? "task";
+}
+
+function buildFormState(seed: ItemEditorSeed | null): ItemEditorFormState {
+  const s: ItemEditorSeed = seed ?? {};
+  const tagNames = Array.isArray(s.tagNames)
+    ? s.tagNames
+    : Array.isArray(s.tags)
+      ? s.tags.map((t) => t?.tag?.name).filter((n): n is string => Boolean(n))
+      : [];
+  return {
+    id: s.id,
+    type: toItemType(s.type),
+    title: s.title ?? "",
+    content: s.content ?? "",
+    status: isItemStatus(s.status) ? s.status : "active",
+    priority: s.priority ?? 0,
+    energy: s.energy ?? 0,
+    durationMinutes: s.durationMinutes ?? null,
+    domainId: s.domainId ?? "",
+    projectId: s.projectId ?? "",
+    dueDate: s.dueDate ?? "",
+    scheduledAt: s.scheduledAt ?? "",
+    metadata: { ...(s.metadata ?? {}) },
+    tagNames,
+  };
+}
 
 export function ItemEditor() {
   const { itemEditorOpen, itemEditorSeed, closeItemEditor, currency: storeCurrency } = useLifeOS();
@@ -44,7 +124,7 @@ export function ItemEditor() {
   const domains = domData?.domains || [];
   const tags = tagData?.tags || [];
 
-  const [form, setForm] = useState<any>({});
+  const [form, setForm] = useState<ItemEditorFormState>(() => buildFormState(null));
   const [tagInput, setTagInput] = useState("");
   const [showMoreTypes, setShowMoreTypes] = useState(false);
   const [lastKey, setLastKey] = useState("");
@@ -52,40 +132,18 @@ export function ItemEditor() {
   if (key !== lastKey) {
     setLastKey(key);
     if (itemEditorOpen) {
-      const seed: any = itemEditorSeed || {};
-      const seedType = seed.type || "task";
-      const seedTags = Array.isArray(seed.tagNames)
-        ? seed.tagNames
-        : Array.isArray(seed.tags)
-          ? seed.tags.map((t: any) => t?.tag?.name).filter(Boolean)
-          : [];
-
-      setForm({
-        type: "task",
-        title: "",
-        content: "",
-        status: "active",
-        priority: 0,
-        energy: 0,
-        durationMinutes: null,
-        domainId: "",
-        projectId: "",
-        dueDate: "",
-        scheduledAt: "",
-        metadata: {},
-        ...seed,
-        tagNames: seedTags,
-      });
+      const nextForm = buildFormState(itemEditorSeed);
+      setForm(nextForm);
       setTagInput("");
-      setShowMoreTypes(!CORE_TYPE_SET.has(seedType));
+      setShowMoreTypes(!CORE_TYPE_SET.has(nextForm.type));
     }
   }
 
-  function set(k: string, v: any) {
-    setForm((f: any) => ({ ...f, [k]: v }));
+  function set<K extends keyof ItemEditorFormState>(k: K, v: ItemEditorFormState[K]) {
+    setForm((f) => ({ ...f, [k]: v }));
   }
-  function setMeta(k: string, v: any) {
-    setForm((f: any) => ({ ...f, metadata: { ...f.metadata, [k]: v } }));
+  function setMeta<K extends keyof ItemEditorFormMetadata>(k: K, v: ItemEditorFormMetadata[K]) {
+    setForm((f) => ({ ...f, metadata: { ...f.metadata, [k]: v } }));
   }
   function addTag() {
     const t = tagInput.trim().toLowerCase();
@@ -100,7 +158,7 @@ export function ItemEditor() {
       notify.error("Title is required");
       return;
     }
-    const payload: any = {
+    const payload: CreateItemPayload = {
       type: form.type,
       title: form.title.trim(),
       content: form.content || undefined,
@@ -119,8 +177,7 @@ export function ItemEditor() {
     if (form.type === "finance") {
       const kind = form.metadata?.kind || "expense";
       const currency = form.metadata?.currency || storeCurrency || "VND";
-      payload.metadata = {
-        ...form.metadata,
+      payload.metadata = sanitizeMetadata(form.metadata, {
         kind,
         currency,
         amount: form.metadata?.amount !== "" && form.metadata?.amount != null ? Number(form.metadata.amount) : 0,
@@ -132,26 +189,25 @@ export function ItemEditor() {
                   : 0,
             }
           : {}),
-      };
+      });
     } else if (form.type === "habit") {
-      payload.metadata = { ...form.metadata, target: Number(form.metadata?.target) || 1 };
+      payload.metadata = sanitizeMetadata(form.metadata, { target: Number(form.metadata?.target) || 1 });
     } else if (form.type === "bookmark") {
-      payload.metadata = {
-        ...form.metadata,
+      payload.metadata = sanitizeMetadata(form.metadata, {
         currentPage: form.metadata?.currentPage ? Number(form.metadata.currentPage) : undefined,
         totalPages: form.metadata?.totalPages ? Number(form.metadata.totalPages) : undefined,
         rating: Number(form.metadata?.rating) || 0,
-      };
+      });
     } else if (form.type === "contact") {
-      payload.metadata = { ...form.metadata };
+      payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "symptom") {
-      payload.metadata = { ...form.metadata, severity: Number(form.metadata?.severity) || 1 };
+      payload.metadata = sanitizeMetadata(form.metadata, { severity: Number(form.metadata?.severity) || 1 });
     } else if (form.type === "medication") {
-      payload.metadata = { ...form.metadata };
+      payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "affirmation" || form.type === "vision") {
       // no extra metadata
     } else if (Object.keys(form.metadata || {}).length) {
-      payload.metadata = form.metadata;
+      payload.metadata = sanitizeMetadata(form.metadata);
     }
 
     try {
@@ -163,8 +219,8 @@ export function ItemEditor() {
         notify.success("Created");
       }
       closeItemEditor();
-    } catch (e: any) {
-      notify.error(e.message || "Failed to save");
+    } catch (e) {
+      notify.error(getErrorMessage(e, "Failed to save"));
     }
   }
 
@@ -304,7 +360,7 @@ export function ItemEditor() {
                   <SelectContent className="max-h-72">
                     <SelectItem value="none">No domain</SelectItem>
                     {DOMAINS.map((d) => (
-                      <SelectItem key={d.key} value={domains.find((dd: any) => dd.key === d.key)?.id || d.key}>
+                      <SelectItem key={d.key} value={domains.find((dd) => dd.key === d.key)?.id || d.key}>
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full" style={{ background: d.color }} />
                           {d.name}
@@ -317,7 +373,7 @@ export function ItemEditor() {
                   <SelectTrigger className="h-9"><SelectValue placeholder="No project" /></SelectTrigger>
                   <SelectContent className="max-h-72">
                     <SelectItem value="none">No project</SelectItem>
-                    {projects.map((p: any) => (
+                    {projects.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
                         <span className="inline-flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
@@ -334,7 +390,7 @@ export function ItemEditor() {
             <div>
               <SectionLabel icon="SlidersHorizontal">Status & Priority</SectionLabel>
               <div className={cn("grid gap-2", isTaskOrEvent ? "grid-cols-3" : "grid-cols-2")}>
-                <Select value={form.status} onValueChange={(v) => set("status", v)}>
+                <Select value={form.status} onValueChange={(v) => isItemStatus(v) && set("status", v)}>
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="inbox">📥 Inbox</SelectItem>
@@ -344,7 +400,7 @@ export function ItemEditor() {
                     <SelectItem value="archived">📦 Archived</SelectItem>
                   </SelectContent>
                 </Select>
-                <Select value={String(form.priority)} onValueChange={(v) => set("priority", v)}>
+                <Select value={String(form.priority)} onValueChange={(v) => set("priority", Number(v))}>
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {PRIORITY_META.map((p) => (
@@ -667,7 +723,7 @@ export function ItemEditor() {
                   className="min-w-[80px] flex-1 bg-transparent text-xs outline-none"
                 />
                 <datalist id="tag-suggestions">
-                  {tags.map((t: any) => (
+                  {tags.map((t) => (
                     <option key={t.id} value={t.name} />
                   ))}
                 </datalist>

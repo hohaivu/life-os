@@ -15,10 +15,10 @@ export function ReadingTracker({ domainId }: { domainId?: string }) {
   });
   const { openItemDetail, openItemEditor } = useLifeOS();
 
-  const books = (data?.items || []).filter((b: any) => b.metadata?.medium === "book");
-  const reading = books.filter((b: any) => b.metadata?.status === "reading");
-  const queued = books.filter((b: any) => b.metadata?.status === "queued");
-  const finished = books.filter((b: any) => b.metadata?.status === "finished" || b.status === "done");
+  const books = (data?.items || []).filter((b) => b.metadata?.medium === "book");
+  const reading = books.filter((b) => b.metadata?.status === "reading");
+  const queued = books.filter((b) => b.metadata?.status === "queued");
+  const finished = books.filter((b) => b.metadata?.status === "finished" || b.status === "done");
 
   if (books.length === 0) {
     return (
@@ -74,7 +74,7 @@ export function ReadingTracker({ domainId }: { domainId?: string }) {
         {reading.length > 0 && (
           <div>
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-blue-500">Currently reading</p>
-            {reading.map((b: any, i: number) => (
+            {reading.map((b, i) => (
               <motion.button
                 key={b.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -97,7 +97,7 @@ export function ReadingTracker({ domainId }: { domainId?: string }) {
         {queued.length > 0 && (
           <div>
             <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Up next</p>
-            {queued.slice(0, 3).map((b: any, i: number) => (
+            {queued.slice(0, 3).map((b, i) => (
               <motion.button
                 key={b.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -120,7 +120,7 @@ export function ReadingTracker({ domainId }: { domainId?: string }) {
         {finished.length > 0 && (
           <div>
             <p className="mb-1 mt-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-500">Finished</p>
-            {finished.slice(0, 2).map((b: any, i: number) => (
+            {finished.slice(0, 2).map((b, i) => (
               <motion.button
                 key={b.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -133,10 +133,10 @@ export function ReadingTracker({ domainId }: { domainId?: string }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-medium line-through opacity-60">{b.title}</p>
                 </div>
-                {b.metadata?.rating && (
+                {(b.metadata?.rating ?? 0) > 0 && (
                   <span className="flex items-center gap-0.5 text-[10px] text-amber-500">
                     <Icon name="Star" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                    {b.metadata.rating}
+                    {b.metadata?.rating}
                   </span>
                 )}
               </motion.button>

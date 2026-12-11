@@ -1,7 +1,9 @@
 import type { ChatPostMessageArguments } from "@slack/web-api";
+import type { Prisma } from "@prisma/client";
 import { formatCurrency } from "@/lib/currency";
+import type { PendingActionPayload, PendingActionPayloadEntry } from "@/types/life-os";
 
-export type SlackBlock = Extract<ChatPostMessageArguments, { blocks: unknown }>["blocks"][number];
+export type SlackBlock = NonNullable<Extract<ChatPostMessageArguments, { blocks?: object }>["blocks"]>[number];
 
 export function getAppBaseUrl(): string {
   const explicit = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
@@ -24,15 +26,19 @@ const ACTION_TYPE_LABELS: Record<string, string> = {
   batch_create: "Tạo hàng loạt",
 };
 
-function formatProposalPreview(actionType: string, payload: unknown): string {
-  if (!payload || typeof payload !== "object") return "";
-  const p = payload as Record<string, unknown>;
+function toPayloadEntry(entry: PendingActionPayloadEntry | string): PendingActionPayloadEntry {
+  return typeof entry === "string" ? { title: entry } : entry;
+}
+
+function formatProposalPreview(actionType: string, payload: PendingActionPayload | Prisma.JsonValue): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+  const p = payload as PendingActionPayload;
 
   if (actionType === "decompose_goal") {
     const goalTitle = String(p.goalTitle || p.projectName || p.title || "Dự án mới");
     const tasks = Array.isArray(p.tasks) ? p.tasks : [];
     const lines = tasks.slice(0, 6).map((t, idx) => {
-      const task = t as Record<string, unknown>;
+      const task = toPayloadEntry(t);
       const mins = task.durationMinutes ? ` (${task.durationMinutes}m)` : "";
       return `${idx + 1}. ${String(task.title || "Bước nhỏ")}${mins}`;
     });
@@ -43,7 +49,7 @@ function formatProposalPreview(actionType: string, payload: unknown): string {
   if (actionType === "time_block") {
     const blocks = Array.isArray(p.blocks) ? p.blocks : [];
     const lines = blocks.slice(0, 6).map((b) => {
-      const blk = b as Record<string, unknown>;
+      const blk = toPayloadEntry(b);
       const start = String(blk.timeBlockStart || "").slice(11, 16);
       const end = String(blk.timeBlockEnd || "").slice(11, 16);
       const range = start && end ? `${start}–${end}` : `${blk.durationMinutes || 25}m`;
@@ -56,7 +62,7 @@ function formatProposalPreview(actionType: string, payload: unknown): string {
     const updates = Array.isArray(p.updates) ? p.updates : [];
     const reason = p.slipReason ? `\n_Lý do ghi nhận:_ ${String(p.slipReason)}` : "";
     const lines = updates.slice(0, 6).map((u) => {
-      const upd = u as Record<string, unknown>;
+      const upd = toPayloadEntry(u);
       const target = String(upd.dueDate || upd.scheduledAt || upd.timeBlockStart || "").slice(0, 10);
       return `• ${String(upd.title || upd.itemId)} → *${target || "ngày tới"}*`;
     });
@@ -75,7 +81,7 @@ function formatProposalPreview(actionType: string, payload: unknown): string {
     const items = Array.isArray(p.items) ? p.items : [];
     return items
       .slice(0, 6)
-      .map((i) => `• ${String((i as Record<string, unknown>).title || "Item")}`)
+      .map((i) => `• ${String(toPayloadEntry(i).title || "Item")}`)
       .join("\n");
   }
 
@@ -83,7 +89,7 @@ function formatProposalPreview(actionType: string, payload: unknown): string {
 }
 
 export function buildProposalCardBlocks(
-  action: { id: string; actionType: string; summary: string; payload: unknown },
+  action: { id: string; actionType: string; summary: string; payload: PendingActionPayload | Prisma.JsonValue },
   appBaseUrl = getAppBaseUrl(),
 ): SlackBlock[] {
   const label = ACTION_TYPE_LABELS[action.actionType] ?? action.actionType;

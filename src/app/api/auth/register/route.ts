@@ -1,27 +1,28 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, hashPassword, createSession } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody, hashPassword, createSession } from "@/lib/auth-utils";
 import { buildSessionCookie } from "@/lib/auth";
+import { registerSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
 // POST /api/auth/register
 export async function POST(req: NextRequest) {
-  const body = await parseBody(req);
-  const { email, password, name } = body;
+  const parsed = await parseValidatedBody(req, registerSchema);
+  if (!parsed.success) {
+    return bad(parsed.error);
+  }
+  const { email, password, name } = parsed.data;
 
-  if (!email || !password) return bad("Email and password are required");
-  if (String(password).length < 8) return bad("Password must be at least 8 characters");
-
-  const normalizedEmail = String(email).toLowerCase();
+  const normalizedEmail = email.toLowerCase();
   const existing = await db.user.findUnique({ where: { email: normalizedEmail } });
   if (existing) return bad("An account with this email already exists", 409);
 
-  const passwordHash = await hashPassword(String(password));
+  const passwordHash = await hashPassword(password);
   const user = await db.user.create({
     data: {
       email: normalizedEmail,
-      name: name ? String(name) : null,
+      name: name ? name : null,
       passwordHash,
       totpVerified: false,
     },

@@ -9,6 +9,7 @@ import {
 } from "@/lib/hooks";
 import { formatCurrency } from "@/lib/currency";
 import { notify } from "@/lib/toast";
+import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,7 @@ type GoalActionMode =
 
 interface FinanceSavingsGoalsCardProps {
   savingsGoals: FinanceSavingsGoal[];
-  financeItems: any[];
+  financeItems: ItemDTO[];
   domainId?: string;
   displayCurrency: "VND" | "USD";
   defaultOccurredAt: string;
@@ -66,18 +67,9 @@ export function FinanceSavingsGoalsCard({
   const [editTarget, setEditTarget] = useState("");
   const [editCurrent, setEditCurrent] = useState("");
 
-  function getExistingMeta(goalId: string): Record<string, unknown> {
-    const existingItem = financeItems.find((item: any) => item.id === goalId);
-    if (!existingItem?.metadata) return {};
-    if (typeof existingItem.metadata === "string") {
-      try {
-        const parsed = JSON.parse(existingItem.metadata);
-        return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
-      } catch {
-        return {};
-      }
-    }
-    return typeof existingItem.metadata === "object" ? existingItem.metadata : {};
+  function getExistingMeta(goalId: string): ItemMetadata {
+    const existingItem = financeItems.find((item) => item.id === goalId);
+    return existingItem?.metadata ? { ...existingItem.metadata } : {};
   }
 
   async function handleCreateGoal(e: React.FormEvent) {
@@ -118,7 +110,7 @@ export function FinanceSavingsGoalsCard({
       setNewCurrent("");
       setCreateOpen(false);
       notify.success("Đã tạo mục tiêu tiết kiệm", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể tạo mục tiêu");
     }
   }
@@ -158,7 +150,7 @@ export function FinanceSavingsGoalsCard({
       setActionMode(null);
       setContributeAmount("");
       notify.success("Đã nạp vào mục tiêu tiết kiệm", goal.title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể nạp thêm vào mục tiêu");
     }
   }
@@ -193,7 +185,7 @@ export function FinanceSavingsGoalsCard({
       });
       setActionMode(null);
       notify.success("Đã cập nhật mục tiêu tiết kiệm", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể cập nhật mục tiêu");
     }
   }
@@ -203,7 +195,7 @@ export function FinanceSavingsGoalsCard({
       await updateItem.mutateAsync({ id: goal.id, status: "archived" });
       if (actionMode?.id === goal.id) setActionMode(null);
       notify.success("Đã lưu trữ mục tiêu", goal.title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể xóa mục tiêu");
     }
   }

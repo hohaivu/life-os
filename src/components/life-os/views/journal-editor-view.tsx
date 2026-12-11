@@ -21,6 +21,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
+import { getErrorMessage, parseJsonObject } from "@/lib/api";
+import type { JournalDraft } from "@/types/life-os";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/dates";
 import ReactMarkdown from "react-markdown";
@@ -78,7 +80,7 @@ export function JournalEditorView() {
   const [goalInput, setGoalInput] = useState(() => String(getWritingGoal()));
 
   const domains = domData?.domains || [];
-  const lifeDomain = domains.find((d: any) => d.key === "life");
+  const lifeDomain = domains.find((d) => d.key === "life");
 
   const handleGoalSave = useCallback(() => {
     const val = parseInt(goalInput, 10);
@@ -127,14 +129,14 @@ export function JournalEditorView() {
     setDraftLoaded(true);
     const draft = localStorage.getItem("lifeos-journal-draft");
     if (draft) {
-      try {
-        const d = JSON.parse(draft);
-        if (d.title) setTitle(d.title);
-        if (d.content) setContent(d.content);
-        if (d.domainId) setDomainId(d.domainId);
-        if (d.projectId) setProjectId(d.projectId);
+      const d = parseJsonObject<JournalDraft>(draft);
+      if (d) {
+        if (typeof d.title === "string") setTitle(d.title);
+        if (typeof d.content === "string") setContent(d.content);
+        if (typeof d.domainId === "string") setDomainId(d.domainId);
+        if (typeof d.projectId === "string") setProjectId(d.projectId);
         if (typeof d.mood === "number") setMood(d.mood);
-      } catch {}
+      }
     }
   }
 
@@ -174,8 +176,8 @@ export function JournalEditorView() {
       }
       setSaved(true);
       setTimeout(() => setView("life"), 600);
-    } catch (e: any) {
-      notify.error(e.message || "Failed to save");
+    } catch (e) {
+      notify.error(getErrorMessage(e, "Failed to save"));
     }
   }
 
@@ -186,8 +188,8 @@ export function JournalEditorView() {
       localStorage.removeItem("lifeos-journal-draft");
       notify.success("Journal entry deleted");
       setView("life");
-    } catch (e: any) {
-      notify.error(e.message || "Failed to delete");
+    } catch (e) {
+      notify.error(getErrorMessage(e, "Failed to delete"));
     }
   }
 
@@ -367,7 +369,7 @@ export function JournalEditorView() {
                 <SelectTrigger className="h-7 w-36 text-xs"><SelectValue placeholder="None" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
-                  {domains.map((d: any) => (
+                  {domains.map((d) => (
                     <SelectItem key={d.id} value={d.id}>{d.name}</SelectItem>
                   ))}
                 </SelectContent>

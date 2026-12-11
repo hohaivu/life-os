@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { ok, bad } from "@/lib/auth-utils";
 import { requireAuth } from "@/lib/auth";
+import type { SeedItemInput } from "@/lib/seed";
 import type { NextRequest } from "next/server";
 import { DOMAINS } from "@/lib/constants";
 
@@ -52,10 +53,20 @@ export async function POST(req: NextRequest) {
   const pmap: Record<string, string> = {};
   projects.forEach((p) => { pmap[p.name] = p.id; });
 
-  async function item(data: Record<string, any>) {
-    const meta = data.metadata ? { metadata: JSON.stringify(data.metadata) } : {};
+  async function item(data: SeedItemInput) {
     const { metadata, ...rest } = data;
-    return db.item.create({ data: { ...rest, ...meta } as any });
+    const serializedMetadata =
+      typeof metadata === "string"
+        ? metadata
+        : metadata
+          ? JSON.stringify(metadata)
+          : undefined;
+    return db.item.create({
+      data: {
+        ...rest,
+        ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+      },
+    });
   }
 
   // Tasks

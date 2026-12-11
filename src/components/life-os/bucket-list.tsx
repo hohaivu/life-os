@@ -17,11 +17,11 @@ export function BucketList({ domainId }: { domainId?: string }) {
   const update = useUpdateItem();
 
   const items = data?.items || [];
-  const goals = items.filter((i: any) => i.type === "goal");
-  const milestones = items.filter((i: any) => i.type === "milestone");
+  const goals = items.filter((i) => i.type === "goal");
+  const milestones = items.filter((i) => i.type === "milestone");
 
-  const completed = items.filter((i: any) => i.status === "done");
-  const active = items.filter((i: any) => i.status !== "done");
+  const completed = items.filter((i) => i.status === "done");
+  const active = items.filter((i) => i.status !== "done");
   const completionPct = items.length > 0 ? Math.round((completed.length / items.length) * 100) : 0;
 
   if (items.length === 0) {
@@ -61,7 +61,7 @@ export function BucketList({ domainId }: { domainId?: string }) {
 
       <div className="space-y-1.5">
         <AnimatePresence>
-          {active.slice(0, 5).map((item: any, i: number) => (
+          {active.slice(0, 5).map((item, i) => (
             <motion.div
               key={item.id}
               layout
@@ -109,7 +109,7 @@ export function BucketList({ domainId }: { domainId?: string }) {
               Achieved ({completed.length})
             </p>
             <div className="space-y-0.5">
-              {completed.slice(0, 3).map((item: any, i: number) => (
+              {completed.slice(0, 3).map((item, i) => (
                 <motion.button
                   key={item.id}
                   initial={{ opacity: 0 }}

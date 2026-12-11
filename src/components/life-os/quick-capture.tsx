@@ -14,6 +14,7 @@ import {
 import { Icon } from "./icon";
 import { ITEM_TYPES, ITEM_TYPE_MAP } from "@/lib/constants";
 import { notify } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const QUICK_TYPES = ["note", "task", "idea", "journal", "bookmark", "contact"] as const;
@@ -102,8 +103,8 @@ export function QuickCapture() {
       }
       setText("");
       notify.success(captureMode ? "Captured to inbox" : "Created");
-    } catch (e: any) {
-      notify.error(e.message || "Failed");
+    } catch (e) {
+      notify.error(getErrorMessage(e, "Failed"));
     }
   }
 
@@ -193,7 +194,7 @@ export function QuickCapture() {
             className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs"
           >
             <option value="">No domain</option>
-            {domains.map((d: any) => (
+            {domains.map((d) => (
               <option key={d.id} value={d.id}>{d.name}</option>
             ))}
           </select>
@@ -203,7 +204,7 @@ export function QuickCapture() {
             className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs"
           >
             <option value="">No project</option>
-            {projects.map((p: any) => (
+            {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>

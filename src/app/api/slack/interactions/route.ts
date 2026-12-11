@@ -16,6 +16,22 @@ import { verifySlackSignature } from "@/lib/slack/verify";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+interface SlackInteractionUser {
+  id?: string;
+  username?: string;
+}
+
+interface SlackInteractionAction {
+  action_id?: string;
+}
+
+interface SlackInteractionPayload {
+  user?: SlackInteractionUser;
+  channel?: { id?: string };
+  message?: { ts?: string; thread_ts?: string };
+  actions?: SlackInteractionAction[];
+}
+
 const SLIP_REASON_LABELS: Record<string, string> = {
   too_big: "Đầu việc hơi lớn / chưa đủ rõ bước đầu",
   low_energy: "Năng lượng thấp / mệt",
@@ -42,14 +58,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Missing payload" }, { status: 400 });
   }
 
-  let payload: Record<string, unknown>;
+  let payload: SlackInteractionPayload;
   try {
-    payload = JSON.parse(payloadStr) as Record<string, unknown>;
+    payload = JSON.parse(payloadStr) as SlackInteractionPayload;
   } catch {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
 
-  const slackUser = (payload.user as Record<string, unknown> | undefined) ?? {};
+  const slackUser = payload.user ?? {};
   const slackUserId = typeof slackUser.id === "string" ? slackUser.id : "";
   const allowedUserId = process.env.SLACK_ALLOWED_USER_ID?.trim();
   if (allowedUserId && slackUserId !== allowedUserId) {
@@ -57,15 +73,14 @@ export async function POST(req: Request) {
   }
 
   const actions = Array.isArray(payload.actions) ? payload.actions : [];
-  const channelId = String((payload.channel as Record<string, unknown> | undefined)?.id || "");
-  const message = (payload.message as Record<string, unknown> | undefined) ?? {};
+  const channelId = String(payload.channel?.id || "");
+  const message = payload.message ?? {};
   const messageTs = typeof message.ts === "string" ? message.ts : "";
   const threadTs = typeof message.thread_ts === "string" ? message.thread_ts : messageTs;
   const actor = `slack:${String(slackUser.username || slackUserId || "user")}`;
 
   after(async () => {
-    for (const rawAct of actions) {
-      const act = rawAct as Record<string, unknown>;
+    for (const act of actions) {
       const actionId = typeof act.action_id === "string" ? act.action_id : "";
       if (!actionId) continue;
 

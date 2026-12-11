@@ -10,6 +10,14 @@ import { Button } from "@/components/ui/button";
 import { ITEM_TYPE_MAP, ITEM_TYPES, DOMAINS } from "@/lib/constants";
 import { notify } from "@/lib/toast";
 import { motion, AnimatePresence } from "framer-motion";
+import type {
+  ItemStatus,
+  ItemType,
+  PreferencesDTO,
+  SmartInboxResponse,
+  SmartInboxSuggestion,
+  UpdateItemPayload,
+} from "@/types/life-os";
 
 export function InboxView() {
   const { data, isLoading } = useInbox();
@@ -20,16 +28,19 @@ export function InboxView() {
   const { data: projData } = useProjects();
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [aiSuggestions, setAiSuggestions] = useState<Record<string, any>>({});
+  const [aiSuggestions, setAiSuggestions] = useState<Record<string, SmartInboxSuggestion>>({});
   const [aiLoading, setAiLoading] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(true);
   const items = data?.items || [];
 
   // Check AI preferences
   useEffect(() => {
-    fetch("/api/preferences").then(r => r.json()).then(d => {
-      setAiEnabled(d.aiEnabled && d.aiSmartInbox);
-    }).catch(() => {});
+    fetch("/api/preferences")
+      .then((r) => r.json() as Promise<PreferencesDTO>)
+      .then((d) => {
+        setAiEnabled(d.aiEnabled && d.aiSmartInbox);
+      })
+      .catch(() => {});
   }, []);
   const domains = domData?.domains || [];
   const projects = projData?.projects || [];
@@ -38,12 +49,12 @@ export function InboxView() {
     setAiLoading(true);
     try {
       const res = await fetch("/api/ai/smart-inbox", { method: "POST" });
-      const data = await res.json();
+      const data = (await res.json()) as SmartInboxResponse;
       if (data.error) {
         notify.error(`AI error: ${data.error}`);
         return;
       }
-      const mapped: Record<string, any> = {};
+      const mapped: Record<string, SmartInboxSuggestion> = {};
       for (const s of data.suggestions || []) {
         mapped[s.itemId] = s;
       }
@@ -59,9 +70,10 @@ export function InboxView() {
   async function applyAiSuggestion(itemId: string) {
     const s = aiSuggestions[itemId];
     if (!s) return;
+    const validType: ItemType | undefined = ITEM_TYPE_MAP[s.suggestedType]?.type;
     await update.mutateAsync({
       id: itemId,
-      type: s.suggestedType,
+      ...(validType ? { type: validType } : {}),
       domainId: s.suggestedDomainId,
       projectId: s.suggestedProjectId,
       status: "active",
@@ -85,7 +97,28 @@ export function InboxView() {
 
   async function processAll(field: "domainId" | "projectId" | "type" | "status", value: string) {
     const ids = selected.size ? Array.from(selected) : items.map((i) => i.id);
-    await Promise.all(ids.map((id) => update.mutateAsync({ id, [field]: value || null })));
+    let patch: UpdateItemPayload;
+    switch (field) {
+      case "domainId":
+        patch = { domainId: value || null };
+        break;
+      case "projectId":
+        patch = { projectId: value || null };
+        break;
+      case "type": {
+        const validType = ITEM_TYPE_MAP[value]?.type;
+        if (!validType) return;
+        patch = { type: validType };
+        break;
+      }
+      case "status": {
+        const validStatuses: ItemStatus[] = ["inbox", "active", "done", "archived", "snoozed"];
+        if (!validStatuses.includes(value as ItemStatus)) return;
+        patch = { status: value as ItemStatus };
+        break;
+      }
+    }
+    await Promise.all(ids.map((id) => update.mutateAsync({ id, ...patch })));
     setSelected(new Set());
     notify.success(`Processed ${ids.length} item${ids.length > 1 ? "s" : ""}`);
   }
@@ -137,11 +170,11 @@ export function InboxView() {
             </select>
             <select onChange={(e) => e.target.value && processAll("domainId", e.target.value)} className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs" defaultValue="">
               <option value="">domain…</option>
-              {domains.map((d: any) => <option key={d.id} value={d.id}>{DOMAINS.find((dd) => dd.key === d.key)?.name || d.name}</option>)}
+              {domains.map((d) => <option key={d.id} value={d.id}>{DOMAINS.find((dd) => dd.key === d.key)?.name || d.name}</option>)}
             </select>
             <select onChange={(e) => e.target.value && processAll("projectId", e.target.value)} className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs" defaultValue="">
               <option value="">project…</option>
-              {projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <Button size="sm" variant="default" onClick={() => processAll("status", "active")} className="h-7 gap-1">
               <Icon name="Inbox" className="h-3 w-3" /> Activate all{selected.size ? ` (${selected.size})` : ""}

@@ -1,11 +1,12 @@
 import { db } from "@/lib/db";
-import { bad } from "@/lib/api";
+import { bad, parseJsonObject, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import type { FinanceMetadata } from "@/types/life-os";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-function csvEscape(v: any): string {
+function csvEscape(v: string | number | boolean | null | undefined): string {
   if (v == null) return "";
   const s = String(v);
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
@@ -35,12 +36,12 @@ export async function GET(req: NextRequest) {
       include: { domain: true, project: { select: { name: true } } },
     });
     const rows = items.map((it) => {
-      const meta = it.metadata ? safeParse(it.metadata) : {};
+      const meta = parseJsonObject<FinanceMetadata>(it.metadata);
       return [
         it.title,
-        meta.kind || "",
-        meta.amount || "",
-        meta.recurring || "one-time",
+        meta?.kind || "",
+        meta?.amount || "",
+        meta?.recurring || "one-time",
         it.dueDate ? new Date(it.dueDate).toISOString().slice(0, 10) : "",
         it.status,
         it.domain?.name || "",
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
       r.challenges || "",
       r.learnings || "",
       r.gratitude || "",
-      r.priorities ? safeParse(r.priorities).join(" | ") : "",
+      (parseStringArray(r.priorities) ?? []).join(" | "),
       r.notes || "",
     ]);
     const csv = toCSV(rows, ["Type", "Date", "Mood", "Energy", "Wins", "Challenges", "Learnings", "Gratitude", "Priorities", "Notes"]);
@@ -106,12 +107,4 @@ export async function GET(req: NextRequest) {
   }
 
   return bad("Unknown export type. Use finance, reviews, or items.");
-}
-
-function safeParse(s: string) {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return {};
-  }
 }

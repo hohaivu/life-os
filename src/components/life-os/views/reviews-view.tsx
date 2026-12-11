@@ -19,6 +19,18 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from "@/components/ui/tabs";
+import type { ReviewDTO } from "@/types/life-os";
+
+interface ReviewFormState {
+  wins: string;
+  challenges: string;
+  learnings: string;
+  gratitude: string;
+  notes: string;
+  priorities: string[];
+  mood: number;
+  energy: number;
+}
 
 export function ReviewsView() {
   const { openItemDetail } = useLifeOS();
@@ -42,7 +54,12 @@ export function ReviewsView() {
         }
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as any)}>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          if (v === "daily" || v === "weekly") setTab(v);
+        }}
+      >
         <TabsList className="grid w-full max-w-xs grid-cols-2">
           <TabsTrigger value="daily" className="gap-1.5"><Icon name="Sun" className="h-3.5 w-3.5" /> Daily</TabsTrigger>
           <TabsTrigger value="weekly" className="gap-1.5"><Icon name="CalendarRange" className="h-3.5 w-3.5" /> Weekly</TabsTrigger>
@@ -95,13 +112,15 @@ function ReviewForm({ type, onDone }: { type: "daily" | "weekly"; onDone: () => 
   const { data: itemsData } = useItems({ type: "task", status: "active" });
   const prompts = REVIEW_PROMPTS[type];
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<ReviewFormState>({
     wins: "", challenges: "", learnings: "", gratitude: "", notes: "",
     priorities: ["", "", ""],
     mood: 3, energy: 3,
   });
 
-  function set(k: string, v: any) { setForm((f) => ({ ...f, [k]: v })); }
+  function set<K extends keyof ReviewFormState>(k: K, v: ReviewFormState[K]) {
+    setForm((f) => ({ ...f, [k]: v }));
+  }
   function setPriority(i: number, v: string) {
     setForm((f) => {
       const p = [...f.priorities];
@@ -215,19 +234,20 @@ function ReviewField({ label, icon, color, value, onChange, placeholder }: { lab
   );
 }
 
-function ReviewCard({ review, onOpenItem }: { review: any; onOpenItem: (id: string) => void }) {
+function ReviewCard({ review, onOpenItem }: { review: ReviewDTO; onOpenItem: (id: string) => void }) {
   const del = useDeleteReview();
   const [expanded, setExpanded] = useState(false);
   const date = new Date(review.date);
   const moodColors = ["", "#f43f5e", "#f59e0b", "#eab308", "#10b981", "#06b6d4"];
   const moodIcons = ["", "Frown", "Meh", "Smile", "SmilePlus", "Laugh"];
+  const moodIdx = review.mood ?? 0;
 
   return (
     <motion.div layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
       <SectionCard className="overflow-hidden">
         <button onClick={() => setExpanded((e) => !e)} className="flex w-full items-center gap-3 text-left">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${moodColors[review.mood] || "#a78bfa"}1a`, color: moodColors[review.mood] || "#a78bfa" }}>
-            <Icon name={moodIcons[review.mood] || "Smile"} className="h-5 w-5" />
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl" style={{ background: `${moodColors[moodIdx] || "#a78bfa"}1a`, color: moodColors[moodIdx] || "#a78bfa" }}>
+            <Icon name={moodIcons[moodIdx] || "Smile"} className="h-5 w-5" />
           </span>
           <div className="flex-1">
             <div className="flex items-center gap-2">
@@ -252,21 +272,21 @@ function ReviewCard({ review, onOpenItem }: { review: any; onOpenItem: (id: stri
                 {review.challenges && <ReviewBlock label="Challenges" icon="AlertCircle" color="#f43f5e" text={review.challenges} />}
                 {review.learnings && <ReviewBlock label="Learnings" icon="Lightbulb" color="#3b82f6" text={review.learnings} />}
                 {review.gratitude && <ReviewBlock label="Gratitude" icon="Heart" color="#ec4899" text={review.gratitude} />}
-                {review.priorities?.length > 0 && (
+                {review.priorities && review.priorities.length > 0 && (
                   <div>
                     <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       <Icon name="Target" className="h-3 w-3 text-emerald-500" /> Priorities
                     </p>
                     <ol className="ml-4 list-decimal space-y-1 text-sm">
-                      {review.priorities.map((p: string, i: number) => <li key={i}>{p}</li>)}
+                      {review.priorities.map((p, i) => <li key={i}>{p}</li>)}
                     </ol>
                   </div>
                 )}
                 {review.notes && <ReviewBlock label="Notes" icon="PenLine" color="#71717a" text={review.notes} />}
                 <div className="flex items-center justify-between pt-2">
                   <div className="flex gap-3 text-xs text-muted-foreground">
-                    {review.mood && <span>Mood {["", "Low", "Meh", "Okay", "Good", "Great"][review.mood]}</span>}
-                    {review.energy && <span>Energy {["", "Drained", "Low", "Steady", "Strong", "Charged"][review.energy]}</span>}
+                    {review.mood != null && review.mood > 0 && <span>Mood {["", "Low", "Meh", "Okay", "Good", "Great"][review.mood]}</span>}
+                    {review.energy != null && review.energy > 0 && <span>Energy {["", "Drained", "Low", "Steady", "Strong", "Charged"][review.energy]}</span>}
                   </div>
                   <Button variant="ghost" size="sm" className="text-rose-500 hover:text-rose-600" onClick={() => { del.mutate(review.id); notify.success("Deleted"); }}>
                     <Icon name="Trash2" className="h-3.5 w-3.5" />

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { toggleHabitLogSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +22,16 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody(req);
-  const dateStr = body.date || new Date().toISOString().slice(0, 10);
+  const parsed = await parseValidatedBody(req, toggleHabitLogSchema);
+  if (!parsed.success) {
+    return bad(parsed.error, 400);
+  }
+
+  const dateStr = parsed.data.date || new Date().toISOString().slice(0, 10);
   const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) {
+    return bad("Invalid date", 400);
+  }
   date.setHours(0, 0, 0, 0);
 
   const existing = await db.habitLog.findUnique({ where: { itemId_date: { itemId: id, date } } });
@@ -31,6 +39,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     await db.habitLog.delete({ where: { id: existing.id } });
     return ok({ logged: false });
   }
-  const log = await db.habitLog.create({ data: { itemId: id, date, value: body.value ?? 1, note: body.note } });
+  const log = await db.habitLog.create({
+    data: { itemId: id, date, value: parsed.data.value ?? 1, note: parsed.data.note },
+  });
   return ok({ logged: true, log });
 }

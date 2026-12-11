@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ok, bad, notFound, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
@@ -23,7 +24,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   const { occurredAt: rawOccurredAt, accountId, projectId, ...rest } = parsed.data;
-  const data: Record<string, unknown> = { ...rest };
+  const data: Prisma.FinanceTransactionUncheckedUpdateInput = { ...rest };
 
   if (rawOccurredAt !== undefined) {
     const parsedDate = new Date(rawOccurredAt);
