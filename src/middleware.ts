@@ -14,6 +14,11 @@ const PUBLIC_PREFIX_ROUTES = [
   "/api/auth/status",
   "/api/auth/session",
   "/api/auth/qr-login",
+  "/api/slack/events",
+  "/api/slack/interactions",
+  "/api/cron",
+  "/api/integrations/google/callback",
+  "/api/integrations/google/sync",
 ];
 
 const PENDING_2FA_ALLOWED_PREFIXES = [
