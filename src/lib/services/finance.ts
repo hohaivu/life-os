@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { parseJsonObject } from "@/lib/api";
+import { parseItemMetadata, parseJsonObject } from "@/lib/api";
 import type { ItemMetadata } from "@/types/life-os";
 
 export type FinanceTransactionLike = {
@@ -173,14 +173,6 @@ export function getMonthRange(month?: string): { start: Date; end: Date; month: 
   const end = new Date(Date.UTC(year, monthNumber, 0, 23, 59, 59, 999));
 
   return { start, end, month: resolvedMonth };
-}
-
-export function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): ItemMetadata | null {
-  if (!metadata) return null;
-  if (typeof metadata === "string") {
-    return parseJsonObject<ItemMetadata>(metadata);
-  }
-  return typeof metadata === "object" ? metadata : null;
 }
 
 export function buildSavingsGoalMetadata(opts: {

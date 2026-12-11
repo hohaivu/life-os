@@ -1,86 +1,57 @@
 import type { Prisma } from "@prisma/client";
 import { tool } from "ai";
 import { z } from "zod";
+import { parseItemMetadata } from "@/lib/api";
 import { ITEM_TYPE_MAP } from "@/lib/constants";
 import { db } from "@/lib/db";
-import { parseItemMetadata } from "@/lib/services/finance";
 import {
+  archiveTypedItem,
+  buildItemTagsCreate,
+  buildItemTagsReplace,
   completedAtForStatus,
+  findProject,
   findTypedItem,
+  ITEM_DETAIL_INCLUDE,
   parseIsoDateInput,
+  PROJECT_DETAIL_INCLUDE,
   resolveCanonicalDomainId,
-  toIsoOrNull,
+  serializeItem,
+  serializeProject,
 } from "@/lib/services/life";
-import type { ItemMetadata } from "@/types/life-os";
-import { archiveTypedItem, CANONICAL_DOMAIN_ENUM, DOMAIN_PROJECT_INCLUDE } from "./life-tools";
+import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM, PROJECT_STATUS_ENUM } from "@/lib/validators";
 
 const MANAGED_ITEM_TYPES = ["goal", "milestone", "note", "idea", "bookmark"] as const;
 type ManagedItemType = (typeof MANAGED_ITEM_TYPES)[number];
 
 const MANAGED_ITEM_TYPE_ENUM = z.enum(MANAGED_ITEM_TYPES);
-const ITEM_STATUS_ENUM = z.enum(["inbox", "active", "done", "snoozed", "archived"]);
-const PROJECT_STATUS_ENUM = z.enum(["active", "paused", "completed", "archived"]);
 const BOOKMARK_MEDIUM_ENUM = z.enum(["book", "article", "course", "movie", "video", "podcast"]);
 const BOOKMARK_STATUS_ENUM = z.enum(["queued", "reading", "finished"]);
 
-const ITEM_DETAIL_INCLUDE = {
-  ...DOMAIN_PROJECT_INCLUDE,
-  tags: {
-    include: {
-      tag: { select: { name: true } },
-    },
-  },
-} as const;
+const GOAL_METADATA_SHAPE = {
+  measure: z.string().optional().describe("Goal measure/target description (goal only)"),
+};
 
-const PROJECT_DETAIL_INCLUDE = {
-  domain: { select: { key: true, name: true } },
-  _count: { select: { items: true } },
-} as const;
+const BOOKMARK_METADATA_SHAPE = {
+  author: z.string().optional().describe("Author or creator (bookmark only)"),
+  url: z.string().optional().describe("Resource URL (bookmark only)"),
+  medium: BOOKMARK_MEDIUM_ENUM.optional().describe("Bookmark medium (bookmark only)"),
+  status: BOOKMARK_STATUS_ENUM.optional().describe("Bookmark reading status (bookmark only)"),
+  rating: z.number().int().min(0).max(5).optional().describe("Bookmark rating 0-5 (bookmark only)"),
+  currentPage: z.number().int().min(0).optional().describe("Current page >= 0 (bookmark only)"),
+  totalPages: z.number().int().min(0).optional().describe("Total pages >= 0 (bookmark only)"),
+};
 
-const ALLOWED_METADATA_KEYS: Record<ManagedItemType, ReadonlySet<string>> = {
-  goal: new Set(["measure"]),
-  milestone: new Set(),
-  note: new Set(),
-  idea: new Set(),
-  bookmark: new Set(["author", "url", "medium", "status", "rating", "currentPage", "totalPages"]),
+const ALLOWED_METADATA_KEYS: Partial<Record<ManagedItemType, ReadonlySet<string>>> = {
+  goal: new Set(Object.keys(GOAL_METADATA_SHAPE)),
+  bookmark: new Set(Object.keys(BOOKMARK_METADATA_SHAPE)),
 };
 
 const ITEM_METADATA_INPUT_SCHEMA = z
   .object({
-    measure: z.string().optional().describe("Goal measure/target description (goal only)"),
-    author: z.string().optional().describe("Author or creator (bookmark only)"),
-    url: z.string().optional().describe("Resource URL (bookmark only)"),
-    medium: BOOKMARK_MEDIUM_ENUM.optional().describe("Bookmark medium (bookmark only)"),
-    status: BOOKMARK_STATUS_ENUM.optional().describe("Bookmark reading status (bookmark only)"),
-    rating: z
-      .number()
-      .int()
-      .min(0)
-      .max(5)
-      .optional()
-      .describe("Bookmark rating 0-5 (bookmark only)"),
-    currentPage: z.number().int().min(0).optional().describe("Current page >= 0 (bookmark only)"),
-    totalPages: z.number().int().min(0).optional().describe("Total pages >= 0 (bookmark only)"),
+    ...GOAL_METADATA_SHAPE,
+    ...BOOKMARK_METADATA_SHAPE,
   })
   .optional();
-
-function normalizeTagNames(tags: string[]): string[] {
-  const seen = new Set<string>();
-  const result: string[] = [];
-  for (const raw of tags) {
-    const normalized = raw.trim().toLowerCase();
-    if (!normalized || seen.has(normalized)) continue;
-    seen.add(normalized);
-    result.push(normalized);
-  }
-  return result;
-}
-
-function buildNestedTagCreates(names: string[]) {
-  return names.map((name) => ({
-    tag: { connectOrCreate: { where: { name }, create: { name } } },
-  }));
-}
 
 function validateMetadataForType(
   type: ManagedItemType,
@@ -91,7 +62,7 @@ function validateMetadataForType(
   const cleaned: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(metadata)) {
     if (value === undefined) continue;
-    if (!allowed.has(key)) {
+    if (!allowed?.has(key)) {
       throw new Error(`metadata.${key} is not valid for ${type}`);
     }
     cleaned[key] = value;
@@ -99,123 +70,10 @@ function validateMetadataForType(
   return cleaned;
 }
 
-interface SerializableItem {
-  id: string;
-  type: string;
-  title: string;
-  status: string;
-  content?: string | null;
-  priority?: number;
-  dueDate?: Date | string | null;
-  startDate?: Date | string | null;
-  completedAt?: Date | string | null;
-  metadata?: string | ItemMetadata | null;
-  createdAt?: Date | string;
-  updatedAt?: Date | string;
-  domain?: { key: string; name?: string | null } | null;
-  project?: { id: string; name: string } | null;
-  tags?: Array<{ tag: { name: string } }>;
-}
-
-function serializeItem(item: SerializableItem) {
-  return {
-    id: item.id,
-    type: item.type,
-    title: item.title,
-    status: item.status,
-    domain: item.domain?.key ?? null,
-    project: item.project ? { id: item.project.id, name: item.project.name } : null,
-    content: item.content ?? null,
-    priority: item.priority ?? 0,
-    dueDate: toIsoOrNull(item.dueDate),
-    startDate: toIsoOrNull(item.startDate),
-    completedAt: toIsoOrNull(item.completedAt),
-    tags: (item.tags ?? []).map((entry) => entry.tag.name),
-    metadata: parseItemMetadata(item.metadata),
-    createdAt: toIsoOrNull(item.createdAt),
-    updatedAt: toIsoOrNull(item.updatedAt),
-  };
-}
-
-interface SerializableProject {
-  id: string;
-  name: string;
-  description?: string | null;
-  color?: string;
-  icon?: string | null;
-  status: string;
-  progress?: number;
-  startDate?: Date | string | null;
-  targetDate?: Date | string | null;
-  completedAt?: Date | string | null;
-  createdAt?: Date | string;
-  updatedAt?: Date | string;
-  domain?: { key: string; name?: string | null } | null;
-  _count?: { items?: number } | null;
-}
-
-function serializeProject(project: SerializableProject) {
-  return {
-    id: project.id,
-    name: project.name,
-    description: project.description ?? null,
-    color: project.color ?? "#71717a",
-    icon: project.icon ?? null,
-    domain: project.domain?.key ?? null,
-    status: project.status,
-    progress: project.progress ?? 0,
-    startDate: toIsoOrNull(project.startDate),
-    targetDate: toIsoOrNull(project.targetDate),
-    completedAt: toIsoOrNull(project.completedAt),
-    itemCount: project._count?.items ?? 0,
-    createdAt: toIsoOrNull(project.createdAt),
-    updatedAt: toIsoOrNull(project.updatedAt),
-  };
-}
-
-async function findProject(opts: { id?: string; name?: string }) {
-  if (opts.id) {
-    return (
-      (await db.project.findUnique({
-        where: { id: opts.id },
-        include: PROJECT_DETAIL_INCLUDE,
-      })) ?? null
-    );
-  }
-
-  if (opts.name) {
-    const trimmedName = opts.name.trim();
-    if (!trimmedName) return null;
-    const normalized = trimmedName.toLowerCase();
-    const candidates = await db.project.findMany({
-      where: {
-        name: { contains: trimmedName, mode: "insensitive" },
-      },
-      include: PROJECT_DETAIL_INCLUDE,
-      orderBy: { updatedAt: "desc" },
-    });
-    const matches = candidates.filter(
-      (project) => project.name.trim().toLowerCase() === normalized,
-    );
-    if (matches.length > 1) {
-      const ids = matches
-        .slice(0, 5)
-        .map((m) => m.id)
-        .join(", ");
-      throw new Error(
-        `Multiple projects match name "${trimmedName}" (${ids}). Please provide projectId.`,
-      );
-    }
-    return matches[0] ?? null;
-  }
-
-  return null;
-}
-
 /**
  * Build AI/MCP item and project management tools (goals, milestones, notes, ideas, bookmarks, and projects).
  */
-export function buildItemTools(_opts: { timezone: string }) {
+export function buildItemTools() {
   return {
     manageItem: tool({
       description:
@@ -241,24 +99,18 @@ export function buildItemTools(_opts: { timezone: string }) {
       }),
       execute: async (args) => {
         if (args.action === "get") {
-          const found = await findTypedItem(args.type, {
+          const item = await findTypedItem(args.type, {
             id: args.itemId,
             title: args.title,
             includeArchived: true,
-          });
-          if (!found) {
-            throw new Error(`${args.type} item not found.`);
-          }
-          const loaded = await db.item.findUnique({
-            where: { id: found.id },
             include: ITEM_DETAIL_INCLUDE,
           });
-          if (!loaded) {
+          if (!item) {
             throw new Error(`${args.type} item not found.`);
           }
           return {
             action: "get",
-            item: serializeItem(loaded),
+            item: serializeItem(item),
           };
         }
 
@@ -272,7 +124,7 @@ export function buildItemTools(_opts: { timezone: string }) {
           const startDate = parseIsoDateInput(args.startDate, "startDate") ?? null;
           const domainId = await resolveCanonicalDomainId(args.domainKey);
           const status = args.status ?? "active";
-          const tagNames = args.tags ? normalizeTagNames(args.tags) : [];
+          const tagsCreate = buildItemTagsCreate(args.tags);
           const serializedMetadata =
             cleanedMeta && Object.keys(cleanedMeta).length > 0
               ? JSON.stringify(cleanedMeta)
@@ -291,7 +143,7 @@ export function buildItemTools(_opts: { timezone: string }) {
               startDate,
               completedAt: status === "done" ? new Date() : null,
               ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
-              ...(tagNames.length > 0 ? { tags: { create: buildNestedTagCreates(tagNames) } } : {}),
+              ...(tagsCreate ? { tags: tagsCreate } : {}),
             },
             include: ITEM_DETAIL_INCLUDE,
           });
@@ -366,12 +218,9 @@ export function buildItemTools(_opts: { timezone: string }) {
           });
         }
 
-        if (args.tags !== undefined) {
-          const tagNames = normalizeTagNames(args.tags);
-          updateData.tags =
-            tagNames.length > 0
-              ? { deleteMany: {}, create: buildNestedTagCreates(tagNames) }
-              : { deleteMany: {} };
+        const tagsUpdate = buildItemTagsReplace(args.tags);
+        if (tagsUpdate) {
+          updateData.tags = tagsUpdate;
         }
 
         const updated = await db.item.update({

@@ -1,14 +1,17 @@
 import type { Prisma } from "@prisma/client";
 import { tool } from "ai";
 import { z } from "zod";
+import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
-import { parseItemMetadata } from "@/lib/services/finance";
 import {
+  archiveTypedItem,
   buildContactMetadata,
   buildHabitMetadata,
   buildJournalMetadata,
   buildSymptomMetadata,
   completedAtForStatus,
+  DOMAIN_ONLY_INCLUDE,
+  DOMAIN_PROJECT_INCLUDE,
   findTypedItem,
   getEffectiveTimestampMs,
   getLocalAnchorUtcDate,
@@ -21,30 +24,8 @@ import {
   serializeTask,
   validateContactDateInput,
 } from "@/lib/services/life";
+import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM } from "@/lib/validators";
 import { formatDateKeyInTimezone } from "./timezone";
-
-export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
-
-export const DOMAIN_PROJECT_INCLUDE = {
-  domain: { select: { key: true, name: true } },
-  project: { select: { id: true, name: true } },
-} as const;
-
-const DOMAIN_ONLY_INCLUDE = {
-  domain: { select: { key: true, name: true } },
-} as const;
-
-export async function archiveTypedItem(type: string, id?: string, title?: string) {
-  const existing = await findTypedItem(type, { id, title });
-  if (!existing) {
-    throw new Error(`${type} item not found.`);
-  }
-  await db.item.update({
-    where: { id: existing.id },
-    data: { status: "archived" },
-  });
-  return existing;
-}
 
 export function buildLifeTools(opts: { timezone: string }) {
   const { timezone } = opts;
@@ -276,7 +257,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             id: args.journalId,
             title: args.title,
             includeArchived: true,
-            includeDomainAndProject: true,
+            include: DOMAIN_PROJECT_INCLUDE,
           });
           if (!item) {
             throw new Error("Journal entry not found.");
@@ -690,7 +671,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             id: args.contactId,
             title: args.name,
             includeArchived: true,
-            includeDomainAndProject: true,
+            include: DOMAIN_PROJECT_INCLUDE,
           });
           if (!existing) {
             throw new Error("Contact not found.");
@@ -797,7 +778,7 @@ export function buildLifeTools(opts: { timezone: string }) {
         content: z.string().nullable().optional(),
         domainKey: CANONICAL_DOMAIN_ENUM.optional(),
         projectId: z.string().min(1).nullable().optional(),
-        status: z.enum(["inbox", "active", "done", "snoozed", "archived"]).optional(),
+        status: ITEM_STATUS_ENUM.optional(),
         priority: z.number().int().min(0).max(4).optional(),
         energy: z.number().int().min(0).max(3).optional(),
         durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
@@ -814,7 +795,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             id: args.taskId,
             title: args.title,
             includeArchived: true,
-            includeDomainAndProject: true,
+            include: DOMAIN_PROJECT_INCLUDE,
           });
           if (!item) {
             throw new Error("Task not found.");

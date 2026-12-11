@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { buildItemTagsReplace } from "@/lib/services/life";
 import { updateItemSchema } from "@/lib/validators";
 
 // GET /api/items/[id]
@@ -76,11 +77,13 @@ export const Route = createFileRoute("/api/items/$id/")({
                 ? metadata
                 : JSON.stringify(metadata);
 
+        const tagsUpdate = buildItemTagsReplace(tagNames);
         const item = await db.item.update({
           where: { id },
           data: {
             ...data,
             ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+            ...(tagsUpdate ? { tags: tagsUpdate } : {}),
           },
           include: {
             tags: { include: { tag: true } },
@@ -88,25 +91,6 @@ export const Route = createFileRoute("/api/items/$id/")({
             project: { select: { id: true, name: true, color: true } },
           },
         });
-
-        // Tag sync
-        if (tagNames !== undefined) {
-          await db.tagOnItem.deleteMany({ where: { itemId: id } });
-          if (tagNames.length) {
-            await db.tagOnItem.createMany({
-              data: await Promise.all(
-                tagNames.map(async (name) => {
-                  const tag = await db.tag.upsert({
-                    where: { name },
-                    update: {},
-                    create: { name },
-                  });
-                  return { itemId: id, tagId: tag.id };
-                }),
-              ),
-            });
-          }
-        }
 
         return ok(parseMeta(item));
       },

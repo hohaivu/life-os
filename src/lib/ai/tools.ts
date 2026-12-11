@@ -1,16 +1,17 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
+import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import {
   buildSavingsGoalMetadata,
   normalizeMonthlyEquivalent,
-  parseItemMetadata,
   toFinanceNumber,
 } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import { getLocalAnchorUtcDate, resolveCanonicalDomainId } from "@/lib/services/life";
+import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
@@ -18,8 +19,6 @@ import {
   formatMonthKeyInTimezone,
   getDayBoundsInTimezone,
 } from "./timezone";
-
-const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 
 export interface BuildManagerToolsOptions {
   source: string;
@@ -847,7 +846,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     ...buildLifeTools({ timezone }),
-    ...buildItemTools({ timezone }),
+    ...buildItemTools(),
 
     saveUserMemory: tool({
       description:

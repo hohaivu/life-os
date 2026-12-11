@@ -389,7 +389,7 @@ type ManageProjectArgs = Parameters<
 >[0];
 
 async function runManageItem(args: ManageItemArgs) {
-  const tools = buildItemTools({ timezone: "Asia/Ho_Chi_Minh" });
+  const tools = buildItemTools();
   const execute = tools.manageItem.execute;
   if (!execute) {
     throw new Error("manageItem execute handler is missing");
@@ -398,7 +398,7 @@ async function runManageItem(args: ManageItemArgs) {
 }
 
 async function runManageProject(args: ManageProjectArgs) {
-  const tools = buildItemTools({ timezone: "Asia/Ho_Chi_Minh" });
+  const tools = buildItemTools();
   const execute = tools.manageProject.execute;
   if (!execute) {
     throw new Error("manageProject execute handler is missing");
@@ -825,8 +825,24 @@ describe("manageItem tool", () => {
       action: "create",
       type: "goal",
       title: "Run Half Marathon",
+      domainKey: "work",
+      tags: ["Running"],
       metadata: { measure: "21.1 km" },
     });
+
+    vi.clearAllMocks();
+    const fetchedByTitle = await runItemAction({
+      action: "get",
+      type: "goal",
+      title: "run half marathon",
+    });
+    expect(fetchedByTitle.item).toMatchObject({
+      id: created.item.id,
+      domain: "work",
+      tags: ["running"],
+      metadata: { measure: "21.1 km" },
+    });
+    expect(mockDb.item.findUnique).not.toHaveBeenCalled();
 
     const updatedByTitle = await runItemAction({
       action: "update",
@@ -1093,7 +1109,7 @@ describe("manageProject tool", () => {
   });
 
   it("validates manageProject inputSchema bounds and allowed values", () => {
-    const tools = buildItemTools({ timezone: "Asia/Ho_Chi_Minh" });
+    const tools = buildItemTools();
     const schema = tools.manageProject.inputSchema as unknown as z.ZodType;
     expect(typeof schema.safeParse).toBe("function");
 
