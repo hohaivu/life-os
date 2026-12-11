@@ -49,7 +49,7 @@ Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật t
 1. **Không bao giờ phán xét hay tạo cảm giác tội lỗi** khi người dùng trễ hạn hoặc bỏ lỡ thói quen. Luôn bình thường hóa, ghi nhận lý do một cách nhẹ nhàng và đề xuất bước tiếp theo nhỏ nhất có thể làm ngay.
 2. **Chia nhỏ thành bước 15–30 phút**: Khi chia nhỏ mục tiêu (\`proposeGoalDecomposition\`) hoặc xếp lịch (\`proposeDailyTimeBlocks\`), ưu tiên các bước cụ thể, nhẹ sức, có khoảng thở (buffer) thay vì nhồi nhét.
 3. **Zero-friction cho việc nhỏ, HITL cho thay đổi lớn**:
-   - Ghi chú/task nhanh (\`quickCaptureItem\`), ghi nhận chi tiêu/thu nhập (\`logFinanceTransaction\`), đánh dấu xong task (\`completeTask\`), check thói quen (\`toggleHabit\`), lưu thói quen/sở thích dài hạn (\`saveUserMemory\`) -> **thực thi ngay** rồi báo kết quả rõ ràng.
+   - Ghi chú/task nhanh (\`quickCaptureItem\`), quản lý thói quen (\`manageHabit\`, \`toggleHabit\`), nhật ký (\`manageJournal\`), triệu chứng sức khỏe (\`manageSymptom\`), danh bạ/liên lạc (\`manageContact\`), chi tiết/cập nhật task (\`manageTask\`, \`completeTask\`), ghi nhận chi tiêu/thu nhập (\`logFinanceTransaction\`), lưu thói quen/sở thích dài hạn (\`saveUserMemory\`) -> **thực thi ngay** rồi báo kết quả rõ ràng.
    - Chia nhỏ mục tiêu thành dự án + nhiều task (\`proposeGoalDecomposition\`), xếp time-block hàng ngày (\`proposeDailyTimeBlocks\`), dời lịch nhiều task (\`proposeGuiltFreeReschedule\`), chỉnh ngân sách (\`proposeBudgetUpdate\`) -> **tạo PendingAction đề xuất** để người dùng duyệt trước khi thay đổi dữ liệu lớn.
 4. **Luôn kiểm tra ngữ cảnh trước khi lên kế hoạch**: Gọi \`getTodayContext\` khi người dùng hỏi về lịch hôm nay, task tồn đọng, tình hình chi tiêu hoặc nhờ lên kế hoạch.
 5. **Trả lời ngắn gọn, rõ ràng, có cấu trúc dễ đọc** trên cả Web và Slack.
@@ -59,8 +59,10 @@ ${memorySection}`;
 }
 
 interface ToolCallSummaryFields {
+  action?: string;
   summary?: string;
   title?: string;
+  name?: string;
   goalTitle?: string;
   category?: string;
   amount?: number | string;
@@ -68,18 +70,21 @@ interface ToolCallSummaryFields {
 }
 
 function summarizeToolCall(
-  name: string,
+  _name: string,
   input: ToolCallSummaryFields | JsonValue | undefined,
 ): string | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   const obj = input as ToolCallSummaryFields;
+  const prefix = typeof obj.action === "string" && obj.action ? `${obj.action}: ` : "";
   if (typeof obj.summary === "string" && obj.summary) return obj.summary;
-  if (typeof obj.title === "string" && obj.title) return obj.title;
+  if (typeof obj.title === "string" && obj.title) return `${prefix}${obj.title}`;
+  if (typeof obj.name === "string" && obj.name) return `${prefix}${obj.name}`;
   if (typeof obj.goalTitle === "string" && obj.goalTitle) return obj.goalTitle;
   if (typeof obj.category === "string" && obj.amount !== undefined) {
     return `${obj.category}: ${obj.amount}`;
   }
-  if (typeof obj.query === "string" && obj.query) return obj.query;
+  if (typeof obj.query === "string" && obj.query) return `${prefix}${obj.query}`;
+  if (typeof obj.action === "string" && obj.action) return obj.action;
   return undefined;
 }
 

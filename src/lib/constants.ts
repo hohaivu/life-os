@@ -180,3 +180,14 @@ export const REVIEW_PROMPTS = {
     priorities: "What 3 things matter most next week?",
   },
 };
+
+export const RELATIONSHIP_CADENCE_DAYS: Record<string, number> = {
+  "close friend": 14,
+  friend: 30,
+  family: 14,
+  mentor: 45,
+  colleague: 60,
+  acquaintance: 90,
+};
+
+export const DEFAULT_CONTACT_CADENCE_DAYS = 45;

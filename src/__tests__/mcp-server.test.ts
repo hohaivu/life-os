@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockDb, mockRequireAuth } = vi.hoisted(() => {
   const mockDb = {
@@ -184,13 +184,13 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 16 tools via tools/list", async () => {
+  it("lists all 21 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
-    expect(toolNames).toHaveLength(16);
+    expect(toolNames).toHaveLength(21);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
@@ -201,6 +201,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageRecurringExpense",
         "completeTask",
         "toggleHabit",
+        "manageHabit",
+        "manageJournal",
+        "manageSymptom",
+        "manageContact",
+        "manageTask",
         "saveUserMemory",
         "proposeGoalDecomposition",
         "proposeDailyTimeBlocks",
@@ -697,6 +702,1138 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
       logged: true,
       transaction: { id: "tx-rec-1", recurringRule: "monthly" },
+    });
+  });
+
+  describe("Life domain tools with stateful persistence & boundary coverage", () => {
+    interface StoredItem {
+      id: string;
+      type: string;
+      title: string;
+      content: string | null;
+      domainId: string | null;
+      projectId: string | null;
+      status: string;
+      priority: number;
+      energy: number;
+      dueDate: Date | null;
+      scheduledAt: Date | null;
+      timeBlockStart: Date | null;
+      timeBlockEnd: Date | null;
+      completedAt: Date | null;
+      durationMinutes: number | null;
+      rescheduleCount: number;
+      lastSlipReason: string | null;
+      metadata: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }
+
+    interface StoredHabitLog {
+      id: string;
+      itemId: string;
+      date: Date;
+      value: number;
+      note: string | null;
+      createdAt: Date;
+    }
+
+    function installStatefulLifeDb() {
+      const items = new Map<string, StoredItem>();
+      const habitLogs: StoredHabitLog[] = [];
+      let itemSeq = 0;
+      let logSeq = 0;
+
+      const domains: Record<string, { id: string; key: string; name: string }> = {
+        life: { id: "dom-life", key: "life", name: "Cuộc sống" },
+        work: { id: "dom-work", key: "work", name: "Công việc" },
+        growth: { id: "dom-growth", key: "growth", name: "Phát triển bản thân" },
+        finance: { id: "dom-finance", key: "finance", name: "Tài chính" },
+      };
+
+      function resolveDomain(domainId: string | null) {
+        if (!domainId) return null;
+        return Object.values(domains).find((d) => d.id === domainId) ?? null;
+      }
+
+      function attachRelations(item: StoredItem, include?: Record<string, unknown>) {
+        const result: Record<string, unknown> = { ...item };
+        if (include?.domain) {
+          const dom = resolveDomain(item.domainId);
+          result.domain = dom ? { key: dom.key, name: dom.name } : null;
+        }
+        if (include?.project) {
+          result.project = null;
+        }
+        const habitInclude = include?.habitLogs as
+          | { where?: { date?: { gte?: Date } } }
+          | undefined;
+        if (habitInclude) {
+          const gte = habitInclude.where?.date?.gte;
+          result.habitLogs = habitLogs
+            .filter((l) => l.itemId === item.id && (!gte || l.date >= gte))
+            .sort((a, b) => b.date.getTime() - a.date.getTime());
+        }
+        return result;
+      }
+
+      function matchesDateFilter(value: Date | null, filter: unknown): boolean {
+        if (filter === null) return value === null;
+        if (!filter || typeof filter !== "object") return true;
+        if (!value) return false;
+        const range = filter as { gte?: Date; lte?: Date; lt?: Date };
+        if (range.gte && value < range.gte) return false;
+        if (range.lte && value > range.lte) return false;
+        if (range.lt && value >= range.lt) return false;
+        return true;
+      }
+
+      function matchesWhere(item: StoredItem, where?: Record<string, unknown>): boolean {
+        if (!where) return true;
+        if (typeof where.type === "string" && item.type !== where.type) return false;
+        if (typeof where.domainId === "string" && item.domainId !== where.domainId) return false;
+        if (typeof where.status === "string" && item.status !== where.status) return false;
+        if (where.status && typeof where.status === "object") {
+          const statusObj = where.status as { not?: string; in?: string[] };
+          if (statusObj.not && item.status === statusObj.not) return false;
+          if (statusObj.in && !statusObj.in.includes(item.status)) return false;
+        }
+        if (where.title && typeof where.title === "object") {
+          const t = where.title as { contains?: string };
+          if (t.contains && !item.title.toLowerCase().includes(t.contains.toLowerCase())) {
+            return false;
+          }
+        }
+        if (where.content && typeof where.content === "object") {
+          const c = where.content as { contains?: string };
+          if (
+            c.contains &&
+            !(item.content ?? "").toLowerCase().includes(c.contains.toLowerCase())
+          ) {
+            return false;
+          }
+        }
+        if ("scheduledAt" in where && !matchesDateFilter(item.scheduledAt, where.scheduledAt)) {
+          return false;
+        }
+        if ("createdAt" in where && !matchesDateFilter(item.createdAt, where.createdAt)) {
+          return false;
+        }
+        if (Array.isArray(where.OR)) {
+          if (!where.OR.some((sub) => matchesWhere(item, sub as Record<string, unknown>))) {
+            return false;
+          }
+        }
+        if (Array.isArray(where.AND)) {
+          if (!where.AND.every((sub) => matchesWhere(item, sub as Record<string, unknown>))) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      mockDb.domain.findUnique.mockImplementation(
+        async ({ where }: { where: { key?: string } }) => {
+          const dom = where.key ? domains[where.key] : undefined;
+          return dom ? { id: dom.id } : null;
+        },
+      );
+
+      mockDb.item.create.mockImplementation(
+        async ({
+          data,
+          include,
+        }: {
+          data: Partial<StoredItem>;
+          include?: Record<string, unknown>;
+        }) => {
+          const now = new Date();
+          const created: StoredItem = {
+            id: data.id ?? `item-${++itemSeq}`,
+            type: data.type ?? "task",
+            title: data.title ?? "",
+            content: data.content ?? null,
+            domainId: data.domainId ?? null,
+            projectId: data.projectId ?? null,
+            status: data.status ?? "active",
+            priority: data.priority ?? 0,
+            energy: data.energy ?? 0,
+            dueDate: (data.dueDate as Date | null | undefined) ?? null,
+            scheduledAt: (data.scheduledAt as Date | null | undefined) ?? null,
+            timeBlockStart: null,
+            timeBlockEnd: null,
+            completedAt: (data.completedAt as Date | null | undefined) ?? null,
+            durationMinutes: data.durationMinutes ?? null,
+            rescheduleCount: 0,
+            lastSlipReason: null,
+            metadata: data.metadata ?? null,
+            createdAt: data.createdAt ?? now,
+            updatedAt: data.updatedAt ?? now,
+          };
+          items.set(created.id, created);
+          return attachRelations(created, include);
+        },
+      );
+
+      mockDb.item.findUnique.mockImplementation(
+        async ({
+          where,
+          include,
+        }: {
+          where: { id: string };
+          include?: Record<string, unknown>;
+        }) => {
+          const found = items.get(where.id);
+          return found ? attachRelations(found, include) : null;
+        },
+      );
+
+      mockDb.item.findMany.mockImplementation(
+        async (args: {
+          where?: Record<string, unknown>;
+          include?: Record<string, unknown>;
+          orderBy?: Record<string, "asc" | "desc">;
+          take?: number;
+        }) => {
+          let rows = Array.from(items.values()).filter((item) => matchesWhere(item, args?.where));
+          if (args?.orderBy?.updatedAt) {
+            const dir = args.orderBy.updatedAt === "asc" ? 1 : -1;
+            rows = rows.sort((a, b) => (a.updatedAt.getTime() - b.updatedAt.getTime()) * dir);
+          } else if (args?.orderBy?.createdAt) {
+            const dir = args.orderBy.createdAt === "asc" ? 1 : -1;
+            rows = rows.sort((a, b) => (a.createdAt.getTime() - b.createdAt.getTime()) * dir);
+          }
+          if (typeof args?.take === "number") {
+            rows = rows.slice(0, args.take);
+          }
+          return rows.map((row) => attachRelations(row, args?.include));
+        },
+      );
+
+      mockDb.item.update.mockImplementation(
+        async ({
+          where,
+          data,
+          include,
+        }: {
+          where: { id: string };
+          data: Partial<StoredItem>;
+          include?: Record<string, unknown>;
+        }) => {
+          const existing = items.get(where.id);
+          if (!existing) throw new Error(`Item ${where.id} not found in mock store`);
+          const updated: StoredItem = {
+            ...existing,
+            ...data,
+            updatedAt: new Date(),
+          };
+          items.set(updated.id, updated);
+          return attachRelations(updated, include);
+        },
+      );
+
+      mockDb.habitLog.findFirst.mockImplementation(
+        async ({ where }: { where: { itemId: string; date?: { gte?: Date; lt?: Date } } }) => {
+          return (
+            habitLogs.find(
+              (l) => l.itemId === where.itemId && matchesDateFilter(l.date, where.date),
+            ) ?? null
+          );
+        },
+      );
+
+      mockDb.habitLog.create.mockImplementation(
+        async ({
+          data,
+        }: {
+          data: { itemId: string; date: Date; value?: number; note?: string | null };
+        }) => {
+          const created: StoredHabitLog = {
+            id: `hlog-${++logSeq}`,
+            itemId: data.itemId,
+            date: data.date,
+            value: data.value ?? 1,
+            note: data.note ?? null,
+            createdAt: new Date(),
+          };
+          habitLogs.push(created);
+          return created;
+        },
+      );
+
+      mockDb.habitLog.delete.mockImplementation(async ({ where }: { where: { id: string } }) => {
+        const idx = habitLogs.findIndex((l) => l.id === where.id);
+        if (idx === -1) throw new Error(`HabitLog ${where.id} not found`);
+        const [removed] = habitLogs.splice(idx, 1);
+        return removed;
+      });
+
+      mockDb.habitLog.findMany.mockImplementation(
+        async ({ where }: { where: { itemId: string; date?: { gte?: Date } } }) => {
+          return habitLogs.filter(
+            (l) => l.itemId === where.itemId && matchesDateFilter(l.date, where.date),
+          );
+        },
+      );
+
+      return { items, habitLogs, domains };
+    }
+
+    let store: ReturnType<typeof installStatefulLifeDb>;
+
+    beforeEach(() => {
+      store = installStatefulLifeDb();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("persists manageHabit CRUD + toggleHabit value and reads them back from store", async () => {
+      const createRes = await POST(
+        makeJsonRpcPost({
+          id: 15,
+          method: "tools/call",
+          params: {
+            name: "manageHabit",
+            arguments: {
+              action: "create",
+              title: "Uống nước",
+              content: "Uống đủ nước mỗi ngày",
+              cadence: "daily",
+              target: 2000,
+              unit: "ml",
+            },
+          },
+        }),
+      );
+      expect(createRes.status).toBe(200);
+      const createBody = JSON.parse((await createRes.json()).result.content[0].text);
+      const habitId = createBody.habit.id as string;
+      expect(store.items.get(habitId)).toMatchObject({
+        type: "habit",
+        title: "Uống nước",
+        status: "active",
+      });
+
+      const toggleRes = await POST(
+        makeJsonRpcPost({
+          id: 16,
+          method: "tools/call",
+          params: {
+            name: "toggleHabit",
+            arguments: {
+              itemId: habitId,
+              value: 500,
+              note: "Buổi sáng",
+            },
+          },
+        }),
+      );
+      expect(toggleRes.status).toBe(200);
+      const toggleBody = JSON.parse((await toggleRes.json()).result.content[0].text);
+      expect(toggleBody).toMatchObject({
+        itemId: habitId,
+        logged: true,
+        value: 500,
+        consistency7d: 14,
+      });
+      expect(store.habitLogs).toHaveLength(1);
+      expect(store.habitLogs[0]).toMatchObject({ itemId: habitId, value: 500, note: "Buổi sáng" });
+
+      const listRes = await POST(
+        makeJsonRpcPost({
+          id: 17,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "list" } },
+        }),
+      );
+      expect(listRes.status).toBe(200);
+      expect(JSON.parse((await listRes.json()).result.content[0].text)).toMatchObject({
+        action: "list",
+        count: 1,
+        habits: [
+          expect.objectContaining({
+            id: habitId,
+            doneToday: true,
+            consistency7d: 14,
+            recentLogs: [expect.objectContaining({ value: 500, note: "Buổi sáng" })],
+          }),
+        ],
+      });
+
+      const updateRes = await POST(
+        makeJsonRpcPost({
+          id: 18,
+          method: "tools/call",
+          params: {
+            name: "manageHabit",
+            arguments: {
+              action: "update",
+              habitId,
+              newTitle: "Uống nước lọc",
+              cadence: "weekdays",
+              target: 2500,
+            },
+          },
+        }),
+      );
+      expect(updateRes.status).toBe(200);
+      expect(store.items.get(habitId)?.title).toBe("Uống nước lọc");
+      expect(JSON.parse(store.items.get(habitId)!.metadata!)).toMatchObject({
+        cadence: "weekdays",
+        target: 2500,
+        unit: "ml",
+      });
+
+      const archiveRes = await POST(
+        makeJsonRpcPost({
+          id: 19,
+          method: "tools/call",
+          params: {
+            name: "manageHabit",
+            arguments: { action: "archive", habitId },
+          },
+        }),
+      );
+      expect(archiveRes.status).toBe(200);
+      expect(mockDb.item.update).toHaveBeenLastCalledWith({
+        where: { id: habitId },
+        data: { status: "archived" },
+      });
+      expect(store.items.get(habitId)?.status).toBe("archived");
+
+      const afterArchiveList = await POST(
+        makeJsonRpcPost({
+          id: 20,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "list" } },
+        }),
+      );
+      expect(JSON.parse((await afterArchiveList.json()).result.content[0].text)).toMatchObject({
+        count: 0,
+        habits: [],
+      });
+    });
+
+    it("handles toggleHabit + manageHabit.list consistently in America/Los_Angeles and Asia/Ho_Chi_Minh before UTC midnight", async () => {
+      vi.useFakeTimers();
+
+      // 1) Negative UTC offset: America/Los_Angeles (UTC-7 in July)
+      // 2026-07-01T16:00:00Z is July 1 09:00 in LA (and July 1 in UTC).
+      // Previously, formatDateKeyInTimezone(storedJuly1Utc00, "America/Los_Angeles") shifted back to 2026-06-30 -> doneToday: false!
+      mockDb.setting.findUnique.mockResolvedValue({
+        id: "prefs-user-1",
+        value: JSON.stringify({ currency: "VND", timezone: "America/Los_Angeles" }),
+      });
+      vi.setSystemTime(new Date("2026-07-01T16:00:00.000Z"));
+
+      const laCreate = await POST(
+        makeJsonRpcPost({
+          id: 201,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "create", title: "Meditate LA" } },
+        }),
+      );
+      const laHabitId = JSON.parse((await laCreate.json()).result.content[0].text).habit.id;
+
+      const laToggle = await POST(
+        makeJsonRpcPost({
+          id: 202,
+          method: "tools/call",
+          params: { name: "toggleHabit", arguments: { itemId: laHabitId } },
+        }),
+      );
+      expect(JSON.parse((await laToggle.json()).result.content[0].text)).toMatchObject({
+        date: "2026-07-01",
+        logged: true,
+        consistency7d: 14,
+      });
+
+      const laList = await POST(
+        makeJsonRpcPost({
+          id: 203,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "list" } },
+        }),
+      );
+      expect(JSON.parse((await laList.json()).result.content[0].text)).toMatchObject({
+        habits: [expect.objectContaining({ id: laHabitId, doneToday: true, consistency7d: 14 })],
+      });
+
+      // 2) Positive UTC offset before UTC midnight: Asia/Ho_Chi_Minh (UTC+7)
+      // 2026-06-30T18:00:00Z is July 1 01:00 in Ho Chi Minh City, while UTC is still June 30.
+      mockDb.setting.findUnique.mockResolvedValue({
+        id: "prefs-user-1",
+        value: JSON.stringify({ currency: "VND", timezone: "Asia/Ho_Chi_Minh" }),
+      });
+      vi.setSystemTime(new Date("2026-06-30T18:00:00.000Z"));
+
+      const vnCreate = await POST(
+        makeJsonRpcPost({
+          id: 204,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "create", title: "Stretch VN" } },
+        }),
+      );
+      const vnHabitId = JSON.parse((await vnCreate.json()).result.content[0].text).habit.id;
+
+      const vnToggle = await POST(
+        makeJsonRpcPost({
+          id: 205,
+          method: "tools/call",
+          params: { name: "toggleHabit", arguments: { itemId: vnHabitId } },
+        }),
+      );
+      expect(JSON.parse((await vnToggle.json()).result.content[0].text)).toMatchObject({
+        date: "2026-07-01",
+        logged: true,
+        consistency7d: 14,
+      });
+
+      const vnList = await POST(
+        makeJsonRpcPost({
+          id: 206,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "list" } },
+        }),
+      );
+      expect(JSON.parse((await vnList.json()).result.content[0].text)).toMatchObject({
+        habits: expect.arrayContaining([
+          expect.objectContaining({ id: vnHabitId, doneToday: true, consistency7d: 14 }),
+        ]),
+      });
+    });
+
+    it("persists manageJournal CRUD and rejects ambiguous title-only writes without mutating", async () => {
+      const createRes = await POST(
+        makeJsonRpcPost({
+          id: 21,
+          method: "tools/call",
+          params: {
+            name: "manageJournal",
+            arguments: {
+              action: "create",
+              title: "Buổi sáng bình yên",
+              content: "Ngủ dậy sớm và uống cà phê.",
+              mood: 4,
+              scheduledAt: "2026-12-11T08:00:00.000Z",
+            },
+          },
+        }),
+      );
+      const journalId = JSON.parse((await createRes.json()).result.content[0].text).entry.id;
+      expect(store.items.get(journalId)).toMatchObject({
+        type: "journal",
+        title: "Buổi sáng bình yên",
+        content: "Ngủ dậy sớm và uống cà phê.",
+      });
+
+      const getRes = await POST(
+        makeJsonRpcPost({
+          id: 22,
+          method: "tools/call",
+          params: { name: "manageJournal", arguments: { action: "get", journalId } },
+        }),
+      );
+      expect(JSON.parse((await getRes.json()).result.content[0].text)).toMatchObject({
+        action: "get",
+        entry: { id: journalId, content: "Ngủ dậy sớm và uống cà phê.", mood: 4 },
+      });
+
+      const updateRes = await POST(
+        makeJsonRpcPost({
+          id: 23,
+          method: "tools/call",
+          params: {
+            name: "manageJournal",
+            arguments: {
+              action: "update",
+              journalId,
+              appendContent: "Buổi chiều hoàn thành xong báo cáo.",
+              mood: 5,
+            },
+          },
+        }),
+      );
+      expect(updateRes.status).toBe(200);
+      expect(store.items.get(journalId)?.content).toBe(
+        "Ngủ dậy sớm và uống cà phê.\n\nBuổi chiều hoàn thành xong báo cáo.",
+      );
+      expect(JSON.parse(store.items.get(journalId)!.metadata!)).toMatchObject({ mood: 5 });
+
+      // Ambiguous title check: two active journals with the same normalized title
+      await mockDb.item.create({
+        data: {
+          id: "journal-dup-1",
+          type: "journal",
+          title: "Daily Reflection",
+          content: "First entry",
+          status: "active",
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "journal-dup-2",
+          type: "journal",
+          title: " daily reflection ",
+          content: "Second entry",
+          status: "active",
+        },
+      });
+
+      const ambigUpdate = await POST(
+        makeJsonRpcPost({
+          id: 24,
+          method: "tools/call",
+          params: {
+            name: "manageJournal",
+            arguments: {
+              action: "update",
+              title: "Daily Reflection",
+              appendContent: "Should not append",
+            },
+          },
+        }),
+      );
+      const ambigUpdateJson = await ambigUpdate.json();
+      expect(ambigUpdateJson.result.isError).toBe(true);
+      expect(ambigUpdateJson.result.content[0].text).toContain("Multiple journal items match");
+      expect(store.items.get("journal-dup-1")?.content).toBe("First entry");
+      expect(store.items.get("journal-dup-2")?.content).toBe("Second entry");
+
+      const ambigArchive = await POST(
+        makeJsonRpcPost({
+          id: 25,
+          method: "tools/call",
+          params: {
+            name: "manageJournal",
+            arguments: { action: "archive", title: "Daily Reflection" },
+          },
+        }),
+      );
+      expect((await ambigArchive.json()).result.isError).toBe(true);
+      expect(store.items.get("journal-dup-1")?.status).toBe("active");
+      expect(store.items.get("journal-dup-2")?.status).toBe("active");
+
+      const archiveRes = await POST(
+        makeJsonRpcPost({
+          id: 26,
+          method: "tools/call",
+          params: { name: "manageJournal", arguments: { action: "archive", journalId } },
+        }),
+      );
+      expect(archiveRes.status).toBe(200);
+      expect(mockDb.item.update).toHaveBeenLastCalledWith({
+        where: { id: journalId },
+        data: { status: "archived" },
+      });
+      expect(store.items.get(journalId)?.status).toBe("archived");
+    });
+
+    it("finds matches beyond former 50-row prefilter cap in manageJournal, manageSymptom, and manageContact", async () => {
+      // 1) Journal: 55 newer entries outside date range + 1 older entry inside range
+      await mockDb.item.create({
+        data: {
+          id: "j-target",
+          type: "journal",
+          title: "Kỷ niệm tháng 10",
+          content: "Chuyến đi Đà Lạt",
+          domainId: "dom-life",
+          status: "active",
+          scheduledAt: new Date("2026-10-15T08:00:00.000Z"),
+          createdAt: new Date("2026-10-15T08:00:00.000Z"),
+        },
+      });
+      for (let i = 0; i < 55; i++) {
+        await mockDb.item.create({
+          data: {
+            id: `j-new-${i}`,
+            type: "journal",
+            title: `Nhật ký tháng 12 #${i}`,
+            content: "Nội dung mới",
+            domainId: "dom-life",
+            status: "active",
+            scheduledAt: new Date(Date.UTC(2026, 11, 1 + (i % 10), i % 24)),
+            createdAt: new Date(Date.UTC(2026, 11, 1 + (i % 10), i % 24)),
+          },
+        });
+      }
+
+      const journalList = await POST(
+        makeJsonRpcPost({
+          id: 301,
+          method: "tools/call",
+          params: {
+            name: "manageJournal",
+            arguments: {
+              action: "list",
+              dateFrom: "2026-10-01T00:00:00.000Z",
+              dateTo: "2026-10-31T23:59:59.000Z",
+              limit: 1,
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await journalList.json()).result.content[0].text)).toMatchObject({
+        action: "list",
+        count: 1,
+        entries: [expect.objectContaining({ id: "j-target", title: "Kỷ niệm tháng 10" })],
+      });
+
+      // 2) Symptom: 55 newer mild symptoms + 1 older severe symptom
+      await mockDb.item.create({
+        data: {
+          id: "s-severe",
+          type: "symptom",
+          title: "Sốt cao",
+          domainId: "dom-life",
+          status: "active",
+          scheduledAt: new Date("2026-11-20T08:00:00.000Z"),
+          createdAt: new Date("2026-11-20T08:00:00.000Z"),
+          metadata: JSON.stringify({ severity: 5 }),
+        },
+      });
+      for (let i = 0; i < 55; i++) {
+        await mockDb.item.create({
+          data: {
+            id: `s-mild-${i}`,
+            type: "symptom",
+            title: `Mỏi nhẹ #${i}`,
+            domainId: "dom-life",
+            status: "active",
+            scheduledAt: new Date(Date.UTC(2026, 11, 1 + (i % 10), i % 24)),
+            createdAt: new Date(Date.UTC(2026, 11, 1 + (i % 10), i % 24)),
+            metadata: JSON.stringify({ severity: 2 }),
+          },
+        });
+      }
+
+      const symptomList = await POST(
+        makeJsonRpcPost({
+          id: 302,
+          method: "tools/call",
+          params: {
+            name: "manageSymptom",
+            arguments: { action: "list", minSeverity: 5, limit: 1 },
+          },
+        }),
+      );
+      expect(JSON.parse((await symptomList.json()).result.content[0].text)).toMatchObject({
+        action: "list",
+        count: 1,
+        symptoms: [expect.objectContaining({ id: "s-severe", severity: 5 })],
+      });
+
+      // 3) Contact: 55 newer up-to-date contacts + 2 older overdue contacts
+      const recentContact = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+      await mockDb.item.create({
+        data: {
+          id: "c-due-oldest",
+          type: "contact",
+          title: "Anh Tuấn",
+          domainId: "dom-life",
+          status: "active",
+          metadata: JSON.stringify({ relationship: "mentor", lastContact: "2026-01-01" }),
+          updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "c-due-second",
+          type: "contact",
+          title: "Chị Hoa",
+          domainId: "dom-life",
+          status: "active",
+          metadata: JSON.stringify({ relationship: "close friend", lastContact: "2026-10-01" }),
+          updatedAt: new Date("2026-10-01T00:00:00.000Z"),
+        },
+      });
+      for (let i = 0; i < 55; i++) {
+        await mockDb.item.create({
+          data: {
+            id: `c-fresh-${i}`,
+            type: "contact",
+            title: `Đồng nghiệp #${i}`,
+            domainId: "dom-life",
+            status: "active",
+            metadata: JSON.stringify({ relationship: "colleague", lastContact: recentContact }),
+            updatedAt: new Date(Date.UTC(2026, 11, 10, i % 24)),
+          },
+        });
+      }
+
+      const contactList = await POST(
+        makeJsonRpcPost({
+          id: 303,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: { action: "list", onlyDue: true, limit: 1 },
+          },
+        }),
+      );
+      expect(JSON.parse((await contactList.json()).result.content[0].text)).toMatchObject({
+        action: "list",
+        count: 1,
+        dueCount: 2,
+        contacts: [expect.objectContaining({ id: "c-due-oldest", overdue: true })],
+      });
+    });
+
+    it("validates contact dates, preserves newer lastContact on backdated log_contact, and supports archive", async () => {
+      const badCreate = await POST(
+        makeJsonRpcPost({
+          id: 401,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "create",
+              name: "Minh Anh",
+              relationship: "close friend",
+              lastContact: "not a date",
+            },
+          },
+        }),
+      );
+      expect((await badCreate.json()).result.isError).toBe(true);
+      expect(store.items.size).toBe(0);
+
+      const badOverflowBirthday = await POST(
+        makeJsonRpcPost({
+          id: 402,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "create",
+              name: "Minh Anh",
+              birthday: "2026-02-31",
+            },
+          },
+        }),
+      );
+      expect((await badOverflowBirthday.json()).result.isError).toBe(true);
+      expect(store.items.size).toBe(0);
+
+      const createRes = await POST(
+        makeJsonRpcPost({
+          id: 403,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "create",
+              name: "Minh Anh",
+              relationship: "close friend",
+              birthday: "1996-05-12",
+              lastContact: "2026-12-08",
+              content: "Bạn đại học",
+            },
+          },
+        }),
+      );
+      const contactId = JSON.parse((await createRes.json()).result.content[0].text).contact.id;
+
+      // Reject malformed contactedAt without modifying metadata or notes
+      const badLog = await POST(
+        makeJsonRpcPost({
+          id: 404,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "log_contact",
+              contactId,
+              contactedAt: "not a date",
+              note: "Should never be saved",
+            },
+          },
+        }),
+      );
+      expect((await badLog.json()).result.isError).toBe(true);
+      expect(store.items.get(contactId)?.content).toBe("Bạn đại học");
+      expect(JSON.parse(store.items.get(contactId)!.metadata!)).toMatchObject({
+        lastContact: "2026-12-08",
+      });
+
+      // Backdated log_contact appends note with backdated label but preserves newer lastContact (2026-12-08)
+      const backdatedLog = await POST(
+        makeJsonRpcPost({
+          id: 405,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "log_contact",
+              contactId,
+              contactedAt: "2026-11-15",
+              note: "Gặp mặt ở hội thảo",
+            },
+          },
+        }),
+      );
+      const backdatedBody = JSON.parse((await backdatedLog.json()).result.content[0].text);
+      expect(backdatedBody).toMatchObject({
+        action: "log_contact",
+        contact: {
+          id: contactId,
+          lastContact: "2026-12-08",
+          overdue: false,
+        },
+      });
+      expect(store.items.get(contactId)?.content).toBe(
+        "Bạn đại học\n[2026-11-15] Gặp mặt ở hội thảo",
+      );
+
+      // Explicit update with malformed lastContact rejects and leaves store unchanged
+      const badUpdate = await POST(
+        makeJsonRpcPost({
+          id: 406,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "update",
+              contactId,
+              lastContact: "bad-date",
+            },
+          },
+        }),
+      );
+      expect((await badUpdate.json()).result.isError).toBe(true);
+      expect(JSON.parse(store.items.get(contactId)!.metadata!).lastContact).toBe("2026-12-08");
+
+      // Explicit date correction on update DOES allow setting an earlier valid lastContact
+      const explicitUpdate = await POST(
+        makeJsonRpcPost({
+          id: 407,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: {
+              action: "update",
+              contactId,
+              lastContact: "2026-10-01",
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await explicitUpdate.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        contact: { id: contactId, lastContact: "2026-10-01", overdue: true },
+      });
+
+      const archiveRes = await POST(
+        makeJsonRpcPost({
+          id: 408,
+          method: "tools/call",
+          params: {
+            name: "manageContact",
+            arguments: { action: "archive", contactId },
+          },
+        }),
+      );
+      expect(archiveRes.status).toBe(200);
+      expect(mockDb.item.update).toHaveBeenLastCalledWith({
+        where: { id: contactId },
+        data: { status: "archived" },
+      });
+      expect(store.items.get(contactId)?.status).toBe("archived");
+    });
+
+    it("resolves manageTask by title past 100 newer rows, preserves completedAt on repeated done update, and clears on reopen", async () => {
+      await mockDb.item.create({
+        data: {
+          id: "task-older-unique",
+          type: "task",
+          title: "Khám sức khỏe tổng quát",
+          content: "Mang theo hồ sơ cũ",
+          domainId: "dom-life",
+          status: "active",
+          priority: 3,
+          energy: 2,
+          updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        },
+      });
+      for (let i = 0; i < 105; i++) {
+        await mockDb.item.create({
+          data: {
+            id: `task-newer-${i}`,
+            type: "task",
+            title: `Newer task #${i}`,
+            domainId: "dom-life",
+            status: "active",
+            updatedAt: new Date(Date.UTC(2026, 11, 1 + (i % 10), i % 24)),
+          },
+        });
+      }
+
+      const getByTitle = await POST(
+        makeJsonRpcPost({
+          id: 501,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "get", title: "khám sức khỏe tổng quát" },
+          },
+        }),
+      );
+      expect(JSON.parse((await getByTitle.json()).result.content[0].text)).toMatchObject({
+        action: "get",
+        task: { id: "task-older-unique", content: "Mang theo hồ sơ cũ", energy: 2 },
+      });
+
+      // Seed an original completedAt last month and verify repeated done update preserves it
+      const originalCompletedAt = new Date("2026-11-10T09:30:00.000Z");
+      await mockDb.item.update({
+        where: { id: "task-older-unique" },
+        data: { status: "done", completedAt: originalCompletedAt },
+      });
+
+      const repeatDoneUpdate = await POST(
+        makeJsonRpcPost({
+          id: 502,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              title: "Khám sức khỏe tổng quát",
+              newTitle: "Khám sức khỏe định kỳ",
+              status: "done",
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await repeatDoneUpdate.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: {
+          id: "task-older-unique",
+          title: "Khám sức khỏe định kỳ",
+          status: "done",
+          completedAt: originalCompletedAt.toISOString(),
+        },
+      });
+      expect(store.items.get("task-older-unique")?.completedAt?.toISOString()).toBe(
+        originalCompletedAt.toISOString(),
+      );
+
+      const reopenRes = await POST(
+        makeJsonRpcPost({
+          id: 503,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "reopen", taskId: "task-older-unique" },
+          },
+        }),
+      );
+      expect(JSON.parse((await reopenRes.json()).result.content[0].text)).toMatchObject({
+        action: "reopen",
+        task: { id: "task-older-unique", status: "active", completedAt: null },
+      });
+      expect(store.items.get("task-older-unique")?.completedAt).toBeNull();
+
+      // Transitioning from active -> done sets a new completedAt
+      const completeAgain = await POST(
+        makeJsonRpcPost({
+          id: 504,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "update", taskId: "task-older-unique", status: "done" },
+          },
+        }),
+      );
+      expect(JSON.parse((await completeAgain.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: { id: "task-older-unique", status: "done" },
+      });
+      expect(store.items.get("task-older-unique")?.completedAt).toBeInstanceOf(Date);
+
+      const archiveRes = await POST(
+        makeJsonRpcPost({
+          id: 505,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: { action: "archive", taskId: "task-older-unique" },
+          },
+        }),
+      );
+      expect(archiveRes.status).toBe(200);
+      expect(mockDb.item.update).toHaveBeenLastCalledWith({
+        where: { id: "task-older-unique" },
+        data: { status: "archived" },
+      });
+      expect(store.items.get("task-older-unique")?.status).toBe("archived");
+    });
+
+    it("persists manageSymptom log, update, and archive in store", async () => {
+      const logRes = await POST(
+        makeJsonRpcPost({
+          id: 601,
+          method: "tools/call",
+          params: {
+            name: "manageSymptom",
+            arguments: {
+              action: "log",
+              title: "Đau nửa đầu",
+              severity: 4,
+              content: "Sau khi nhìn màn hình lâu",
+              scheduledAt: "2026-12-11T07:00:00.000Z",
+            },
+          },
+        }),
+      );
+      const symptomId = JSON.parse((await logRes.json()).result.content[0].text).symptom.id;
+      expect(store.items.get(symptomId)).toMatchObject({
+        type: "symptom",
+        title: "Đau nửa đầu",
+        status: "active",
+      });
+
+      const updateRes = await POST(
+        makeJsonRpcPost({
+          id: 602,
+          method: "tools/call",
+          params: {
+            name: "manageSymptom",
+            arguments: { action: "update", symptomId, severity: 2, status: "done" },
+          },
+        }),
+      );
+      expect(JSON.parse((await updateRes.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        symptom: { id: symptomId, severity: 2, status: "done" },
+      });
+      expect(JSON.parse(store.items.get(symptomId)!.metadata!)).toMatchObject({ severity: 2 });
+
+      const archiveRes = await POST(
+        makeJsonRpcPost({
+          id: 603,
+          method: "tools/call",
+          params: {
+            name: "manageSymptom",
+            arguments: { action: "archive", symptomId },
+          },
+        }),
+      );
+      expect(archiveRes.status).toBe(200);
+      const archiveJson = await archiveRes.json();
+      expect(archiveJson.result?.isError).not.toBe(true);
+      expect(JSON.parse(archiveJson.result.content[0].text)).toMatchObject({
+        action: "archive",
+        archived: true,
+        symptomId,
+      });
+      expect(mockDb.item.update).toHaveBeenLastCalledWith({
+        where: { id: symptomId },
+        data: { status: "archived" },
+      });
+      expect(store.items.get(symptomId)?.status).toBe("archived");
     });
   });
 });

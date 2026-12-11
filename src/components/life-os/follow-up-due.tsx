@@ -5,17 +5,8 @@ import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
 import { fmtDate } from "@/lib/dates";
+import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-
-const RELATIONSHIP_CADENCE: Record<string, number> = {
-  "close friend": 14,
-  friend: 30,
-  family: 14,
-  mentor: 45,
-  colleague: 60,
-  acquaintance: 90,
-};
-const DEFAULT_CADENCE = 45;
 
 export function FollowUpDue({ domainId }: { domainId?: string }) {
   const { data } = useItems({
@@ -29,7 +20,8 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
     .map((c) => {
       const lastContact = c.metadata?.lastContact ? new Date(c.metadata.lastContact) : null;
       const cadence =
-        RELATIONSHIP_CADENCE[c.metadata?.relationship?.toLowerCase() ?? ""] || DEFAULT_CADENCE;
+        RELATIONSHIP_CADENCE_DAYS[c.metadata?.relationship?.toLowerCase() ?? ""] ||
+        DEFAULT_CONTACT_CADENCE_DAYS;
       const daysSince = lastContact
         ? Math.floor((Date.now() - lastContact.getTime()) / 86400000)
         : 999;
