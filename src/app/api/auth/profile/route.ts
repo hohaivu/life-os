@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody } from "@/lib/auth-utils";
 import { requireAuth } from "@/lib/auth";
 import { updateProfileSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -11,10 +11,9 @@ export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req);
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = updateProfileSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, updateProfileSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid profile payload");
+    return bad(parsed.error);
   }
   const { name } = parsed.data;
 

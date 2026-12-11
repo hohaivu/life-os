@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createTagSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -23,10 +23,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = createTagSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, createTagSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "name required", 400);
+    return bad(parsed.error, 400);
   }
   const tag = await db.tag.upsert({
     where: { name: parsed.data.name },

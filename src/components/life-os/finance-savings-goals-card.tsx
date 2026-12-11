@@ -110,7 +110,7 @@ export function FinanceSavingsGoalsCard({
       setNewCurrent("");
       setCreateOpen(false);
       notify.success("Đã tạo mục tiêu tiết kiệm", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể tạo mục tiêu");
     }
   }
@@ -150,7 +150,7 @@ export function FinanceSavingsGoalsCard({
       setActionMode(null);
       setContributeAmount("");
       notify.success("Đã nạp vào mục tiêu tiết kiệm", goal.title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể nạp thêm vào mục tiêu");
     }
   }
@@ -185,7 +185,7 @@ export function FinanceSavingsGoalsCard({
       });
       setActionMode(null);
       notify.success("Đã cập nhật mục tiêu tiết kiệm", title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể cập nhật mục tiêu");
     }
   }
@@ -195,7 +195,7 @@ export function FinanceSavingsGoalsCard({
       await updateItem.mutateAsync({ id: goal.id, status: "archived" });
       if (actionMode?.id === goal.id) setActionMode(null);
       notify.success("Đã lưu trữ mục tiêu", goal.title);
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(err instanceof Error ? err.message : "Không thể xóa mục tiêu");
     }
   }

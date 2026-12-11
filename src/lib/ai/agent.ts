@@ -6,18 +6,20 @@ import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
 
+import type { JsonValue } from "@/types/life-os";
+
 export interface RunManagerAgentInput {
   threadId: string;
   channel: "web" | "slack" | string;
   userMessage: string;
   userId?: string;
-  channelRef?: SlackChannelRef | Record<string, unknown> | null;
+  channelRef?: SlackChannelRef | null;
 }
 
-export interface AgentToolCallSummary {
+export type AgentToolCallSummary = {
   name: string;
   summary?: string;
-}
+};
 
 export interface RunManagerAgentOutput {
   reply: string;
@@ -56,9 +58,18 @@ Ghi nhớ dài hạn về người dùng (UserMemory):
 ${memorySection}`;
 }
 
-function summarizeToolCall(name: string, input: unknown): string | undefined {
-  if (!input || typeof input !== "object") return undefined;
-  const obj = input as Record<string, unknown>;
+interface ToolCallSummaryFields {
+  summary?: string;
+  title?: string;
+  goalTitle?: string;
+  category?: string;
+  amount?: number | string;
+  query?: string;
+}
+
+function summarizeToolCall(name: string, input: ToolCallSummaryFields | JsonValue | undefined): string | undefined {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const obj = input as ToolCallSummaryFields;
   if (typeof obj.summary === "string" && obj.summary) return obj.summary;
   if (typeof obj.title === "string" && obj.title) return obj.title;
   if (typeof obj.goalTitle === "string" && obj.goalTitle) return obj.goalTitle;
@@ -144,7 +155,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
 
   const toolCalls: AgentToolCallSummary[] = (result.toolCalls ?? []).map((tc) => ({
     name: tc.toolName,
-    summary: summarizeToolCall(tc.toolName, tc.input),
+    summary: summarizeToolCall(tc.toolName, tc.input as ToolCallSummaryFields | undefined),
   }));
 
   let reply = result.text?.trim() || "";
@@ -166,7 +177,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       threadId,
       role: "assistant",
       content: reply,
-      toolCalls: toolCalls.length > 0 ? (toolCalls as unknown as Prisma.InputJsonValue) : undefined,
+      toolCalls: toolCalls.length > 0 ? (toolCalls as Prisma.InputJsonValue) : undefined,
     },
   });
 

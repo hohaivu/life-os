@@ -103,7 +103,7 @@ export function QuickCapture() {
       }
       setText("");
       notify.success(captureMode ? "Captured to inbox" : "Created");
-    } catch (e: unknown) {
+    } catch (e) {
       notify.error(getErrorMessage(e, "Failed"));
     }
   }

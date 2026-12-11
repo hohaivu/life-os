@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, notFound, parseBody, parseMeta } from "@/lib/api";
+import { ok, bad, notFound, parseValidatedBody, parseMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { updateItemSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -33,10 +33,9 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const body = await parseBody<unknown>(req);
-  const parsed = updateItemSchema.safeParse(body);
+  const parsed = await parseValidatedBody(req, updateItemSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid item update payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const { metadata, tagNames, ...data } = parsed.data;

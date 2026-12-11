@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { parseJsonObject } from "@/lib/api";
-import { ok, bad, parseBody } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody } from "@/lib/auth-utils";
 import { requireAuth, type AuthContext } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { updatePreferencesSchema } from "@/lib/validators";
@@ -52,10 +52,9 @@ export async function PATCH(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = updatePreferencesSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, updatePreferencesSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid preferences payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const prefsId = await resolvePrefsId(auth);

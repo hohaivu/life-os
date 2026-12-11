@@ -5,6 +5,15 @@ import { requireAuth } from "@/lib/auth";
 import { aiChatCompletion, type AIPrefs } from "@/lib/ai-provider";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "@/lib/ai/provider";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
+import type { SmartInboxSuggestion } from "@/types/life-os";
+
+interface RawSmartInboxEntry {
+  index?: number | string;
+  type?: string;
+  domainKey?: string;
+  projectId?: string | null;
+  reason?: string;
+}
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -105,16 +114,16 @@ Respond with ONLY a JSON array. Each element: { "index": number, "type": string,
       ]);
     }
 
-    let suggestions: Array<Record<string, unknown>> = [];
+    let rawSuggestions: RawSmartInboxEntry[] = [];
     try {
       const jsonMatch = responseText.match(/\[[\s\S]*\]/);
-      suggestions = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(responseText);
+      rawSuggestions = (jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(responseText)) as RawSmartInboxEntry[];
     } catch {
       return ok({ suggestions: [], error: "Failed to parse AI response", raw: responseText.slice(0, 200) });
     }
 
-    const result = suggestions
-      .map((s) => {
+    const result: SmartInboxSuggestion[] = rawSuggestions
+      .map((s): SmartInboxSuggestion | null => {
         const idx = typeof s.index === "number" ? s.index : Number(s.index);
         const item = inboxItems[idx - 1];
         if (!item) return null;
@@ -131,10 +140,10 @@ Respond with ONLY a JSON array. Each element: { "index": number, "type": string,
           reason: typeof s.reason === "string" ? s.reason : "",
         };
       })
-      .filter(Boolean);
+      .filter((entry): entry is SmartInboxSuggestion => entry !== null);
 
     return ok({ suggestions: result, count: result.length });
-  } catch (e: unknown) {
+  } catch (e) {
     const msg = e instanceof Error ? e.message : "AI processing failed";
     return ok({ suggestions: [], error: msg });
   }

@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, generateTOTPSecret, generateOTPAuthURL, verifyTOTP } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody, generateTOTPSecret, generateOTPAuthURL, verifyTOTP } from "@/lib/auth-utils";
 import { requireAuth } from "@/lib/auth";
 import { encryptSecret, decryptSecret } from "@/lib/crypto";
 import { setup2faSchema } from "@/lib/validators";
@@ -20,10 +20,9 @@ export async function POST(req: NextRequest) {
     return bad("Two-factor verification required", 401);
   }
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = setup2faSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, setup2faSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid 2FA setup payload");
+    return bad(parsed.error);
   }
   const { action, token } = parsed.data;
 

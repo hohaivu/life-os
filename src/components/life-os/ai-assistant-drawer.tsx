@@ -52,7 +52,7 @@ export function AiAssistantDrawer() {
     if (!textOverride) setInput("");
     try {
       await sendMessage.mutateAsync({ message: text, threadId: "web-main" });
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "AI không phản hồi được"));
     }
   }

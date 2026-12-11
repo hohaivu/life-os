@@ -12,8 +12,22 @@ import type {
 } from "@prisma/client";
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
+import type { BackupPayloadInput } from "@/lib/validators";
 
 export type { DomainKey, ItemType, ItemStatus, ItemTypeMeta };
+export type BackupPayload = BackupPayloadInput;
+
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonObject = { [key: string]: JsonValue };
+export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+
+export interface JournalDraft {
+  title?: string;
+  content?: string;
+  domainId?: string;
+  projectId?: string;
+  mood?: number;
+}
 
 /**
  * Recursively converts Date fields to ISO strings for JSON-serialized API DTOs.
@@ -477,28 +491,46 @@ export interface PendingActionPayloadEntry {
 }
 
 export interface PendingActionPayload {
+  title?: string;
   goalTitle?: string;
   projectName?: string;
-  title?: string;
   description?: string | null;
+  content?: string | null;
   domainKey?: string;
   domain?: string;
   domainId?: string | null;
+  projectId?: string | null;
+  status?: string;
+  priority?: number;
+  energy?: number;
+  date?: string | null;
   targetDate?: string | null;
+  dueDate?: string | null;
+  scheduledAt?: string | null;
+  startDate?: string | null;
   timeBlockStart?: string | null;
   timeBlockEnd?: string | null;
-  scheduledAt?: string | null;
-  dueDate?: string | null;
   durationMinutes?: number | null;
+  itemId?: string;
   kind?: string;
-  category?: string;
   amount?: number;
   limitAmount?: number;
   currency?: CurrencyCode | string;
+  category?: string;
   note?: string;
   month?: string;
+  occurredAt?: string | null;
+  recurringRule?: string | null;
   reason?: string;
   slipReason?: string;
+  wins?: string | null;
+  challenges?: string | null;
+  learnings?: string | null;
+  gratitude?: string | null;
+  notes?: string | null;
+  priorities?: string[] | string | null;
+  mood?: number | null;
+  energyLevel?: number | null;
   blocks?: Array<PendingActionPayloadEntry | string>;
   timeBlocks?: Array<PendingActionPayloadEntry | string>;
   schedule?: Array<PendingActionPayloadEntry | string>;
@@ -508,13 +540,30 @@ export interface PendingActionPayload {
   subtasks?: Array<PendingActionPayloadEntry | string>;
   updates?: Array<PendingActionPayloadEntry | string>;
   budgets?: PendingActionPayloadEntry[];
-  [key: string]: unknown;
 }
+
+export type PendingActionServerExecutionResult =
+  | { project: Project; items: Item[] }
+  | { updatedItems: Item[] }
+  | { rescheduledItems: Item[] }
+  | { budget: FinanceBudget }
+  | { budgets: FinanceBudget[] }
+  | { items: Item[] }
+  | null;
+
+export type PendingActionExecutionResult =
+  | { project: ProjectDTO; items: Serialized<Item>[] }
+  | { updatedItems: Serialized<Item>[] }
+  | { rescheduledItems: Serialized<Item>[] }
+  | { budget: FinanceBudgetDTO | Serialized<FinanceBudget> }
+  | { budgets: Array<FinanceBudgetDTO | Serialized<FinanceBudget>> }
+  | { items: Serialized<Item>[] }
+  | null;
 
 export interface PendingActionItem {
   id: string;
   source: string;
-  channelRef?: SlackChannelRef | Record<string, unknown> | null;
+  channelRef?: SlackChannelRef | null;
   actionType: string;
   summary: string;
   payload: PendingActionPayload;
@@ -599,7 +648,7 @@ export interface CreateItemPayload {
   rescheduleCount?: number;
   lastSlipReason?: string | null;
   recurrenceRule?: string | null;
-  metadata?: ItemMetadata | Record<string, unknown> | string | null;
+  metadata?: ItemMetadata | string | null;
   tagNames?: string[];
 }
 
@@ -612,7 +661,7 @@ export interface QuickCapturePayload {
   content?: string | null;
   domainId?: string | null;
   projectId?: string | null;
-  metadata?: ItemMetadata | Record<string, unknown> | string | null;
+  metadata?: ItemMetadata | string | null;
 }
 
 export interface CreateProjectPayload {

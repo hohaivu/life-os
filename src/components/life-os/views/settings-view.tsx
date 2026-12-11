@@ -20,9 +20,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
 import { fmtDate } from "@/lib/dates";
-import { getErrorMessage } from "@/lib/api";
-import type { UpdatePreferencesInput } from "@/lib/validators";
+import { getErrorMessage, parseJsonObject } from "@/lib/api";
+import { backupPayloadSchema, type UpdatePreferencesInput } from "@/lib/validators";
 import type {
+  BackupPayload,
   PreferencesDTO,
   QrLoginGenerateResponse,
   QrLoginPollResponse,
@@ -711,7 +712,7 @@ export function SettingsView() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => window.open("/api/export?type=items", "_blank")}><Icon name="Download" className="h-3.5 w-3.5" /> Export CSV</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={async () => {
-            const res = await fetch("/api/backup"); const data: unknown = await res.json();
+            const res = await fetch("/api/backup"); const data = (await res.json()) as BackupPayload;
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob); const a = document.createElement("a");
             a.href = url; a.download = `lifeos-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -723,8 +724,10 @@ export function SettingsView() {
               const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
               const text = await file.text();
               try {
-                const data: unknown = JSON.parse(text);
-                const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+                const parsedJson = parseJsonObject<BackupPayload>(text);
+                const parsed = backupPayloadSchema.safeParse(parsedJson);
+                if (!parsed.success) { notify.error("Invalid file"); return; }
+                const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data) });
                 if (res.ok) { notify.success("Backup restored"); setTimeout(() => window.location.reload(), 1000); }
                 else notify.error("Restore failed");
               } catch { notify.error("Invalid file"); }

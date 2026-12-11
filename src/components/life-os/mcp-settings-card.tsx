@@ -76,7 +76,7 @@ export function McpSettingsCard() {
           setTokenName("");
           notify.success("API token created");
         },
-        onError: (err: unknown) => {
+        onError: (err: Error) => {
           const message = err instanceof Error ? err.message : "Failed to create token";
           notify.error(message);
         },
@@ -89,7 +89,7 @@ export function McpSettingsCard() {
       onSuccess: () => {
         notify.success(`Revoked token "${token.name}"`);
       },
-      onError: (err: unknown) => {
+      onError: (err: Error) => {
         const message = err instanceof Error ? err.message : "Failed to revoke token";
         notify.error(message);
       },

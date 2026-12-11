@@ -185,7 +185,7 @@ export function PendingActionCard({
       await resolve.mutateAsync({ id: action.id, decision });
       notify.success(decision === "approve" ? "Đã duyệt đề xuất" : "Đã từ chối đề xuất");
       onResolved?.();
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "Không thể xử lý đề xuất"));
     }
   }

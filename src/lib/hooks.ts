@@ -30,7 +30,9 @@ import type {
   ItemDTO,
   LinkDTO,
   OnThisDayResponse,
+  PendingActionExecutionResult,
   PendingActionItem,
+  PendingActionPayload,
   ProjectDetailResponse,
   ProjectDTO,
   ProjectWithStatsDTO,
@@ -408,9 +410,9 @@ export function useResolvePendingAction() {
     }: {
       id: string;
       decision: "approve" | "reject" | "edit";
-      editedPayload?: Record<string, unknown>;
+      editedPayload?: PendingActionPayload;
     }) =>
-      jfetch<{ action: PendingActionItem; result?: unknown }>(`/api/actions/${id}/resolve`, {
+      jfetch<{ action: PendingActionItem; result?: PendingActionExecutionResult }>(`/api/actions/${id}/resolve`, {
         method: "POST",
         body: JSON.stringify({ decision, ...(editedPayload ? { editedPayload } : {}) }),
       }),

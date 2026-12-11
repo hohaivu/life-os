@@ -21,7 +21,8 @@ import {
 import { Progress } from "@/components/ui/progress";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
-import { getErrorMessage } from "@/lib/api";
+import { getErrorMessage, parseJsonObject } from "@/lib/api";
+import type { JournalDraft } from "@/types/life-os";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/dates";
 import ReactMarkdown from "react-markdown";
@@ -128,17 +129,14 @@ export function JournalEditorView() {
     setDraftLoaded(true);
     const draft = localStorage.getItem("lifeos-journal-draft");
     if (draft) {
-      try {
-        const raw: unknown = JSON.parse(draft);
-        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-          const d = raw as Record<string, unknown>;
-          if (typeof d.title === "string") setTitle(d.title);
-          if (typeof d.content === "string") setContent(d.content);
-          if (typeof d.domainId === "string") setDomainId(d.domainId);
-          if (typeof d.projectId === "string") setProjectId(d.projectId);
-          if (typeof d.mood === "number") setMood(d.mood);
-        }
-      } catch {}
+      const d = parseJsonObject<JournalDraft>(draft);
+      if (d) {
+        if (typeof d.title === "string") setTitle(d.title);
+        if (typeof d.content === "string") setContent(d.content);
+        if (typeof d.domainId === "string") setDomainId(d.domainId);
+        if (typeof d.projectId === "string") setProjectId(d.projectId);
+        if (typeof d.mood === "number") setMood(d.mood);
+      }
     }
   }
 
@@ -178,7 +176,7 @@ export function JournalEditorView() {
       }
       setSaved(true);
       setTimeout(() => setView("life"), 600);
-    } catch (e: unknown) {
+    } catch (e) {
       notify.error(getErrorMessage(e, "Failed to save"));
     }
   }
@@ -190,7 +188,7 @@ export function JournalEditorView() {
       localStorage.removeItem("lifeos-journal-draft");
       notify.success("Journal entry deleted");
       setView("life");
-    } catch (e: unknown) {
+    } catch (e) {
       notify.error(getErrorMessage(e, "Failed to delete"));
     }
   }

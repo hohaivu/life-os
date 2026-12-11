@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, hashPassword, createSession } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody, hashPassword, createSession } from "@/lib/auth-utils";
 import { buildSessionCookie } from "@/lib/auth";
 import { registerSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -8,10 +8,9 @@ export const dynamic = "force-dynamic";
 
 // POST /api/auth/register
 export async function POST(req: NextRequest) {
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = registerSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, registerSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Email and password are required");
+    return bad(parsed.error);
   }
   const { email, password, name } = parsed.data;
 

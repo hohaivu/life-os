@@ -122,7 +122,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       setTxNote("");
       setTxRecurringRule("one-time");
       notify.success("Đã ghi nhận giao dịch");
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "Không thể ghi nhận giao dịch"));
     }
   }
@@ -144,7 +144,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       setBudgetLimit("");
       setBudgetFormOpen(false);
       notify.success("Đã lưu hạn mức tháng");
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "Không thể lưu hạn mức"));
     }
   }
@@ -153,7 +153,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     try {
       await deleteBudget.mutateAsync(id);
       notify.success("Đã xóa hạn mức");
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "Không thể xóa hạn mức"));
     }
   }
@@ -162,7 +162,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     try {
       await deleteTx.mutateAsync(id);
       notify.success("Đã xóa giao dịch");
-    } catch (err: unknown) {
+    } catch (err) {
       notify.error(getErrorMessage(err, "Không thể xóa giao dịch"));
     }
   }

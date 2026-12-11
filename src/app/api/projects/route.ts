@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createProjectSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -97,10 +97,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody<unknown>(req);
-  const parsed = createProjectSchema.safeParse(body);
+  const parsed = await parseValidatedBody(req, createProjectSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid project payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const project = await db.project.create({

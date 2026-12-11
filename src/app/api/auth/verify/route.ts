@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, verifyTOTP, createSession } from "@/lib/auth-utils";
+import { ok, bad, parseValidatedBody, verifyTOTP, createSession } from "@/lib/auth-utils";
 import { buildSessionCookie, requireAuth } from "@/lib/auth";
 import { decryptSecret } from "@/lib/crypto";
 import { verify2faSchema } from "@/lib/validators";
@@ -12,10 +12,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowPending2FA: true });
   if (!auth) return bad("Invalid or expired session", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = verify2faSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, verify2faSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Verification code is required");
+    return bad(parsed.error);
   }
   const { token } = parsed.data;
 

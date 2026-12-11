@@ -1,18 +1,9 @@
-import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ok, bad, getErrorMessage, parseBody } from "@/lib/api";
+import { ok, bad, getErrorMessage, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { backupPayloadSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
-
-function omitKeys<T>(record: Record<string, unknown>, keys: ReadonlyArray<string>): T {
-  const copy: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(record)) {
-    if (!keys.includes(k)) copy[k] = v;
-  }
-  return copy as T;
-}
 
 // GET /api/backup — full database export as JSON
 export async function GET(req: Request) {
@@ -47,8 +38,7 @@ export async function POST(req: Request) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = backupPayloadSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, backupPayloadSchema);
   if (!parsed.success) return bad("Invalid backup file");
   const body = parsed.data;
 
@@ -67,61 +57,49 @@ export async function POST(req: Request) {
 
       if (body.domains) {
         for (const d of body.domains) {
-          await tx.domain.create({
-            data: omitKeys<Prisma.DomainUncheckedCreateInput>(d, ["items", "projects"]),
-          });
+          await tx.domain.create({ data: d });
         }
       }
 
       if (body.tags) {
         for (const t of body.tags) {
-          await tx.tag.create({
-            data: omitKeys<Prisma.TagUncheckedCreateInput>(t, ["items"]),
-          });
+          await tx.tag.create({ data: t });
         }
       }
 
       if (body.projects) {
         for (const p of body.projects) {
-          await tx.project.create({
-            data: omitKeys<Prisma.ProjectUncheckedCreateInput>(p, ["items", "domain"]),
-          });
+          await tx.project.create({ data: p });
         }
       }
 
       if (body.items) {
         for (const i of body.items) {
-          await tx.item.create({
-            data: omitKeys<Prisma.ItemUncheckedCreateInput>(i, ["tags", "domain", "project"]),
-          });
+          await tx.item.create({ data: i });
         }
       }
 
       if (body.links) {
         for (const l of body.links) {
-          await tx.link.create({ data: omitKeys<Prisma.LinkUncheckedCreateInput>(l, []) });
+          await tx.link.create({ data: l });
         }
       }
 
       if (body.reviews) {
         for (const r of body.reviews) {
-          await tx.review.create({
-            data: omitKeys<Prisma.ReviewUncheckedCreateInput>(r, ["items"]),
-          });
+          await tx.review.create({ data: r });
         }
       }
 
       if (body.habitLogs) {
         for (const h of body.habitLogs) {
-          await tx.habitLog.create({
-            data: omitKeys<Prisma.HabitLogUncheckedCreateInput>(h, []),
-          });
+          await tx.habitLog.create({ data: h });
         }
       }
     });
 
     return ok({ success: true, message: "Backup restored successfully" });
-  } catch (e: unknown) {
+  } catch (e) {
     return bad(`Restore failed: ${getErrorMessage(e)}`, 500);
   }
 }

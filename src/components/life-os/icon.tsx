@@ -1,33 +1,17 @@
 "use client";
 
-import * as Icons from "lucide-react";
+import { icons, type LucideIcon, type LucideProps } from "lucide-react";
 import { createElement } from "react";
 import { cn } from "@/lib/utils";
 
-interface IconProps extends Icons.LucideProps {
+interface IconProps extends LucideProps {
   name: string;
   fallback?: string;
 }
 
-/** Lucide icons are forwardRef exotic components (objects with a `render` fn) or plain function components. */
-function isIconComponent(candidate: unknown): candidate is Icons.LucideIcon {
-  if (typeof candidate === "function") return true;
-  return (
-    typeof candidate === "object" &&
-    candidate !== null &&
-    "render" in candidate &&
-    typeof (candidate as Record<string, unknown>).render === "function"
-  );
-}
-
-const ICON_MAP: Record<string, Icons.LucideIcon> = {};
-for (const [key, value] of Object.entries(Icons)) {
-  if (isIconComponent(value)) {
-    ICON_MAP[key] = value;
-  }
-}
+const ICON_MAP: Record<string, LucideIcon | undefined> = icons;
 
 export function Icon({ name, fallback = "Circle", className, ...rest }: IconProps) {
-  const IconComponent = ICON_MAP[name] ?? ICON_MAP[fallback] ?? Icons.Circle;
+  const IconComponent = ICON_MAP[name] ?? ICON_MAP[fallback] ?? icons.Circle;
   return createElement(IconComponent, { className: cn("h-4 w-4", className), ...rest });
 }

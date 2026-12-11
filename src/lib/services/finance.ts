@@ -1,4 +1,6 @@
 import { db } from "@/lib/db";
+import { parseJsonObject } from "@/lib/api";
+import type { ItemMetadata } from "@/types/life-os";
 
 export type FinanceTransactionLike = {
   id: string;
@@ -46,7 +48,7 @@ export type SavingsGoalItemLike = {
   type: string;
   title: string;
   status?: string;
-  metadata?: string | Record<string, unknown> | null;
+  metadata?: string | ItemMetadata | null;
 };
 
 export interface MonthlyFinanceBudgetSummary {
@@ -93,7 +95,9 @@ export interface MonthlyFinanceSummary {
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
-export function toFinanceNumber(value: unknown): number {
+export type FinanceNumericInput = number | string | { toNumber(): number } | null | undefined;
+
+export function toFinanceNumber(value: FinanceNumericInput): number {
   if (typeof value === "number") {
     return Number.isFinite(value) ? value : 0;
   }
@@ -101,8 +105,8 @@ export function toFinanceNumber(value: unknown): number {
     const parsed = Number(value.trim());
     return Number.isFinite(parsed) ? parsed : 0;
   }
-  if (value && typeof value === "object" && "toNumber" in value && typeof (value as { toNumber: unknown }).toNumber === "function") {
-    const parsed = (value as { toNumber: () => number }).toNumber();
+  if (value && typeof value === "object" && "toNumber" in value && typeof value.toNumber === "function") {
+    const parsed = value.toNumber();
     return Number.isFinite(parsed) ? parsed : 0;
   }
   const coerced = Number(value);
@@ -166,15 +170,10 @@ export function getMonthRange(month?: string): { start: Date; end: Date; month: 
   return { start, end, month: resolvedMonth };
 }
 
-export function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): Record<string, unknown> | null {
+export function parseItemMetadata(metadata: SavingsGoalItemLike["metadata"]): ItemMetadata | null {
   if (!metadata) return null;
   if (typeof metadata === "string") {
-    try {
-      const parsed = JSON.parse(metadata);
-      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
-    } catch {
-      return null;
-    }
+    return parseJsonObject<ItemMetadata>(metadata);
   }
   return typeof metadata === "object" ? metadata : null;
 }
@@ -183,8 +182,8 @@ export function buildSavingsGoalMetadata(opts: {
   target: number;
   current: number;
   currency: string;
-  existing?: Record<string, unknown> | null;
-}): Record<string, unknown> {
+  existing?: ItemMetadata | null;
+}): ItemMetadata {
   return {
     ...(opts.existing ?? {}),
     kind: "goal",
@@ -338,12 +337,8 @@ async function resolveUserCurrency(userId?: string): Promise<string> {
   const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });
   if (!setting?.value) return "VND";
 
-  try {
-    const parsed = JSON.parse(setting.value) as { currency?: unknown };
-    return typeof parsed.currency === "string" && parsed.currency ? parsed.currency : "VND";
-  } catch {
-    return "VND";
-  }
+  const parsed = parseJsonObject<{ currency?: string }>(setting.value);
+  return typeof parsed?.currency === "string" && parsed.currency ? parsed.currency : "VND";
 }
 
 export async function getMonthlyFinanceSummary(month?: string, userId?: string): Promise<MonthlyFinanceSummary> {

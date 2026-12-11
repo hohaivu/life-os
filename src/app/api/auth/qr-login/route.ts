@@ -8,7 +8,7 @@ import {
   createSession,
 } from "@/lib/auth-utils";
 import { buildSessionCookie, requireAuth } from "@/lib/auth";
-import { qrLoginSchema } from "@/lib/validators";
+import { qrLoginSchema, type QrLoginInput } from "@/lib/validators";
 import type { NextRequest } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ async function cleanupExpiredQrTokens() {
 export async function POST(req: NextRequest) {
   await cleanupExpiredQrTokens();
 
-  const rawBody = await parseBody<Record<string, unknown>>(req);
+  const rawBody = await parseBody<Partial<QrLoginInput>>(req);
   const parsed = qrLoginSchema.safeParse({
     action: rawBody.action || undefined,
     token: rawBody.token || undefined,

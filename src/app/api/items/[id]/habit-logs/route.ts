@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody } from "@/lib/api";
+import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { toggleHabitLogSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -22,10 +22,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!auth) return bad("Unauthorized", 401);
 
   const { id } = await ctx.params;
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = toggleHabitLogSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, toggleHabitLogSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid habit log payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const dateStr = parsed.data.date || new Date().toISOString().slice(0, 10);

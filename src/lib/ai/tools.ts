@@ -1,6 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
-import type { PendingAction } from "@prisma/client";
+import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import {
@@ -24,7 +24,7 @@ const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 
 export interface BuildManagerToolsOptions {
   source: string;
-  channelRef?: SlackChannelRef | Record<string, unknown> | null;
+  channelRef?: SlackChannelRef | null;
   createdProposals: PendingAction[];
   defaultCurrency: "VND" | "USD";
   timezone: string;
@@ -285,7 +285,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       }),
       execute: async (input) => {
         const { query, domainKey, type, status, limit = 15 } = input;
-        const where: Record<string, unknown> = {};
+        const where: Prisma.ItemWhereInput = {};
         if (type) where.type = type;
         if (status) where.status = status;
         if (domainKey) {
@@ -711,7 +711,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         }
 
         // action === "update"
-        const updateData: Record<string, unknown> = {};
+        const updateData: Prisma.FinanceTransactionUncheckedUpdateInput = {};
         if (args.title !== undefined) updateData.note = args.title;
         if (args.category !== undefined) updateData.category = args.category;
         if (args.amount !== undefined) updateData.amount = args.amount;

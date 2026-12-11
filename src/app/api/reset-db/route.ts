@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     await db.setting.deleteMany();
 
     return ok({ success: true, message: "All data cleared. Users preserved." });
-  } catch (e: unknown) {
+  } catch (e) {
     return bad(`Reset failed: ${getErrorMessage(e)}`, 500);
   }
 }

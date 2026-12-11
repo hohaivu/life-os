@@ -38,6 +38,30 @@ const SECONDARY_TYPE_METAS = ITEM_TYPES.filter((t) => !CORE_TYPE_SET.has(t.type)
 /** Form inputs keep raw string values for numeric metadata until save. */
 type ItemEditorFormMetadata = { [K in keyof ItemMetadata]?: ItemMetadata[K] | string };
 
+function toNumericField(v: number | string | undefined): number | undefined {
+  if (v === undefined || v === "") return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function sanitizeMetadata(raw: ItemEditorFormMetadata, overrides: Partial<ItemMetadata> = {}): ItemMetadata {
+  return {
+    ...raw,
+    target: toNumericField(raw.target),
+    streak: toNumericField(raw.streak),
+    consistency7d: toNumericField(raw.consistency7d),
+    amount: toNumericField(raw.amount),
+    current: toNumericField(raw.current),
+    rating: toNumericField(raw.rating),
+    currentPage: toNumericField(raw.currentPage),
+    totalPages: toNumericField(raw.totalPages),
+    severity: toNumericField(raw.severity),
+    mood: toNumericField(raw.mood),
+    subscription: typeof raw.subscription === "string" ? raw.subscription === "true" : raw.subscription,
+    ...overrides,
+  };
+}
+
 interface ItemEditorFormState {
   id?: string;
   type: ItemType;
@@ -55,7 +79,7 @@ interface ItemEditorFormState {
   tagNames: string[];
 }
 
-function isItemStatus(v: unknown): v is ItemStatus {
+function isItemStatus(v: string | undefined): v is ItemStatus {
   return typeof v === "string" && v in STATUS_META;
 }
 
@@ -153,8 +177,7 @@ export function ItemEditor() {
     if (form.type === "finance") {
       const kind = form.metadata?.kind || "expense";
       const currency = form.metadata?.currency || storeCurrency || "VND";
-      payload.metadata = {
-        ...form.metadata,
+      payload.metadata = sanitizeMetadata(form.metadata, {
         kind,
         currency,
         amount: form.metadata?.amount !== "" && form.metadata?.amount != null ? Number(form.metadata.amount) : 0,
@@ -166,26 +189,25 @@ export function ItemEditor() {
                   : 0,
             }
           : {}),
-      };
+      });
     } else if (form.type === "habit") {
-      payload.metadata = { ...form.metadata, target: Number(form.metadata?.target) || 1 };
+      payload.metadata = sanitizeMetadata(form.metadata, { target: Number(form.metadata?.target) || 1 });
     } else if (form.type === "bookmark") {
-      payload.metadata = {
-        ...form.metadata,
+      payload.metadata = sanitizeMetadata(form.metadata, {
         currentPage: form.metadata?.currentPage ? Number(form.metadata.currentPage) : undefined,
         totalPages: form.metadata?.totalPages ? Number(form.metadata.totalPages) : undefined,
         rating: Number(form.metadata?.rating) || 0,
-      };
+      });
     } else if (form.type === "contact") {
-      payload.metadata = { ...form.metadata };
+      payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "symptom") {
-      payload.metadata = { ...form.metadata, severity: Number(form.metadata?.severity) || 1 };
+      payload.metadata = sanitizeMetadata(form.metadata, { severity: Number(form.metadata?.severity) || 1 });
     } else if (form.type === "medication") {
-      payload.metadata = { ...form.metadata };
+      payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "affirmation" || form.type === "vision") {
       // no extra metadata
     } else if (Object.keys(form.metadata || {}).length) {
-      payload.metadata = form.metadata;
+      payload.metadata = sanitizeMetadata(form.metadata);
     }
 
     try {
@@ -197,7 +219,7 @@ export function ItemEditor() {
         notify.success("Created");
       }
       closeItemEditor();
-    } catch (e: unknown) {
+    } catch (e) {
       notify.error(getErrorMessage(e, "Failed to save"));
     }
   }

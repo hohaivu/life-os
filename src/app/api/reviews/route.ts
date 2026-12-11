@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, parseStringArray } from "@/lib/api";
+import { ok, bad, parseValidatedBody, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createReviewSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -33,10 +33,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const body = await parseBody<unknown>(req);
-  const parsed = createReviewSchema.safeParse(body);
+  const parsed = await parseValidatedBody(req, createReviewSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid review payload", 400);
+    return bad(parsed.error, 400);
   }
 
   const { priorities, date, ...rest } = parsed.data;

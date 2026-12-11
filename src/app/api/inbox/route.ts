@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { ok, bad, parseBody, parseMeta, parseListMeta } from "@/lib/api";
+import { ok, bad, parseValidatedBody, parseMeta, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { quickCaptureSchema } from "@/lib/validators";
 import type { NextRequest } from "next/server";
@@ -24,10 +24,9 @@ export async function POST(req: NextRequest) {
   const auth = await requireAuth(req, { allowApiToken: true });
   if (!auth) return bad("Unauthorized", 401);
 
-  const rawBody = await parseBody<unknown>(req);
-  const parsed = quickCaptureSchema.safeParse(rawBody);
+  const parsed = await parseValidatedBody(req, quickCaptureSchema);
   if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "title required", 400);
+    return bad(parsed.error, 400);
   }
 
   const { title: rawTitle, text, type, content, domainId, projectId, metadata } = parsed.data;
