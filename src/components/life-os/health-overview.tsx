@@ -16,13 +16,13 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
-  const symptoms = items.filter((i: any) => i.type === "symptom")
-    .sort((a: any, b: any) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
-  const medications = items.filter((i: any) => i.type === "medication");
-  const healthHabits = items.filter((i: any) => i.type === "habit");
-  const appointments = items.filter((i: any) => i.type === "event")
-    .filter((e: any) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
-    .sort((a: any, b: any) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+  const symptoms = items.filter((i) => i.type === "symptom")
+    .sort((a, b) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
+  const medications = items.filter((i) => i.type === "medication");
+  const healthHabits = items.filter((i) => i.type === "habit");
+  const appointments = items.filter((i) => i.type === "event")
+    .filter((e) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
+    .sort((a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime());
 
   if (items.length === 0) {
     return (
@@ -72,7 +72,7 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
           <div>
             <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Upcoming</p>
             <div className="space-y-1">
-              {appointments.slice(0, 2).map((a: any, i: number) => (
+              {appointments.slice(0, 2).map((a, i) => (
                 <motion.button
                   key={a.id}
                   initial={{ opacity: 0, x: -6 }}
@@ -99,7 +99,7 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
           <div>
             <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Medications</p>
             <div className="flex flex-wrap gap-1.5">
-              {medications.map((m: any) => (
+              {medications.map((m) => (
                 <button
                   key={m.id}
                   onClick={() => openItemDetail(m.id)}
@@ -119,9 +119,8 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
           <div>
             <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Health habits</p>
             <div className="space-y-1">
-              {healthHabits.slice(0, 3).map((h: any, i: number) => {
+              {healthHabits.slice(0, 3).map((h, i) => {
                 const streak = h.metadata?.streak || 0;
-                const logs = (h.habitLogs || []).length;
                 return (
                   <motion.button
                     key={h.id}
@@ -151,7 +150,7 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
           <div>
             <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Recent symptoms</p>
             <div className="space-y-1">
-              {symptoms.slice(0, 3).map((s: any, i: number) => {
+              {symptoms.slice(0, 3).map((s, i) => {
                 const sev = s.metadata?.severity || 1;
                 const sevColor = sev >= 4 ? "#f43f5e" : sev >= 3 ? "#f59e0b" : "#eab308";
                 return (

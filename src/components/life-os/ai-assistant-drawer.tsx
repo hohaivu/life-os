@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { notify } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { fmtDate } from "@/lib/dates";
 
@@ -51,8 +52,8 @@ export function AiAssistantDrawer() {
     if (!textOverride) setInput("");
     try {
       await sendMessage.mutateAsync({ message: text, threadId: "web-main" });
-    } catch (err: any) {
-      notify.error(err?.message || "AI không phản hồi được");
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, "AI không phản hồi được"));
     }
   }
 

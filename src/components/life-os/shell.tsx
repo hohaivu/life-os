@@ -30,6 +30,7 @@ import { SanctuaryView } from "./views/sanctuary-view";
 import { JournalEditorView } from "./views/journal-editor-view";
 import { SettingsView } from "./views/settings-view";
 import { Icon } from "./icon";
+import type { PreferencesDTO } from "@/types/life-os";
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -241,7 +242,7 @@ export function Shell() {
   useEffect(() => {
     fetch("/api/scheduler", { method: "POST" }).catch(() => {});
     fetch("/api/preferences")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r): Promise<PreferencesDTO | null> => (r.ok ? (r.json() as Promise<PreferencesDTO>) : Promise.resolve(null)))
       .then((d) => {
         if (d?.currency === "USD" || d?.currency === "VND") {
           setCurrency(d.currency);
@@ -339,7 +340,7 @@ function FocusTimerRunner() {
         if (cur.selectedItemType === "habit" && cur.selectedItemId) {
           const todayKey = new Date().toISOString().slice(0, 10);
           toggleHabit.mutate({ id: cur.selectedItemId, date: todayKey });
-          const habitName = (habitsData?.items || []).find((h: any) => h.id === cur.selectedItemId)?.title;
+          const habitName = (habitsData?.items || []).find((h) => h.id === cur.selectedItemId)?.title;
           notify.success(
             `Focus complete! ${elapsedMins} min`,
             habitName ? `${habitName} logged for today. Take a break!` : "Habit logged for today. Take a break!",

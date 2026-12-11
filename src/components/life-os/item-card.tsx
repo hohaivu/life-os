@@ -11,9 +11,10 @@ import { notify } from "@/lib/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
+import type { ItemDTO } from "@/types/life-os";
 
 interface ItemCardProps {
-  item: any;
+  item: ItemDTO;
   onClick?: () => void;
   compact?: boolean;
   showProject?: boolean;
@@ -120,8 +121,8 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
               {item.project.name}
             </span>
           )}
-          {item.tags?.length > 0 &&
-            item.tags.slice(0, 3).map((t: any) => (
+          {(item.tags?.length ?? 0) > 0 &&
+            (item.tags ?? []).slice(0, 3).map((t) => (
               <span
                 key={t.tag.id}
                 className="rounded-md px-1.5 py-0.5 text-[10px] font-medium"
@@ -136,10 +137,10 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
               {formatCurrency(item.metadata.amount, item.metadata.currency || currency)}
             </span>
           )}
-          {item.metadata?.rating && (
+          {(item.metadata?.rating ?? 0) > 0 && (
             <span className="inline-flex items-center gap-0.5 text-[11px] text-amber-500">
               <Icon name="Star" className="h-3 w-3 fill-amber-400 text-amber-400" />
-              {item.metadata.rating}
+              {item.metadata?.rating}
             </span>
           )}
         </div>
@@ -148,7 +149,7 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
   );
 }
 
-export function ItemCardList({ items, showProject }: { items: any[]; showProject?: boolean }) {
+export function ItemCardList({ items, showProject }: { items: ItemDTO[]; showProject?: boolean }) {
   return (
     <div className="flex flex-col gap-2">
       {items.map((item) => (

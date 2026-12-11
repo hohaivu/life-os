@@ -16,15 +16,15 @@ export function SubscriptionsOverview({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor, currency } = useLifeOS();
 
   const items = data?.items || [];
-  const subscriptions = items.filter((i: any) => i.metadata?.recurring && i.metadata?.recurring !== "one-time");
-  const income = items.filter((i: any) => i.metadata?.kind === "income");
-  const expenses = items.filter((i: any) => i.metadata?.kind === "expense" && (!i.metadata?.recurring || i.metadata?.recurring === "one-time"));
-  const goals = items.filter((i: any) => i.metadata?.kind === "goal");
+  const subscriptions = items.filter((i) => i.metadata?.recurring && i.metadata?.recurring !== "one-time");
+  const income = items.filter((i) => i.metadata?.kind === "income");
+  const expenses = items.filter((i) => i.metadata?.kind === "expense" && (!i.metadata?.recurring || i.metadata?.recurring === "one-time"));
+  const goals = items.filter((i) => i.metadata?.kind === "goal");
 
-  const monthlySubTotal = subscriptions.reduce((s: number, s2: any) => s + (Number(s2.metadata?.amount) || 0), 0);
+  const monthlySubTotal = subscriptions.reduce((s, s2) => s + (Number(s2.metadata?.amount) || 0), 0);
   const yearlySubTotal = monthlySubTotal * 12;
-  const monthlyIncome = income.reduce((s: number, i: any) => s + (Number(i.metadata?.amount) || 0), 0);
-  const monthlyExpenses = expenses.reduce((s: number, i: any) => s + (Number(i.metadata?.amount) || 0), 0);
+  const monthlyIncome = income.reduce((s, i) => s + (Number(i.metadata?.amount) || 0), 0);
+  const monthlyExpenses = expenses.reduce((s, i) => s + (Number(i.metadata?.amount) || 0), 0);
   const net = monthlyIncome - monthlyExpenses - monthlySubTotal;
 
   if (items.length === 0) {
@@ -105,7 +105,7 @@ export function SubscriptionsOverview({ domainId }: { domainId?: string }) {
           </div>
 
           <div className="space-y-1">
-            {subscriptions.slice(0, 5).map((s: any, i: number) => (
+            {subscriptions.slice(0, 5).map((s, i) => (
               <motion.button
                 key={s.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -142,7 +142,7 @@ export function SubscriptionsOverview({ domainId }: { domainId?: string }) {
             <h3 className="text-sm font-semibold">Savings goals</h3>
           </div>
           <div className="space-y-2">
-            {goals.map((g: any, i: number) => {
+            {goals.map((g, i) => {
               const target = Number(g.metadata?.amount) || 0;
               const current = Number(g.metadata?.current) || 0;
               const pct = target > 0 ? Math.round((current / target) * 100) : 0;

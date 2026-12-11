@@ -1,6 +1,7 @@
 "use client";
 
 import { useItems, useStats } from "@/lib/hooks";
+import type { ItemDTO } from "@/types/life-os";
 import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
@@ -24,8 +25,8 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
-  const tasks = items.filter((i: any) => i.type === "task");
-  const habits = items.filter((i: any) => i.type === "habit");
+  const tasks = items.filter((i) => i.type === "task");
+  const habits = items.filter((i) => i.type === "habit");
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -35,7 +36,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const overdue = tasks.filter((t) => t.dueDate && new Date(t.dueDate) < today && t.status !== "done");
   const dueToday = tasks.filter((t) => t.dueDate && new Date(t.dueDate) >= today && new Date(t.dueDate) <= endToday);
   const upcoming = tasks.filter((t) => t.dueDate && new Date(t.dueDate) > endToday)
-    .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
+    .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
     .slice(0, 3);
   const doneToday = tasks.filter((t) => t.completedAt && new Date(t.completedAt) >= today);
 
@@ -145,7 +146,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
           </h4>
           <div className="space-y-1.5">
             {habits.slice(0, 4).map((h, i) => {
-              const habitStats = stats?.habitStats?.find((hs: any) => hs.id === h.id);
+              const habitStats = stats?.habitStats?.find((hs) => hs.id === h.id);
               const doneThisWeek = habitStats?.doneThisWeek || 0;
               const streak = h.metadata?.streak || 0;
               return (
@@ -184,7 +185,13 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   );
 }
 
-function TaskRow({ task, delay, onClick }: { task: any; delay: number; onClick: () => void }) {
+interface TaskRowProps {
+  task: ItemDTO;
+  delay: number;
+  onClick: () => void;
+}
+
+function TaskRow({ task, delay, onClick }: TaskRowProps) {
   const energyMeta = ENERGY_META[task.energy || 0] || ENERGY_META[0];
   const isDone = task.status === "done";
   return (

@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { addMonths, subMonths, format } from "date-fns";
 
@@ -121,8 +122,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       setTxNote("");
       setTxRecurringRule("one-time");
       notify.success("Đã ghi nhận giao dịch");
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể ghi nhận giao dịch");
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, "Không thể ghi nhận giao dịch"));
     }
   }
 
@@ -143,8 +144,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       setBudgetLimit("");
       setBudgetFormOpen(false);
       notify.success("Đã lưu hạn mức tháng");
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể lưu hạn mức");
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, "Không thể lưu hạn mức"));
     }
   }
 
@@ -152,8 +153,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     try {
       await deleteBudget.mutateAsync(id);
       notify.success("Đã xóa hạn mức");
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể xóa hạn mức");
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, "Không thể xóa hạn mức"));
     }
   }
 
@@ -161,8 +162,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     try {
       await deleteTx.mutateAsync(id);
       notify.success("Đã xóa giao dịch");
-    } catch (err: any) {
-      notify.error(err?.message || "Không thể xóa giao dịch");
+    } catch (err: unknown) {
+      notify.error(getErrorMessage(err, "Không thể xóa giao dịch"));
     }
   }
 
@@ -454,7 +455,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
             </p>
           ) : (
             <div className="space-y-1.5">
-              {transactions.map((tx: any) => {
+              {transactions.map((tx) => {
                 const isIncome = tx.kind === "income";
                 const isSaving = tx.kind === "saving";
                 return (

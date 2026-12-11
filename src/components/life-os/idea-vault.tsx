@@ -16,14 +16,14 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
-  const ideas = items.filter((i: any) => i.type === "idea");
-  const inboxIdeas = ideas.filter((i: any) => i.status === "inbox");
-  const mediaLog = items.filter((i: any) => i.type === "bookmark")
-    .sort((a: any, b: any) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
-  const milestones = items.filter((i: any) => i.type === "milestone");
-  const events = items.filter((i: any) => i.type === "event")
-    .filter((e: any) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
-    .sort((a: any, b: any) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
+  const ideas = items.filter((i) => i.type === "idea");
+  const inboxIdeas = ideas.filter((i) => i.status === "inbox");
+  const mediaLog = items.filter((i) => i.type === "bookmark")
+    .sort((a, b) => new Date(b.completedAt || b.createdAt).getTime() - new Date(a.completedAt || a.createdAt).getTime());
+  const milestones = items.filter((i) => i.type === "milestone");
+  const events = items.filter((i) => i.type === "event")
+    .filter((e) => e.scheduledAt && new Date(e.scheduledAt) >= new Date())
+    .sort((a, b) => new Date(a.scheduledAt ?? 0).getTime() - new Date(b.scheduledAt ?? 0).getTime());
 
   if (items.length === 0) {
     return (
@@ -72,7 +72,7 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
             </div>
           </div>
           <div className="space-y-1.5">
-            {ideas.slice(0, 4).map((idea: any, i: number) => (
+            {ideas.slice(0, 4).map((idea, i) => (
               <motion.button
                 key={idea.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -107,7 +107,7 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
               Media log
             </h4>
             <div className="space-y-1">
-              {mediaLog.slice(0, 3).map((m: any, i: number) => (
+              {mediaLog.slice(0, 3).map((m, i) => (
                 <button
                   key={m.id}
                   onClick={() => openItemDetail(m.id)}
@@ -117,10 +117,10 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
                     <Icon name={m.metadata?.medium === "movie" ? "Film" : m.metadata?.medium === "book" ? "BookOpen" : "PlayCircle"} className="h-3 w-3" />
                   </span>
                   <span className="flex-1 truncate text-xs font-medium">{m.title}</span>
-                  {m.metadata?.rating > 0 && (
+                  {(m.metadata?.rating ?? 0) > 0 && (
                     <span className="flex items-center gap-0.5 text-[10px] text-amber-500">
                       <Icon name="Star" className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                      {m.metadata.rating}
+                      {m.metadata?.rating}
                     </span>
                   )}
                 </button>
@@ -137,7 +137,7 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
               Upcoming
             </h4>
             <div className="space-y-1">
-              {events.slice(0, 3).map((e: any, i: number) => (
+              {events.slice(0, 3).map((e, i) => (
                 <button
                   key={e.id}
                   onClick={() => openItemDetail(e.id)}
@@ -165,7 +165,7 @@ export function IdeaVault({ domainId }: { domainId?: string }) {
             Milestones
           </h4>
           <div className="flex flex-wrap gap-1.5">
-            {milestones.map((ms: any) => (
+            {milestones.map((ms) => (
               <button
                 key={ms.id}
                 onClick={() => openItemDetail(ms.id)}

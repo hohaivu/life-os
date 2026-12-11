@@ -16,17 +16,17 @@ export function AdminQuickActions({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const items = data?.items || [];
-  const tasks = items.filter((i: any) => i.type === "task");
-  const documents = items.filter((i: any) => i.type === "document");
+  const tasks = items.filter((i) => i.type === "task");
+  const documents = items.filter((i) => i.type === "document");
 
   // Maintenance tasks (home-related)
-  const maintenance = tasks.filter((t: any) =>
+  const maintenance = tasks.filter((t) =>
     /filter|hvac|repair|fix|replace|clean|inspect|maintenance/i.test(t.title)
   );
   // Grocery/shopping tasks
-  const groceries = tasks.filter((t: any) => /grocery|groceries|buy|shopping|list/i.test(t.title));
+  const groceries = tasks.filter((t) => /grocery|groceries|buy|shopping|list/i.test(t.title));
   // Other admin tasks
-  const otherTasks = tasks.filter((t: any) => !maintenance.includes(t) && !groceries.includes(t));
+  const otherTasks = tasks.filter((t) => !maintenance.includes(t) && !groceries.includes(t));
 
   if (items.length === 0) {
     return (
@@ -68,7 +68,7 @@ export function AdminQuickActions({ domainId }: { domainId?: string }) {
             <h3 className="text-sm font-semibold">Shopping list</h3>
           </div>
           <div className="space-y-1">
-            {groceries.map((g: any, i: number) => (
+            {groceries.map((g, i) => (
               <motion.button
                 key={g.id}
                 initial={{ opacity: 0, x: -6 }}
@@ -104,7 +104,7 @@ export function AdminQuickActions({ domainId }: { domainId?: string }) {
               Maintenance
             </h4>
             <div className="space-y-1">
-              {maintenance.slice(0, 4).map((m: any) => (
+              {maintenance.slice(0, 4).map((m) => (
                 <button
                   key={m.id}
                   onClick={() => openItemDetail(m.id)}
@@ -134,7 +134,7 @@ export function AdminQuickActions({ domainId }: { domainId?: string }) {
               Documents
             </h4>
             <div className="space-y-1">
-              {documents.slice(0, 4).map((d: any) => (
+              {documents.slice(0, 4).map((d) => (
                 <button
                   key={d.id}
                   onClick={() => openItemDetail(d.id)}
@@ -162,7 +162,7 @@ export function AdminQuickActions({ domainId }: { domainId?: string }) {
             Other tasks
           </h4>
           <div className="flex flex-wrap gap-1.5">
-            {otherTasks.slice(0, 6).map((t: any) => (
+            {otherTasks.slice(0, 6).map((t) => (
               <button
                 key={t.id}
                 onClick={() => openItemDetail(t.id)}

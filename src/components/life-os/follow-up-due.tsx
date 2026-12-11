@@ -26,18 +26,18 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
 
   const contacts = (data?.items || [])
-    .map((c: any) => {
+    .map((c) => {
       const lastContact = c.metadata?.lastContact ? new Date(c.metadata.lastContact) : null;
-      const cadence = RELATIONSHIP_CADENCE[c.metadata?.relationship?.toLowerCase()] || DEFAULT_CADENCE;
+      const cadence = RELATIONSHIP_CADENCE[c.metadata?.relationship?.toLowerCase() ?? ""] || DEFAULT_CADENCE;
       const daysSince = lastContact ? Math.floor((Date.now() - lastContact.getTime()) / 86400000) : 999;
       const overdue = daysSince >= cadence;
       const dueIn = cadence - daysSince;
       return { ...c, lastContact, cadence, daysSince, overdue, dueIn };
     })
-    .sort((a: any, b: any) => b.daysSince - a.daysSince);
+    .sort((a, b) => b.daysSince - a.daysSince);
 
-  const dueContacts = contacts.filter((c: any) => c.overdue);
-  const upcoming = contacts.filter((c: any) => !c.overdue).slice(0, 2);
+  const dueContacts = contacts.filter((c) => c.overdue);
+  const upcoming = contacts.filter((c) => !c.overdue).slice(0, 2);
 
   if (contacts.length === 0) {
     return (
@@ -86,7 +86,7 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
       </div>
 
       <div className="space-y-2">
-        {dueContacts.slice(0, 4).map((c: any, i: number) => {
+        {dueContacts.slice(0, 4).map((c, i) => {
           const urgency = c.daysSince > c.cadence * 2 ? "high" : "med";
           return (
             <motion.button
@@ -123,7 +123,7 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
           );
         })}
 
-        {upcoming.map((c: any, i: number) => (
+        {upcoming.map((c, i) => (
           <motion.button
             key={c.id}
             initial={{ opacity: 0, x: -6 }}

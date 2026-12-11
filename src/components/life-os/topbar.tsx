@@ -7,7 +7,7 @@ import { Icon } from "./icon";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ITEM_TYPE_MAP, DOMAIN_MAP } from "@/lib/constants";
+import { ITEM_TYPE_MAP, DOMAIN_MAP, type ItemTypeMeta } from "@/lib/constants";
 import {
   Popover,
   PopoverAnchor,
@@ -68,7 +68,7 @@ export function Topbar() {
                 {results.projects.length > 0 && (
                   <div className="mb-2">
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Projects</div>
-                    {results.projects.map((p: any) => (
+                    {results.projects.map((p) => (
                       <button
                         key={p.id}
                         onClick={() => { useLifeOS.getState().openProject(p.id); setOpen(false); setQ(""); }}
@@ -83,15 +83,15 @@ export function Topbar() {
                 {results.items.length > 0 && (
                   <div>
                     <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Items</div>
-                    {results.items.map((i: any) => {
-                      const m = ITEM_TYPE_MAP[i.type] || {};
+                    {results.items.map((i) => {
+                      const m: ItemTypeMeta | undefined = ITEM_TYPE_MAP[i.type];
                       return (
                         <button
                           key={i.id}
                           onClick={() => { openItemDetail(i.id); setOpen(false); setQ(""); }}
                           className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
                         >
-                          <Icon name={(m as any).icon || "Circle"} className="h-3.5 w-3.5" style={{ color: (m as any).color }} />
+                          <Icon name={m?.icon ?? "Circle"} className="h-3.5 w-3.5" style={{ color: m?.color }} />
                           <span className="flex-1 truncate">{i.title}</span>
                           {i.domain?.key && DOMAIN_MAP[i.domain.key] && (
                             <span className="text-[10px] text-muted-foreground">{DOMAIN_MAP[i.domain.key].short}</span>
