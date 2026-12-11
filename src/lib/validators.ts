@@ -182,3 +182,5 @@ export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransact
 export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionSchema>;
 export type UpsertFinanceBudgetInput = z.infer<typeof upsertFinanceBudgetSchema>;
 export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountSchema>;
+
+export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });

@@ -56,6 +56,7 @@
     "@ai-sdk/openai": "^4.0.133",
     "@ai-sdk/openai-compatible": "^3.0.104",
     "@mdxeditor/editor": "^3.39.1",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@prisma/client": "6.11.1",
     "@radix-ui/react-alert-dialog": "^1.1.14",
     "@radix-ui/react-checkbox": "^1.3.2",
