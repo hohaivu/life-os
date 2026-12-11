@@ -23,6 +23,7 @@ export const qk = {
   slackStatus: ["slackStatus"] as const,
   financeSummary: (month: string) => ["finance", "summary", month] as const,
   googleStatus: ["googleStatus"] as const,
+  apiTokens: ["api-tokens"] as const,
 };
 
 export interface PendingActionItem {
@@ -113,6 +114,14 @@ export interface GoogleCalendarStatus {
   calendarId: string | null;
   lastSyncedAt: string | null;
   enabled: boolean;
+}
+
+export interface ApiTokenSummary {
+  id: string;
+  name: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
 }
 
 async function jfetch<T>(url: string, opts?: RequestInit): Promise<T> {
@@ -612,6 +621,41 @@ export function useDisconnectGoogleCalendar() {
       qc.invalidateQueries({ queryKey: qk.googleStatus });
       qc.invalidateQueries({ queryKey: ["items"] });
       qc.invalidateQueries({ queryKey: ["calendar"] });
+    },
+  });
+}
+
+// ── MCP / API Tokens ──
+export function useApiTokens() {
+  return useQuery({
+    queryKey: qk.apiTokens,
+    queryFn: () => jfetch<{ tokens: ApiTokenSummary[] }>("/api/tokens"),
+  });
+}
+
+export function useCreateApiToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { name: string }) =>
+      jfetch<{ token: ApiTokenSummary; rawToken: string }>("/api/tokens", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.apiTokens });
+    },
+  });
+}
+
+export function useRevokeApiToken() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jfetch<{ token: ApiTokenSummary }>(`/api/tokens/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.apiTokens });
     },
   });
 }

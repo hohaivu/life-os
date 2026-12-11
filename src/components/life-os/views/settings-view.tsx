@@ -9,6 +9,7 @@ import {
   useDisconnectGoogleCalendar,
 } from "@/lib/hooks";
 import { Icon } from "../icon";
+import { McpSettingsCard } from "../mcp-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -452,7 +453,7 @@ export function SettingsView() {
         </div>
       </SectionCard>
 
-      {/* Integrations (Slack & Google Calendar) */}
+      {/* Integrations (Slack, Google Calendar & MCP) */}
       <SectionCard title="Integrations" icon="Plug">
         <div className="space-y-4">
           {/* Slack Assistant */}
@@ -604,6 +605,8 @@ export function SettingsView() {
               </div>
             </div>
           </div>
+
+          <McpSettingsCard />
         </div>
       </SectionCard>
 
