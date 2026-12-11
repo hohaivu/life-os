@@ -1,10 +1,34 @@
+import type { Prisma } from "@prisma/client";
+import { parseItemMetadata } from "@/lib/api";
 import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
-import { parseItemMetadata } from "@/lib/services/finance";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import type { ItemMetadata } from "@/types/life-os";
+
+export const DOMAIN_ONLY_INCLUDE = {
+  domain: { select: { key: true, name: true } },
+} as const;
+
+export const DOMAIN_PROJECT_INCLUDE = {
+  ...DOMAIN_ONLY_INCLUDE,
+  project: { select: { id: true, name: true } },
+} as const;
+
+export const ITEM_DETAIL_INCLUDE = {
+  ...DOMAIN_PROJECT_INCLUDE,
+  tags: {
+    include: {
+      tag: { select: { name: true } },
+    },
+  },
+} as const;
+
+export const PROJECT_DETAIL_INCLUDE = {
+  ...DOMAIN_ONLY_INCLUDE,
+  _count: { select: { items: true } },
+} as const;
 
 export interface LifeItemHabitLogLike {
   date: Date | string;
@@ -21,6 +45,7 @@ export interface LifeItemLike {
   priority?: number;
   energy?: number;
   dueDate?: Date | string | null;
+  startDate?: Date | string | null;
   scheduledAt?: Date | string | null;
   timeBlockStart?: Date | string | null;
   timeBlockEnd?: Date | string | null;
@@ -33,10 +58,28 @@ export interface LifeItemLike {
   updatedAt?: Date | string;
   domain?: { key: string; name?: string | null } | null;
   project?: { id: string; name: string } | null;
+  tags?: Array<{ tag: { name: string } }>;
   habitLogs?: LifeItemHabitLogLike[];
 }
 
-function toIsoOrNull(value: Date | string | null | undefined): string | null {
+export interface LifeProjectLike {
+  id: string;
+  name: string;
+  description?: string | null;
+  color?: string;
+  icon?: string | null;
+  status: string;
+  progress?: number;
+  startDate?: Date | string | null;
+  targetDate?: Date | string | null;
+  completedAt?: Date | string | null;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+  domain?: { key: string; name?: string | null } | null;
+  _count?: { items?: number } | null;
+}
+
+export function toIsoOrNull(value: Date | string | null | undefined): string | null {
   if (!value) return null;
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value.toISOString();
@@ -164,6 +207,65 @@ export function parseIsoDateInput(
 }
 
 /**
+ * Compute the next `completedAt` value for a status transition.
+ * Returns `undefined` when `completedAt` should be left unchanged.
+ */
+export function completedAtForStatus(
+  next: string | undefined,
+  existing: { status: string; completedAt?: Date | string | null },
+): Date | null | undefined {
+  if (next === undefined || next === "archived") return undefined;
+  if (next === "done") {
+    if (existing.status === "done" && existing.completedAt) {
+      const parsed =
+        existing.completedAt instanceof Date
+          ? existing.completedAt
+          : new Date(existing.completedAt);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return new Date();
+  }
+  return null;
+}
+
+export function normalizeTagNames(tags: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of tags) {
+    const normalized = raw.trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(normalized);
+  }
+  return result;
+}
+
+function buildNestedTagCreates(names: string[]): Prisma.TagOnItemCreateWithoutItemInput[] {
+  return names.map((name) => ({
+    tag: { connectOrCreate: { where: { name }, create: { name } } },
+  }));
+}
+
+export function buildItemTagsCreate(
+  tags: string[] | undefined,
+): { create: Prisma.TagOnItemCreateWithoutItemInput[] } | undefined {
+  if (!tags?.length) return undefined;
+  return { create: buildNestedTagCreates(tags) };
+}
+
+export function buildItemTagsReplace(tags: string[] | undefined):
+  | {
+      deleteMany: Prisma.TagOnItemScalarWhereInput;
+      create?: Prisma.TagOnItemCreateWithoutItemInput[];
+    }
+  | undefined {
+  if (tags === undefined) return undefined;
+  return tags.length > 0
+    ? { deleteMany: {}, create: buildNestedTagCreates(tags) }
+    : { deleteMany: {} };
+}
+
+/**
  * Look up an Item of a specific type by ID or exact case-insensitive title.
  * Throws if multiple items share the same normalized title.
  */
@@ -173,15 +275,10 @@ export async function findTypedItem(
     id?: string;
     title?: string;
     includeArchived?: boolean;
-    includeDomainAndProject?: boolean;
+    include?: Prisma.ItemInclude;
   },
 ): Promise<LifeItemLike | null> {
-  const include = opts.includeDomainAndProject
-    ? {
-        domain: { select: { key: true, name: true } },
-        project: { select: { id: true, name: true } },
-      }
-    : undefined;
+  const { include } = opts;
 
   if (opts.id) {
     const item = await db.item.findUnique({
@@ -194,6 +291,7 @@ export async function findTypedItem(
 
   if (opts.title) {
     const trimmedTitle = opts.title.trim();
+    if (!trimmedTitle) return null;
     const normalized = trimmedTitle.toLowerCase();
     const candidates = await db.item.findMany({
       where: {
@@ -212,6 +310,73 @@ export async function findTypedItem(
         .join(", ");
       throw new Error(
         `Multiple ${type} items match title "${trimmedTitle}" (${ids}). Please provide an explicit ID instead.`,
+      );
+    }
+    return matches[0] ?? null;
+  }
+
+  return null;
+}
+
+export async function archiveTypedItem(
+  type: string,
+  id?: string,
+  title?: string,
+  beforeArchive?: () => void,
+) {
+  const existing = await findTypedItem(type, { id, title });
+  if (!existing) {
+    throw new Error(`${type} item not found.`);
+  }
+  beforeArchive?.();
+  await db.item.update({
+    where: { id: existing.id },
+    data: { status: "archived" },
+  });
+  return existing;
+}
+
+/**
+ * Look up a Project by ID or exact case-insensitive trimmed name.
+ * Throws if multiple projects share the same normalized name.
+ */
+export async function findProject(opts: {
+  id?: string;
+  name?: string;
+  include?: Prisma.ProjectInclude;
+}): Promise<LifeProjectLike | null> {
+  const { include } = opts;
+
+  if (opts.id) {
+    return (
+      (await db.project.findUnique({
+        where: { id: opts.id },
+        ...(include ? { include } : {}),
+      })) ?? null
+    );
+  }
+
+  if (opts.name) {
+    const trimmedName = opts.name.trim();
+    if (!trimmedName) return null;
+    const normalized = trimmedName.toLowerCase();
+    const candidates = await db.project.findMany({
+      where: {
+        name: { contains: trimmedName, mode: "insensitive" },
+      },
+      ...(include ? { include } : {}),
+      orderBy: { updatedAt: "desc" },
+    });
+    const matches = candidates.filter(
+      (project) => project.name.trim().toLowerCase() === normalized,
+    );
+    if (matches.length > 1) {
+      const ids = matches
+        .slice(0, 5)
+        .map((m) => m.id)
+        .join(", ");
+      throw new Error(
+        `Multiple projects match name "${trimmedName}" (${ids}). Please provide projectId.`,
       );
     }
     return matches[0] ?? null;
@@ -405,26 +570,68 @@ export function serializeContact(item: LifeItemLike, now: Date = new Date()) {
   };
 }
 
-export function serializeTask(item: LifeItemLike) {
+function serializeItemBase(item: LifeItemLike) {
   return {
     id: item.id,
     title: item.title,
     status: item.status,
     domain: item.domain?.key ?? null,
-    project: item.project?.name ?? null,
     content: item.content ?? null,
     priority: item.priority ?? 0,
+    dueDate: toIsoOrNull(item.dueDate),
+    completedAt: toIsoOrNull(item.completedAt),
+    createdAt: toIsoOrNull(item.createdAt),
+    updatedAt: toIsoOrNull(item.updatedAt),
+  };
+}
+
+export function serializeItem(item: LifeItemLike) {
+  return {
+    ...serializeItemBase(item),
+    type: item.type,
+    project: item.project ? { id: item.project.id, name: item.project.name } : null,
+    startDate: toIsoOrNull(item.startDate),
+    tags: (item.tags ?? []).map((entry) => entry.tag.name),
+    metadata: parseItemMetadata(item.metadata),
+  };
+}
+
+export function serializeTask(item: LifeItemLike) {
+  return {
+    ...serializeItemBase(item),
+    project: item.project?.name ?? null,
     energy: item.energy ?? 0,
     durationMinutes: item.durationMinutes ?? null,
-    dueDate: toIsoOrNull(item.dueDate),
     scheduledAt: toIsoOrNull(item.scheduledAt),
     timeBlockStart: toIsoOrNull(item.timeBlockStart),
     timeBlockEnd: toIsoOrNull(item.timeBlockEnd),
-    completedAt: toIsoOrNull(item.completedAt),
     rescheduleCount: item.rescheduleCount ?? 0,
     lastSlipReason: item.lastSlipReason ?? null,
-    createdAt: toIsoOrNull(item.createdAt),
-    updatedAt: toIsoOrNull(item.updatedAt),
+  };
+}
+
+export function serializeProjectSummary(project: LifeProjectLike) {
+  return {
+    id: project.id,
+    name: project.name,
+    description: project.description ?? null,
+    domain: project.domain?.key ?? null,
+    status: project.status,
+    progress: project.progress ?? 0,
+    itemCount: project._count?.items ?? 0,
+    targetDate: toIsoOrNull(project.targetDate),
+  };
+}
+
+export function serializeProject(project: LifeProjectLike) {
+  return {
+    ...serializeProjectSummary(project),
+    color: project.color ?? "#71717a",
+    icon: project.icon ?? null,
+    startDate: toIsoOrNull(project.startDate),
+    completedAt: toIsoOrNull(project.completedAt),
+    createdAt: toIsoOrNull(project.createdAt),
+    updatedAt: toIsoOrNull(project.updatedAt),
   };
 }
 

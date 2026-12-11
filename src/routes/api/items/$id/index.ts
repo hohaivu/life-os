@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { buildItemTagsReplace } from "@/lib/services/life";
 import { updateItemSchema } from "@/lib/validators";
 
 // GET /api/items/[id]
@@ -89,23 +90,12 @@ export const Route = createFileRoute("/api/items/$id/")({
           },
         });
 
-        // Tag sync
-        if (tagNames !== undefined) {
-          await db.tagOnItem.deleteMany({ where: { itemId: id } });
-          if (tagNames.length) {
-            await db.tagOnItem.createMany({
-              data: await Promise.all(
-                tagNames.map(async (name) => {
-                  const tag = await db.tag.upsert({
-                    where: { name },
-                    update: {},
-                    create: { name },
-                  });
-                  return { itemId: id, tagId: tag.id };
-                }),
-              ),
-            });
-          }
+        const tagsUpdate = buildItemTagsReplace(tagNames);
+        if (tagsUpdate) {
+          await db.item.update({
+            where: { id },
+            data: { tags: tagsUpdate },
+          });
         }
 
         return ok(parseMeta(item));

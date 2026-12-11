@@ -22,6 +22,9 @@ const ITEM_TYPE_VALUES = [
 
 const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snoozed"] as const;
 const PROJECT_STATUS_VALUES = ["active", "paused", "completed", "archived"] as const;
+export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
+export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
+export const PROJECT_STATUS_ENUM = z.enum(PROJECT_STATUS_VALUES);
 const REVIEW_TYPE_VALUES = ["daily", "weekly", "monthly"] as const;
 const REVIEW_STATUS_VALUES = ["pending", "in_progress", "completed"] as const;
 
@@ -90,7 +93,7 @@ export const createItemSchema = z.object({
   content: z.string().nullable().optional(),
   domainId: nullableIdSchema,
   projectId: nullableIdSchema,
-  status: z.enum(ITEM_STATUS_VALUES).optional(),
+  status: ITEM_STATUS_ENUM.optional(),
   priority: z.number().int().min(0).max(4).optional(),
   energy: z.number().int().min(0).max(3).optional(),
   startDate: dateInputSchema,
@@ -115,7 +118,7 @@ export const createProjectSchema = z.object({
   color: z.string().max(50).optional(),
   icon: z.string().max(50).nullable().optional(),
   domainId: nullableIdSchema,
-  status: z.enum(PROJECT_STATUS_VALUES).optional(),
+  status: PROJECT_STATUS_ENUM.optional(),
   progress: z.number().int().min(0).max(100).optional(),
   startDate: dateInputSchema,
   targetDate: dateInputSchema,

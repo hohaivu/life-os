@@ -104,6 +104,16 @@ export function parseJsonObject<M = ItemMetadata>(raw: string | null | undefined
   }
 }
 
+export function parseItemMetadata(
+  metadata: string | ItemMetadata | null | undefined,
+): ItemMetadata | null {
+  if (!metadata) return null;
+  if (typeof metadata === "string") {
+    return parseJsonObject<ItemMetadata>(metadata);
+  }
+  return typeof metadata === "object" && !Array.isArray(metadata) ? metadata : null;
+}
+
 export function parseStringArray(raw: string | null | undefined): string[] | null {
   if (!raw) return null;
   try {

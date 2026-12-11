@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, getSearchParams, ok, parseListMeta, parseMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { buildItemTagsCreate } from "@/lib/services/life";
 import { createItemSchema } from "@/lib/validators";
 
 function buildItemOrderBy(
@@ -112,6 +113,7 @@ export const Route = createFileRoute("/api/items/")({
         }
 
         const { metadata, tagNames, ...data } = parsed.data;
+        const tagsCreate = buildItemTagsCreate(tagNames);
         const serializedMetadata =
           metadata === undefined
             ? undefined
@@ -125,17 +127,7 @@ export const Route = createFileRoute("/api/items/")({
           data: {
             ...data,
             ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
-            ...(tagNames?.length
-              ? {
-                  tags: {
-                    create: await Promise.all(
-                      tagNames.map(async (name) => ({
-                        tag: { connectOrCreate: { where: { name }, create: { name } } },
-                      })),
-                    ),
-                  },
-                }
-              : {}),
+            ...(tagsCreate ? { tags: tagsCreate } : {}),
           },
           include: {
             tags: { include: { tag: true } },

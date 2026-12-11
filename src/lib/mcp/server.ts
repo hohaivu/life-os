@@ -5,6 +5,13 @@ import { buildManagerTools } from "@/lib/ai/tools";
 import { DOMAINS, type DomainKey } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { getMonthlyFinanceSummary } from "@/lib/services/finance";
+import {
+  DOMAIN_PROJECT_INCLUDE,
+  PROJECT_DETAIL_INCLUDE,
+  serializeProjectSummary,
+  toIsoOrNull,
+} from "@/lib/services/life";
+import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 
 export interface LifeOsMcpServerOptions {
   tokenId?: string;
@@ -12,7 +19,6 @@ export interface LifeOsMcpServerOptions {
   timezone: string;
 }
 
-const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 const PENDING_STATUS_ENUM = z.enum(["pending", "approved", "rejected"]);
 
 function formatToolJsonResult(result: unknown) {
@@ -39,11 +45,6 @@ function formatResourceJsonResult(uri: URL, data: unknown) {
       },
     ],
   };
-}
-
-function toIsoOrNull(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  return value instanceof Date ? value.toISOString() : value;
 }
 
 async function queryFinanceSummary(month?: string) {
@@ -87,19 +88,13 @@ async function queryGoalsAndProjects(domainKey?: DomainKey) {
   const [projects, goals] = await Promise.all([
     db.project.findMany({
       where: { status: "active", ...domainFilter },
-      include: {
-        domain: { select: { key: true, name: true } },
-        _count: { select: { items: true } },
-      },
+      include: PROJECT_DETAIL_INCLUDE,
       orderBy: { updatedAt: "desc" },
       take: 50,
     }),
     db.item.findMany({
       where: { type: "goal", status: "active", ...domainFilter },
-      include: {
-        domain: { select: { key: true, name: true } },
-        project: { select: { id: true, name: true } },
-      },
+      include: DOMAIN_PROJECT_INCLUDE,
       orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
       take: 50,
     }),
@@ -110,16 +105,7 @@ async function queryGoalsAndProjects(domainKey?: DomainKey) {
       projects: projects.length,
       goals: goals.length,
     },
-    projects: projects.map((project) => ({
-      id: project.id,
-      name: project.name,
-      description: project.description,
-      domain: project.domain?.key ?? null,
-      status: project.status,
-      progress: project.progress,
-      itemCount: project._count?.items ?? 0,
-      targetDate: toIsoOrNull(project.targetDate),
-    })),
+    projects: projects.map(serializeProjectSummary),
     goals: goals.map((goal) => ({
       id: goal.id,
       title: goal.title,
@@ -203,7 +189,7 @@ function buildServerInstructions(opts: LifeOsMcpServerOptions): string {
     `Life OS MCP Server (default currency: ${opts.defaultCurrency}, timezone: ${opts.timezone}).`,
     "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, savings goals).",
     "Supported currencies are `VND` and `USD`.",
-    "For Life-domain items and full CRUD/metadata operations, prefer the dedicated tools: `manageHabit` (plus `toggleHabit` for check-ins/values), `manageJournal` (full content, mood, append), `manageSymptom` (severity 1-5, timestamp), `manageContact` (relationship cadence, overdue follow-ups, `log_contact`), and `manageTask` (get details, update, reopen, archive).",
+    "For full CRUD/metadata operations across items and projects, prefer the dedicated tools: `manageHabit` (plus `toggleHabit` for check-ins/values), `manageJournal` (full content, mood, append), `manageSymptom` (severity 1-5, timestamp), `manageContact` (relationship cadence, overdue follow-ups, `log_contact`), `manageTask` (get details, update, reopen, archive), `manageItem` (goal, milestone, note, idea, bookmark: get with content, create, update, complete milestones, archive), and `manageProject` (projects: get, create, update status/progress/dates/domain; archive via status `archived`).",
     'HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: "pending"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.',
   ].join(" ");
 }
