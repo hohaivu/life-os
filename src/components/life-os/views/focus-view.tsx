@@ -10,10 +10,16 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 
+interface WindowWithWebkitAudio extends Window {
+  webkitAudioContext?: typeof AudioContext;
+}
+
 // Play a pleasant chime using Web Audio API
 export function playFocusChime() {
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const AudioCtx = window.AudioContext || (window as WindowWithWebkitAudio).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
     const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 — a pleasant major chord arpeggio
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();

@@ -16,6 +16,7 @@ import {
 } from "date-fns";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
+import type { CalendarItemDTO } from "@/types/life-os";
 
 export function CalendarView() {
   const { calendarLayers, toggleLayer, calendarLayerMode, setCalendarLayerMode, openItemDetail, currency } = useLifeOS();
@@ -39,9 +40,9 @@ export function CalendarView() {
   });
 
   const dayMap = useMemo(() => {
-    const m: Record<string, any[]> = {};
+    const m: Record<string, CalendarItemDTO[]> = {};
     if (data?.days) {
-      for (const [k, v] of Object.entries(data.days)) m[k] = v as any[];
+      for (const [k, v] of Object.entries(data.days)) m[k] = v;
     }
     return m;
   }, [data]);

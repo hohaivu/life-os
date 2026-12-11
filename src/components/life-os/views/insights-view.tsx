@@ -52,13 +52,13 @@ export function InsightsView() {
 
   if (!data) return null;
 
-  const moodData = data.moodTrend.map((m: any) => ({
+  const moodData = data.moodTrend.map((m) => ({
     date: fmtDate(m.date, "MMM d"),
     mood: m.mood,
     energy: m.energy,
   }));
 
-  const activityData = data.dailyActivity.map((d: any) => ({
+  const activityData = data.dailyActivity.map((d) => ({
     date: fmtDate(d.date, "M/d"),
     created: d.created,
     completed: d.completed,
@@ -100,7 +100,7 @@ export function InsightsView() {
       {/* Top stat row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <StatTile label="Reviews (30d)" value={data.reviewCount} icon="NotebookPen" color="#a78bfa" />
-        <StatTile label="Avg consistency" value={`${Math.round(data.habitMatrix.reduce((s: number, h: any) => s + h.consistency, 0) / (data.habitMatrix.length || 1))}%`} icon="Repeat" color="#10b981" />
+        <StatTile label="Avg consistency" value={`${Math.round(data.habitMatrix.reduce((s, h) => s + h.consistency, 0) / (data.habitMatrix.length || 1))}%`} icon="Repeat" color="#10b981" />
         <StatTile label="Monthly net" value={formatCurrency(data.finance.net, currency)} icon="Wallet" color={data.finance.net >= 0 ? "#10b981" : "#f43f5e"} />
         <StatTile label="Active projects" value={data.projectHealth.length} icon="FolderKanban" color="#06b6d4" />
       </div>
@@ -170,11 +170,11 @@ export function InsightsView() {
             <EmptyChart message="No active habits yet. Create one in Work or Life." />
           ) : (
             <div className="space-y-3">
-              {data.habitMatrix.map((h: any) => (
+              {data.habitMatrix.map((h) => (
                 <div key={h.id} className="flex items-center gap-3">
                   <div className="w-32 flex-shrink-0 truncate text-xs font-medium">{h.title}</div>
                   <div className="flex flex-1 gap-1">
-                    {h.days.map((d: any, i: number) => (
+                    {h.days.map((d, i) => (
                       <motion.div
                         key={i}
                         initial={{ scale: 0.8, opacity: 0 }}
@@ -228,7 +228,7 @@ export function InsightsView() {
           {data.finance.savingsGoals.length > 0 && (
             <div className="mt-3 space-y-2">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Savings goals</div>
-              {data.finance.savingsGoals.map((g: any, i: number) => (
+              {data.finance.savingsGoals.map((g, i) => (
                 <div key={i}>
                   <div className="mb-1 flex items-center justify-between text-xs">
                     <span className="font-medium">{g.title}</span>
@@ -246,7 +246,7 @@ export function InsightsView() {
       {data.projectHealth.length > 0 && (
         <SectionCard title="Project health" icon="FolderKanban">
           <div className="grid gap-3 sm:grid-cols-2">
-            {data.projectHealth.map((p: any) => (
+            {data.projectHealth.map((p) => (
               <motion.button
                 key={p.id}
                 layout

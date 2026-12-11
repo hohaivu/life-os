@@ -18,12 +18,13 @@ import { IdeaVault } from "../idea-vault";
 import { BucketList } from "../bucket-list";
 import { AdminQuickActions } from "../admin-quick-actions";
 import { TimeActionOverview } from "../time-action-overview";
+import type { ItemDTO, ItemType } from "@/types/life-os";
 
 export function DomainView({ domainKey }: { domainKey: string }) {
   const { openItemDetail, openItemEditor } = useLifeOS();
   const { data: domData, isLoading: domLoading } = useDomains();
   const domainMeta = DOMAINS.find((d) => d.key === domainKey) ?? DOMAINS[0];
-  const domainRecord = domData?.domains?.find((d: any) => d.key === domainMeta.key);
+  const domainRecord = domData?.domains?.find((d) => d.key === domainMeta.key);
   const [typeFilter, setTypeFilter] = useState<string | null>(null);
 
   const { data, isLoading: itemsLoading } = useItems({
@@ -34,14 +35,14 @@ export function DomainView({ domainKey }: { domainKey: string }) {
   const items = data?.items || [];
 
   // group by type
-  const byType: Record<string, any[]> = {};
+  const byType: Record<string, ItemDTO[]> = {};
   for (const it of items) (byType[it.type] ||= []).push(it);
   const types = Object.keys(byType).sort((a, b) => byType[b].length - byType[a].length);
 
   const filteredItems = typeFilter ? byType[typeFilter] || [] : items;
 
   // domain-specific quick-add types (4 canonical domains)
-  const quickTypes: Record<string, string[]> = {
+  const quickTypes: Record<string, ItemType[]> = {
     life: ["habit", "journal", "symptom", "contact", "task"],
     work: ["task", "milestone", "habit", "goal", "note"],
     growth: ["bookmark", "idea", "goal", "note"],

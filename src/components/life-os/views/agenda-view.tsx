@@ -16,7 +16,9 @@ import { PendingActionsPanel } from "../pending-actions-panel";
 import { Button } from "@/components/ui/button";
 import { ITEM_TYPE_MAP } from "@/lib/constants";
 import { smartDate } from "@/lib/dates";
+import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
+import type { ItemDTO } from "@/types/life-os";
 import {
   startOfWeek,
   addDays,
@@ -35,7 +37,7 @@ const TOTAL_HOURS = END_HOUR - START_HOUR;
 const HOUR_HEIGHT = 48; // px per hour
 const HOURS = Array.from({ length: TOTAL_HOURS }, (_, i) => START_HOUR + i);
 
-function getBlockRange(item: any): { start: Date; end: Date; durationMins: number } | null {
+function getBlockRange(item: ItemDTO): { start: Date; end: Date; durationMins: number } | null {
   const rawStart = item.timeBlockStart || item.scheduledAt;
   if (!rawStart) return null;
   const start = new Date(rawStart);
@@ -84,7 +86,7 @@ export function AgendaView() {
   const updateItem = useUpdateItem();
 
   const mergedItems = useMemo(() => {
-    const map = new Map<string, any>();
+    const map = new Map<string, ItemDTO>();
     for (const it of calendarData?.items || []) map.set(it.id, it);
     for (const it of activeItemsData?.items || []) map.set(it.id, it);
     return Array.from(map.values()).filter((it) => it.status !== "archived");
@@ -97,8 +99,8 @@ export function AgendaView() {
   }, [mode, weekStart, cursorDate]);
 
   const { dayBlocks, dayAllDay } = useMemo(() => {
-    const blocks: Record<string, Array<{ item: any; top: number; height: number; start: Date; end: Date; durationMins: number }>> = {};
-    const allDay: Record<string, any[]> = {};
+    const blocks: Record<string, Array<{ item: ItemDTO; top: number; height: number; start: Date; end: Date; durationMins: number }>> = {};
+    const allDay: Record<string, ItemDTO[]> = {};
 
     for (const day of visibleDays) {
       const key = format(day, "yyyy-MM-dd");
@@ -127,12 +129,15 @@ export function AgendaView() {
             durationMins: range.durationMins,
           });
         }
-      } else if (item.dueDate || item.startDate) {
-        const d = new Date(item.dueDate || item.startDate);
-        if (!Number.isNaN(d.getTime())) {
-          const key = format(d, "yyyy-MM-dd");
-          if (allDay[key]) {
-            allDay[key].push(item);
+      } else {
+        const rawDate = item.dueDate || item.startDate;
+        if (rawDate) {
+          const d = new Date(rawDate);
+          if (!Number.isNaN(d.getTime())) {
+            const key = format(d, "yyyy-MM-dd");
+            if (allDay[key]) {
+              allDay[key].push(item);
+            }
           }
         }
       }
@@ -146,13 +151,13 @@ export function AgendaView() {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     return (activeItemsData?.items || [])
-      .filter((it: any) => {
+      .filter((it) => {
         if (it.type !== "task" || it.status !== "active") return false;
         const hasBlock = Boolean(it.timeBlockStart || it.scheduledAt);
         const isSlipped = Boolean(it.dueDate && new Date(it.dueDate) < startOfToday);
         return !hasBlock || isSlipped;
       })
-      .sort((a: any, b: any) => (b.priority || 0) - (a.priority || 0));
+      .sort((a, b) => (b.priority || 0) - (a.priority || 0));
   }, [activeItemsData?.items]);
 
   function navigate(dir: -1 | 1) {
@@ -170,7 +175,7 @@ export function AgendaView() {
           );
           if (!res.pendingActions?.length) setAiDrawerOpen(true);
         },
-        onError: (err: any) => notify.error(err?.message || "Không thể lên lịch hôm nay"),
+        onError: (err) => notify.error(getErrorMessage(err, "Không thể lên lịch hôm nay")),
       },
     );
   }
@@ -186,7 +191,7 @@ export function AgendaView() {
           );
           if (!res.pendingActions?.length) setAiDrawerOpen(true);
         },
-        onError: (err: any) => notify.error(err?.message || "Không thể xếp lại ngày"),
+        onError: (err) => notify.error(getErrorMessage(err, "Không thể xếp lại ngày")),
       },
     );
   }
@@ -196,11 +201,11 @@ export function AgendaView() {
       onSuccess: (res) => {
         notify.success("Đã đồng bộ Google Calendar", `Kéo về ${res.pulled} · Đẩy lên ${res.pushed}`);
       },
-      onError: (err: any) => notify.error(err?.message || "Đồng bộ Google Calendar thất bại"),
+      onError: (err) => notify.error(getErrorMessage(err, "Đồng bộ Google Calendar thất bại")),
     });
   }
 
-  function handleSnoozeTomorrow(e: React.MouseEvent, task: any) {
+  function handleSnoozeTomorrow(e: React.MouseEvent, task: ItemDTO) {
     e.stopPropagation();
     const now = new Date();
     const tomorrowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
@@ -414,7 +419,7 @@ export function AgendaView() {
                       </div>
                       {dueItems.length > 0 && (
                         <div className="space-y-1">
-                          {dueItems.slice(0, 3).map((item: any) => {
+                          {dueItems.slice(0, 3).map((item) => {
                             const m = ITEM_TYPE_MAP[item.type] || { color: "#71717a" };
                             return (
                               <div
@@ -580,7 +585,7 @@ export function AgendaView() {
             </p>
           ) : (
             <div className="space-y-2">
-              {unscheduledOrSlipped.slice(0, 15).map((task: any) => {
+              {unscheduledOrSlipped.slice(0, 15).map((task) => {
                 const isSlipped = Boolean(task.dueDate && new Date(task.dueDate) < startOfToday);
                 return (
                   <div

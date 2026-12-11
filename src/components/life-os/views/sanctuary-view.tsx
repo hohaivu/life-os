@@ -23,10 +23,10 @@ export function SanctuaryView() {
   const { data, isLoading } = useItems({ type: "affirmation,vision,journal", status: "active,done" });
   const toggleHabit = useToggleHabit();
 
-  const affirmations = (data?.items || []).filter((i: any) => i.type === "affirmation");
-  const visions = (data?.items || []).filter((i: any) => i.type === "vision");
-  const journals = (data?.items || []).filter((i: any) => i.type === "journal")
-    .sort((a: any, b: any) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
+  const affirmations = (data?.items || []).filter((i) => i.type === "affirmation");
+  const visions = (data?.items || []).filter((i) => i.type === "vision");
+  const journals = (data?.items || []).filter((i) => i.type === "journal")
+    .sort((a, b) => new Date(b.scheduledAt || b.createdAt).getTime() - new Date(a.scheduledAt || a.createdAt).getTime());
 
   // Daily affirmation — rotate by day of year
   const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000);
@@ -280,7 +280,7 @@ export function SanctuaryView() {
             </div>
           ) : (
             <div className="space-y-3">
-              {visions.map((v: any, i: number) => (
+              {visions.map((v, i) => (
                 <motion.button
                   key={v.id}
                   initial={{ opacity: 0, x: -8 }}
@@ -326,7 +326,7 @@ export function SanctuaryView() {
           </div>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
-            {journals.slice(0, 4).map((j: any, i: number) => (
+            {journals.slice(0, 4).map((j, i) => (
               <motion.button
                 key={j.id}
                 initial={{ opacity: 0, y: 6 }}

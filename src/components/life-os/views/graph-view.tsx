@@ -181,7 +181,7 @@ export function GraphView() {
   // build display arrays
   const allNodes: SimNode[] = useMemo(() => {
     if (!data) return [];
-    return data.nodes.map((n: any) => ({
+    return data.nodes.map((n) => ({
       id: n.id,
       kind: n.kind,
       type: n.type,
@@ -229,7 +229,7 @@ export function GraphView() {
 
   const presentTypes = useMemo(() => {
     if (!data) return [];
-    const set = new Set(data.nodes.filter((n: any) => n.kind === "item").map((n: any) => n.type));
+    const set = new Set(data.nodes.filter((n) => n.kind === "item").map((n) => n.type));
     return ITEM_TYPES.filter((t) => set.has(t.type));
   }, [data]);
 

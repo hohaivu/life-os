@@ -20,6 +20,29 @@ import { Textarea } from "@/components/ui/textarea";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
 import { fmtDate } from "@/lib/dates";
+import { getErrorMessage } from "@/lib/api";
+import type { UpdatePreferencesInput } from "@/lib/validators";
+import type {
+  PreferencesDTO,
+  QrLoginGenerateResponse,
+  QrLoginPollResponse,
+  SessionResponse,
+  Setup2FAResponse,
+  TwoFAStatusResponse,
+} from "@/types/life-os";
+
+const AI_PROVIDERS = new Set<PreferencesDTO["aiProvider"]>([
+  "google",
+  "openai",
+  "anthropic",
+  "openai-compatible",
+  "z-ai-sdk",
+  "custom",
+]);
+
+function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
+  return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
+}
 import QRCode from "qrcode";
 import { useTheme } from "next-themes";
 import { requestNotificationPermission, sendNotification } from "../notifications";
@@ -42,7 +65,7 @@ export function SettingsView() {
   const { setView } = useLifeOS();
   const { theme = "system", setTheme } = useTheme();
   const [loading, setLoading] = useState(true);
-  const [prefs, setPrefs] = useState<any>(null);
+  const [prefs, setPrefs] = useState<PreferencesDTO | null>(null);
 
   // 2FA
   const [twoFAEnabled, setTwoFAEnabled] = useState(false);
@@ -80,18 +103,26 @@ export function SettingsView() {
   }
 
   useEffect(() => {
-    fetch("/api/auth/session").then(r => r.json()).then(d => setEmail(d.email || ""));
-    fetch("/api/preferences").then(r => r.json()).then(d => {
-      setPrefs(d);
-      setName(d.name || "");
-      setAiBaseUrlDraft(d.aiBaseUrl || "");
-      setAiModelDraft(d.aiModel || "");
-      if (d.currency === "USD" || d.currency === "VND") {
-        useLifeOS.getState().setCurrency(d.currency);
-      }
-      setLoading(false);
-    });
-    fetch("/api/auth/2fa-status").then(r => r.json()).then(d => { setTwoFAEnabled(d.enabled); setName(d.name || ""); });
+    fetch("/api/auth/session")
+      .then((r) => r.json() as Promise<SessionResponse>)
+      .then((d) => setEmail(d.email || ""));
+    fetch("/api/preferences")
+      .then((r) => r.json() as Promise<PreferencesDTO>)
+      .then((d) => {
+        setPrefs(d);
+        setAiBaseUrlDraft(d.aiBaseUrl || "");
+        setAiModelDraft(d.aiModel || "");
+        if (d.currency === "USD" || d.currency === "VND") {
+          useLifeOS.getState().setCurrency(d.currency);
+        }
+        setLoading(false);
+      });
+    fetch("/api/auth/2fa-status")
+      .then((r) => r.json() as Promise<TwoFAStatusResponse>)
+      .then((d) => {
+        setTwoFAEnabled(d.enabled);
+        setName(d.name || "");
+      });
   }, []);
 
   async function saveAiSettings() {
@@ -108,13 +139,13 @@ export function SettingsView() {
     }
   }
 
-  async function updatePrefs(patch: any) {
+  async function updatePrefs(patch: UpdatePreferencesInput) {
     const res = await fetch("/api/preferences", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
-    const data = await res.json();
+    const data = (await res.json()) as PreferencesDTO;
     setPrefs(data);
     notify.success("Settings saved");
   }
@@ -125,8 +156,11 @@ export function SettingsView() {
       setLoading(true);
       try {
         const res = await fetch("/api/auth/setup-2fa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({}) });
-        const data = await res.json();
-        if (!res.ok) { notify.error(data.error); return; }
+        const data = (await res.json()) as Setup2FAResponse;
+        if (!res.ok || !data.otpauthUrl || !data.manualEntry) {
+          notify.error(data.error || "Failed to set up 2FA");
+          return;
+        }
         const qr = await QRCode.toDataURL(data.otpauthUrl, { width: 200, margin: 1, color: { dark: "#0f172a", light: "#ffffff" } });
         setQr2faUrl(qr);
         setManualEntry(data.manualEntry);
@@ -142,8 +176,8 @@ export function SettingsView() {
     setLoading(true);
     try {
       const res = await fetch("/api/auth/setup-2fa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "confirm", token: verifyCode }) });
-      const data = await res.json();
-      if (!res.ok) { notify.error(data.error); return; }
+      const data = (await res.json()) as Setup2FAResponse;
+      if (!res.ok) { notify.error(data.error || "Failed to verify"); return; }
       setTwoFAEnabled(true); setShow2FASetup(false); setVerifyCode("");
       notify.success("2FA enabled");
     } catch { notify.error("Failed to verify"); }
@@ -163,8 +197,8 @@ export function SettingsView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password: "" }), // password not needed — already authenticated
       });
-      const data = await res.json();
-      if (!res.ok) { notify.error(data.error || "Failed"); return; }
+      const data = (await res.json()) as QrLoginGenerateResponse;
+      if (!res.ok || !data.qrUrl || !data.token) { notify.error(data.error || "Failed"); return; }
       const qr = await QRCode.toDataURL(data.qrUrl, { width: 280, margin: 1, color: { dark: "#0f172a", light: "#ffffff" } });
       setQrLoginUrl(qr);
       setQrLoginToken(data.token);
@@ -178,7 +212,7 @@ export function SettingsView() {
     const poll = async () => {
       try {
         const res = await fetch(`/api/auth/qr-login?token=${token}`);
-        const data = await res.json();
+        const data = (await res.json()) as QrLoginPollResponse;
         if (data.confirmed) {
           setQrDialogOpen(false);
           notify.success("Login confirmed on another device!");
@@ -197,7 +231,7 @@ export function SettingsView() {
 
   async function seedData() {
     const res = await fetch("/api/seed", { method: "POST" });
-    const data = await res.json();
+    const data = (await res.json()) as { error?: string };
     if (res.ok) { notify.success("Seed data created!"); setTimeout(() => window.location.reload(), 1500); }
     else notify.error(data.error || "Seeding failed");
   }
@@ -331,7 +365,12 @@ export function SettingsView() {
 
               <div>
                 <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">AI Provider</Label>
-                <Select value={prefs?.aiProvider || "z-ai-sdk"} onValueChange={(v) => updatePrefs({ aiProvider: v })}>
+                <Select
+                  value={prefs?.aiProvider || "z-ai-sdk"}
+                  onValueChange={(v) => {
+                    if (isAiProvider(v)) updatePrefs({ aiProvider: v });
+                  }}
+                >
                   <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="google">Google Gemini (AI SDK)</SelectItem>
@@ -420,7 +459,12 @@ export function SettingsView() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">Theme</Label>
-              <Select value={theme} onValueChange={(v) => applyTheme(v as any)}>
+              <Select
+                value={theme}
+                onValueChange={(v) => {
+                  if (v === "light" || v === "dark" || v === "system") applyTheme(v);
+                }}
+              >
                 <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="light">Light</SelectItem><SelectItem value="dark">Dark</SelectItem><SelectItem value="system">System</SelectItem></SelectContent>
               </Select>
@@ -561,7 +605,7 @@ export function SettingsView() {
                         syncGoogle.mutate(undefined, {
                           onSuccess: (d) =>
                             notify.success("Google Calendar synced", `Pulled ${d.pulled}, pushed ${d.pushed}`),
-                          onError: (e: any) => notify.error(e?.message || "Sync failed"),
+                          onError: (e) => notify.error(getErrorMessage(e, "Sync failed")),
                         })
                       }
                       className="h-8 gap-1.5 text-xs"
@@ -579,7 +623,7 @@ export function SettingsView() {
                       onClick={() =>
                         disconnectGoogle.mutate(undefined, {
                           onSuccess: () => notify.success("Google Calendar disconnected"),
-                          onError: (e: any) => notify.error(e?.message || "Disconnect failed"),
+                          onError: (e) => notify.error(getErrorMessage(e, "Disconnect failed")),
                         })
                       }
                       className="h-8 text-xs text-rose-500 hover:bg-rose-500/10 hover:text-rose-600"
@@ -653,7 +697,7 @@ export function SettingsView() {
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction onClick={async () => {
                   const res = await fetch("/api/reset-db", { method: "POST" });
-                  const data = await res.json();
+                  const data = (await res.json()) as { error?: string };
                   if (res.ok) { notify.success("Database reset. Reloading…"); setTimeout(() => window.location.reload(), 1500); }
                   else notify.error(data.error || "Reset failed");
                 }} className="bg-rose-500 hover:bg-rose-600">Reset everything</AlertDialogAction>
@@ -667,7 +711,7 @@ export function SettingsView() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => window.open("/api/export?type=items", "_blank")}><Icon name="Download" className="h-3.5 w-3.5" /> Export CSV</Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={async () => {
-            const res = await fetch("/api/backup"); const data = await res.json();
+            const res = await fetch("/api/backup"); const data: unknown = await res.json();
             const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
             const url = URL.createObjectURL(blob); const a = document.createElement("a");
             a.href = url; a.download = `lifeos-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
@@ -679,7 +723,7 @@ export function SettingsView() {
               const file = (e.target as HTMLInputElement).files?.[0]; if (!file) return;
               const text = await file.text();
               try {
-                const data = JSON.parse(text);
+                const data: unknown = JSON.parse(text);
                 const res = await fetch("/api/backup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
                 if (res.ok) { notify.success("Backup restored"); setTimeout(() => window.location.reload(), 1000); }
                 else notify.error("Restore failed");
