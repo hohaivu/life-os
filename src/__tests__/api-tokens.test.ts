@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
-import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 interface StoredToken {
   id: string;
@@ -179,18 +178,18 @@ describe("api-tokens service & routes", () => {
 
   it("enforces session-only auth ({ allowApiToken: false }) and returns 401 for unauthenticated or bearer-only requests", async () => {
     const { createApiToken } = await import("@/lib/services/api-tokens");
-    const { GET, POST } = await import("@/app/api/tokens/route");
-    const { DELETE } = await import("@/app/api/tokens/[id]/route");
+    const { GET, POST } = await import("@/routes/api/tokens/index");
+    const { DELETE } = await import("@/routes/api/tokens/$id");
 
     const { token, rawToken } = await createApiToken("OpenBot");
 
     // Unauthenticated requests -> 401
-    const unauthGet = new NextRequest("http://localhost/api/tokens");
+    const unauthGet = new Request("http://localhost/api/tokens");
     const unauthGetRes = await GET(unauthGet);
     expect(unauthGetRes.status).toBe(401);
     expect(requireAuthSpy).toHaveBeenLastCalledWith(unauthGet, { allowApiToken: false });
 
-    const unauthPost = new NextRequest("http://localhost/api/tokens", {
+    const unauthPost = new Request("http://localhost/api/tokens", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name: "Test" }),
@@ -199,7 +198,7 @@ describe("api-tokens service & routes", () => {
     expect(unauthPostRes.status).toBe(401);
     expect(requireAuthSpy).toHaveBeenLastCalledWith(unauthPost, { allowApiToken: false });
 
-    const unauthDelete = new NextRequest(`http://localhost/api/tokens/${token.id}`, {
+    const unauthDelete = new Request(`http://localhost/api/tokens/${token.id}`, {
       method: "DELETE",
     });
     const unauthDeleteRes = await DELETE(unauthDelete, {
@@ -212,12 +211,12 @@ describe("api-tokens service & routes", () => {
     const bearerHeaders = { authorization: `Bearer ${rawToken}` };
 
     const bearerGetRes = await GET(
-      new NextRequest("http://localhost/api/tokens", { headers: bearerHeaders }),
+      new Request("http://localhost/api/tokens", { headers: bearerHeaders }),
     );
     expect(bearerGetRes.status).toBe(401);
 
     const bearerPostRes = await POST(
-      new NextRequest("http://localhost/api/tokens", {
+      new Request("http://localhost/api/tokens", {
         method: "POST",
         headers: { ...bearerHeaders, "content-type": "application/json" },
         body: JSON.stringify({ name: "Escalated Token" }),
@@ -226,7 +225,7 @@ describe("api-tokens service & routes", () => {
     expect(bearerPostRes.status).toBe(401);
 
     const bearerDeleteRes = await DELETE(
-      new NextRequest(`http://localhost/api/tokens/${token.id}`, {
+      new Request(`http://localhost/api/tokens/${token.id}`, {
         method: "DELETE",
         headers: bearerHeaders,
       }),
@@ -236,13 +235,13 @@ describe("api-tokens service & routes", () => {
   });
 
   it("POST /api/tokens validates name, returns 201 { token, rawToken }, and GET /api/tokens never exposes tokenHash", async () => {
-    const { GET, POST } = await import("@/app/api/tokens/route");
+    const { GET, POST } = await import("@/routes/api/tokens/index");
     const cookie = await buildSessionCookieHeader(true);
 
     // Invalid inputs -> 400
     for (const payload of [{}, { name: "" }, { name: "   " }, { name: "a".repeat(81) }]) {
       const badRes = await POST(
-        new NextRequest("http://localhost/api/tokens", {
+        new Request("http://localhost/api/tokens", {
           method: "POST",
           headers: { cookie, "content-type": "application/json" },
           body: JSON.stringify(payload),
@@ -253,7 +252,7 @@ describe("api-tokens service & routes", () => {
 
     // Malformed JSON -> 400
     const malformedRes = await POST(
-      new NextRequest("http://localhost/api/tokens", {
+      new Request("http://localhost/api/tokens", {
         method: "POST",
         headers: { cookie, "content-type": "application/json" },
         body: "{bad-json",
@@ -263,7 +262,7 @@ describe("api-tokens service & routes", () => {
 
     // Valid POST -> 201 { token, rawToken }
     const createRes = await POST(
-      new NextRequest("http://localhost/api/tokens", {
+      new Request("http://localhost/api/tokens", {
         method: "POST",
         headers: { cookie, "content-type": "application/json" },
         body: JSON.stringify({ name: "  My CLI Token  " }),
@@ -289,7 +288,7 @@ describe("api-tokens service & routes", () => {
 
     // GET /api/tokens -> 200 { tokens } without tokenHash
     const listRes = await GET(
-      new NextRequest("http://localhost/api/tokens", {
+      new Request("http://localhost/api/tokens", {
         headers: { cookie },
       }),
     );
@@ -311,12 +310,12 @@ describe("api-tokens service & routes", () => {
   it("DELETE /api/tokens/[id] returns 404 when missing and 200 { token } when revoked", async () => {
     const { createApiToken } = await import("@/lib/services/api-tokens");
     const { requireAuth } = await import("@/lib/auth");
-    const { DELETE } = await import("@/app/api/tokens/[id]/route");
+    const { DELETE } = await import("@/routes/api/tokens/$id");
     const cookie = await buildSessionCookieHeader(true);
 
     // Missing ID -> 404
     const missingRes = await DELETE(
-      new NextRequest("http://localhost/api/tokens/nonexistent", {
+      new Request("http://localhost/api/tokens/nonexistent", {
         method: "DELETE",
         headers: { cookie },
       }),
@@ -327,7 +326,7 @@ describe("api-tokens service & routes", () => {
     // Existing token -> 200 { token } with revokedAt set and no tokenHash
     const { token, rawToken } = await createApiToken("Temp Agent");
     const revokeRes = await DELETE(
-      new NextRequest(`http://localhost/api/tokens/${token.id}`, {
+      new Request(`http://localhost/api/tokens/${token.id}`, {
         method: "DELETE",
         headers: { cookie },
       }),
@@ -342,7 +341,7 @@ describe("api-tokens service & routes", () => {
     // Idempotent second DELETE returns existing revoked summary without another update
     const updateCallsBefore = mockDb.apiToken.update.mock.calls.length;
     const secondRevokeRes = await DELETE(
-      new NextRequest(`http://localhost/api/tokens/${token.id}`, {
+      new Request(`http://localhost/api/tokens/${token.id}`, {
         method: "DELETE",
         headers: { cookie },
       }),

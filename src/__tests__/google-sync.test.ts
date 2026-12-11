@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockEventsList, mockEventsInsert, mockEventsPatch, mockOAuth2Instance, mockDb } = vi.hoisted(() => {
   const eventsList = vi.fn();

@@ -45,7 +45,7 @@ function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
   return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
 }
 import QRCode from "qrcode";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { requestNotificationPermission, sendNotification } from "../notifications";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
@@ -64,7 +64,7 @@ import {
 
 export function SettingsView() {
   const { setView } = useLifeOS();
-  const { theme = "system", setTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const [loading, setLoading] = useState(true);
   const [prefs, setPrefs] = useState<PreferencesDTO | null>(null);
 

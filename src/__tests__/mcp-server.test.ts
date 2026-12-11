@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockDb, mockRequireAuth } = vi.hoisted(() => {
   const mockDb = {
@@ -64,7 +64,7 @@ vi.mock("@/lib/auth", () => ({
   requireAuth: mockRequireAuth,
 }));
 
-import { DELETE, GET, OPTIONS, POST } from "@/app/api/mcp/route";
+import { DELETE, GET, OPTIONS, POST } from "@/routes/api/mcp";
 
 const MCP_URL = "http://localhost:3000/api/mcp";
 

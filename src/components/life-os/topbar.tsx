@@ -13,7 +13,7 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/components/ui/popover";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 
 const emptySubscribe = () => () => {};
 

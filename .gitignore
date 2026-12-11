@@ -3,8 +3,13 @@ node_modules/
 .pnp
 .pnp.js
 
-# Next.js
+# Next.js / TanStack / Nitro / Vite
 .next/
+.output
+.nitro
+.tanstack
+.vinxi
+tsconfig.tsbuildinfo
 out/
 build/
 

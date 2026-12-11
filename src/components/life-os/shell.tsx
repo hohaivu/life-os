@@ -32,7 +32,6 @@ import { SettingsView } from "./views/settings-view";
 import { Icon } from "./icon";
 import type { PreferencesDTO } from "@/types/life-os";
 import { useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
 
 const DOMAIN_KEYS = new Set<string>(DOMAINS.map((d) => d.key));
 
@@ -125,8 +124,6 @@ export function Shell() {
     setCurrency,
   } = useLifeOS();
 
-  // Keep Next.js Suspense boundary active and ensure SSR/CSR alignment
-  const searchParams = useSearchParams();
   const hydratedRef = useRef(false);
   const lastSyncedRef = useRef<string>("");
   const googleConnectedNotifiedRef = useRef(false);
@@ -192,7 +189,7 @@ export function Shell() {
     if (nextUrl !== currentUrl) {
       window.history.pushState(null, "", nextUrl);
     }
-  }, [view, itemDetailId, selectedProjectId, highlightActionId, agendaDate, financeMonth, searchParams]);
+  }, [view, itemDetailId, selectedProjectId, highlightActionId, agendaDate, financeMonth]);
 
   // global hotkeys: "/" focuses search, "g + key" Vim-style navigation
   useEffect(() => {
