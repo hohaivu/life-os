@@ -9,7 +9,14 @@ import {
   toFinanceNumber,
 } from "@/lib/finance-commitments";
 import { toIsoOrNull } from "@/lib/services/life";
-import type { ItemMetadata } from "@/types/life-os";
+import type {
+  FinanceBudgetItem,
+  FinanceInstallmentItem,
+  FinanceMetadata,
+  FinanceSavingsGoal,
+  FinanceSubscriptionItem,
+  ItemMetadata,
+} from "@/types/life-os";
 
 export type FinanceTransactionLike = {
   id: string;
@@ -62,49 +69,6 @@ export type FinanceItemLike = {
   metadata?: string | ItemMetadata | null;
 };
 
-export interface MonthlyFinanceBudgetSummary {
-  id: string;
-  category: string;
-  limitAmount: number;
-  spent: number;
-  remaining: number;
-  percent: number;
-}
-
-export interface MonthlySubscriptionSummary {
-  id: string;
-  title: string;
-  category: string;
-  amount: number;
-  currency: string;
-  recurringRule: string;
-  monthlyEquivalent: number;
-  dueDate: string | null;
-}
-
-export interface MonthlyInstallmentSummary {
-  id: string;
-  title: string;
-  provider: string | null;
-  total: number;
-  months: number;
-  paidCount: number;
-  remainingCount: number;
-  monthlyAmount: number;
-  remainingAmount: number;
-  currency: string;
-  startDate: string | null;
-  dueDate: string | null;
-}
-
-export interface SavingsGoalSummary {
-  id: string;
-  title: string;
-  target: number;
-  current: number;
-  currency: string;
-}
-
 export interface MonthlyFinanceSummary {
   month: string;
   currency: string;
@@ -115,11 +79,11 @@ export interface MonthlyFinanceSummary {
     net: number;
     fixedMonthly: number;
   };
-  budgets: MonthlyFinanceBudgetSummary[];
-  subscriptions: MonthlySubscriptionSummary[];
-  installments: MonthlyInstallmentSummary[];
+  budgets: FinanceBudgetItem[];
+  subscriptions: FinanceSubscriptionItem[];
+  installments: FinanceInstallmentItem[];
   transactions: SerializedTransaction[];
-  savingsGoals: SavingsGoalSummary[];
+  savingsGoals: FinanceSavingsGoal[];
   accounts: SerializedAccount[];
 }
 
@@ -158,6 +122,174 @@ export function getMonthRange(month?: string): { start: Date; end: Date; month: 
   const end = new Date(Date.UTC(year, monthNumber, 0, 23, 59, 59, 999));
 
   return { start, end, month: resolvedMonth };
+}
+
+export function resolveFinanceCurrency(
+  meta: FinanceMetadata | null | undefined,
+  fallback: string,
+): string {
+  return typeof meta?.currency === "string" && meta.currency.trim()
+    ? meta.currency.trim()
+    : fallback;
+}
+
+export function serializeSubscriptionItem(
+  item: Pick<FinanceItemLike, "id" | "title" | "dueDate">,
+  meta: FinanceMetadata,
+  defaultCurrency: string,
+): FinanceSubscriptionItem {
+  const amount = toFinanceNumber(meta.amount);
+  const category =
+    typeof meta.category === "string" && meta.category.trim() ? meta.category.trim() : "Hóa đơn";
+  const recurringRule =
+    typeof meta.recurring === "string" && meta.recurring.trim() ? meta.recurring.trim() : "";
+  return {
+    id: item.id,
+    title: item.title,
+    category,
+    amount,
+    currency: resolveFinanceCurrency(meta, defaultCurrency),
+    recurringRule,
+    monthlyEquivalent: normalizeMonthlyEquivalent(amount, recurringRule),
+    dueDate: toIsoOrNull(item.dueDate),
+  };
+}
+
+export function serializeInstallmentItem(
+  item: Pick<FinanceItemLike, "id" | "title" | "startDate" | "dueDate">,
+  meta: FinanceMetadata,
+  defaultCurrency: string,
+): FinanceInstallmentItem {
+  const state = installmentState(meta, item.startDate);
+  const provider =
+    typeof meta.provider === "string" && meta.provider.trim() ? meta.provider.trim() : null;
+  return {
+    id: item.id,
+    title: item.title,
+    provider,
+    total: state.total,
+    months: state.months,
+    paidCount: state.paidCount,
+    remainingCount: state.remainingCount,
+    monthlyAmount: state.monthlyAmount,
+    remainingAmount: state.remainingAmount,
+    currency: resolveFinanceCurrency(meta, defaultCurrency),
+    startDate: toIsoOrNull(item.startDate),
+    dueDate: state.finished ? null : toIsoOrNull(state.nextDueDate ?? item.dueDate),
+  };
+}
+
+export function serializeSavingsGoalItem(
+  item: Pick<FinanceItemLike, "id" | "title">,
+  meta: FinanceMetadata,
+  defaultCurrency: string,
+): FinanceSavingsGoal {
+  return {
+    id: item.id,
+    title: item.title,
+    target: toFinanceNumber(meta.target ?? meta.amount),
+    current: toFinanceNumber(meta.current),
+    currency: resolveFinanceCurrency(meta, defaultCurrency),
+  };
+}
+
+export type FinanceItemKind = "goal" | "subscription" | "installment";
+
+export interface MatchedFinanceItem {
+  item: FinanceItemLike & { status: string };
+  meta: FinanceMetadata;
+}
+
+const FINANCE_ITEM_CONFIG: Record<
+  FinanceItemKind,
+  {
+    matches: (meta: FinanceMetadata | null | undefined) => boolean;
+    titleWhereStatus: "active" | { not: "archived" };
+    notFoundLabel: string;
+    pluralLabel: string;
+    idFieldName: string;
+  }
+> = {
+  goal: {
+    matches: (meta) => Boolean(meta && meta.kind === "goal"),
+    titleWhereStatus: { not: "archived" },
+    notFoundLabel: "Savings goal",
+    pluralLabel: "savings goals",
+    idFieldName: "goalId",
+  },
+  subscription: {
+    matches: isSubscriptionMeta,
+    titleWhereStatus: "active",
+    notFoundLabel: "Subscription",
+    pluralLabel: "subscriptions",
+    idFieldName: "subscriptionId",
+  },
+  installment: {
+    matches: isInstallmentMeta,
+    titleWhereStatus: "active",
+    notFoundLabel: "Installment",
+    pluralLabel: "installments",
+    idFieldName: "installmentId",
+  },
+};
+
+/**
+ * Look up a finance Item (savings goal, subscription, or installment) by ID or exact
+ * case-insensitive trimmed title. Throws if multiple items share the same title.
+ */
+export async function findFinanceItem(
+  kind: FinanceItemKind,
+  opts: { id?: string; title?: string },
+): Promise<MatchedFinanceItem | null> {
+  const config = FINANCE_ITEM_CONFIG[kind];
+
+  if (opts.id) {
+    const item = await db.item.findUnique({ where: { id: opts.id } });
+    if (!item || item.type !== "finance" || item.status === "archived") return null;
+    const meta = parseItemMetadata(item.metadata);
+    if (!meta || !config.matches(meta)) return null;
+    return { item, meta };
+  }
+
+  if (opts.title) {
+    const trimmedTitle = opts.title.trim();
+    if (!trimmedTitle) return null;
+    const normalized = trimmedTitle.toLowerCase();
+    const candidates = await db.item.findMany({
+      where: { type: "finance", status: config.titleWhereStatus },
+      orderBy: { createdAt: "asc" },
+    });
+    const matches: MatchedFinanceItem[] = [];
+    for (const candidate of candidates) {
+      const meta = parseItemMetadata(candidate.metadata);
+      if (meta && config.matches(meta) && candidate.title.trim().toLowerCase() === normalized) {
+        matches.push({ item: candidate, meta });
+      }
+    }
+    if (matches.length > 1) {
+      const ids = matches
+        .slice(0, 5)
+        .map((m) => m.item.id)
+        .join(", ");
+      throw new Error(
+        `Multiple ${config.pluralLabel} match title "${trimmedTitle}" (${ids}). Please provide an explicit ${config.idFieldName} instead.`,
+      );
+    }
+    return matches[0] ?? null;
+  }
+
+  return null;
+}
+
+export async function requireFinanceItem(
+  kind: FinanceItemKind,
+  opts: { id?: string; title?: string },
+): Promise<MatchedFinanceItem> {
+  const found = await findFinanceItem(kind, opts);
+  if (!found) {
+    throw new Error(`${FINANCE_ITEM_CONFIG[kind].notFoundLabel} not found.`);
+  }
+  return found;
 }
 
 export function buildSavingsGoalMetadata(opts: {
@@ -243,7 +375,7 @@ export function computeMonthlySummary(params: {
   saving = roundCurrency(saving);
   const net = roundCurrency(income - expense);
 
-  const budgets: MonthlyFinanceBudgetSummary[] = params.budgets
+  const budgets: FinanceBudgetItem[] = params.budgets
     .filter((b) => b.month === month)
     .map((b) => {
       const limitAmount = toFinanceNumber(b.limitAmount);
@@ -260,9 +392,9 @@ export function computeMonthlySummary(params: {
       };
     });
 
-  const subscriptions: MonthlySubscriptionSummary[] = [];
-  const installments: MonthlyInstallmentSummary[] = [];
-  const savingsGoals: SavingsGoalSummary[] = [];
+  const subscriptions: FinanceSubscriptionItem[] = [];
+  const installments: FinanceInstallmentItem[] = [];
+  const savingsGoals: FinanceSavingsGoal[] = [];
 
   for (const item of params.financeItems) {
     if (item.type !== "finance") continue;
@@ -270,61 +402,12 @@ export function computeMonthlySummary(params: {
     if (!meta) continue;
 
     const isActive = (item.status ?? "active") === "active";
-    const itemCurrency =
-      typeof meta.currency === "string" && meta.currency.trim() ? meta.currency.trim() : currency;
-
     if (isActive && isSubscriptionMeta(meta)) {
-      const amount = toFinanceNumber(meta.amount);
-      const category =
-        typeof meta.category === "string" && meta.category.trim()
-          ? meta.category.trim()
-          : "Hóa đơn";
-      const recurringRule =
-        typeof meta.recurring === "string" && meta.recurring.trim() ? meta.recurring.trim() : "";
-      subscriptions.push({
-        id: item.id,
-        title: item.title,
-        category,
-        amount,
-        currency: itemCurrency,
-        recurringRule,
-        monthlyEquivalent: normalizeMonthlyEquivalent(amount, recurringRule),
-        dueDate: toIsoOrNull(item.dueDate),
-      });
-      continue;
-    }
-
-    if (isActive && isInstallmentMeta(meta)) {
-      const state = installmentState(meta, item.startDate);
-      const provider =
-        typeof meta.provider === "string" && meta.provider.trim() ? meta.provider.trim() : null;
-      installments.push({
-        id: item.id,
-        title: item.title,
-        provider,
-        total: state.total,
-        months: state.months,
-        paidCount: state.paidCount,
-        remainingCount: state.remainingCount,
-        monthlyAmount: state.monthlyAmount,
-        remainingAmount: state.remainingAmount,
-        currency: itemCurrency,
-        startDate: toIsoOrNull(item.startDate),
-        dueDate: state.finished ? null : toIsoOrNull(state.nextDueDate ?? item.dueDate),
-      });
-      continue;
-    }
-
-    if (item.status !== "archived" && meta.kind === "goal") {
-      const target = toFinanceNumber(meta.target ?? meta.amount);
-      const current = toFinanceNumber(meta.current);
-      savingsGoals.push({
-        id: item.id,
-        title: item.title,
-        target,
-        current,
-        currency: itemCurrency,
-      });
+      subscriptions.push(serializeSubscriptionItem(item, meta, currency));
+    } else if (isActive && isInstallmentMeta(meta)) {
+      installments.push(serializeInstallmentItem(item, meta, currency));
+    } else if (item.status !== "archived" && meta.kind === "goal") {
+      savingsGoals.push(serializeSavingsGoalItem(item, meta, currency));
     }
   }
 

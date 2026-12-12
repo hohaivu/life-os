@@ -1,16 +1,12 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
-import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
-import { toFinanceNumber } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
-import { buildSavingsGoalMetadata } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
-  findCanonicalDomainId,
   getLocalAnchorUtcDate,
   requireCanonicalDomainId,
 } from "@/lib/services/life";
@@ -30,32 +26,6 @@ export interface BuildManagerToolsOptions {
   createdProposals: PendingAction[];
   defaultCurrency: "VND" | "USD";
   timezone: string;
-}
-
-async function findSavingsGoal(goalId?: string, title?: string) {
-  if (goalId) {
-    const item = await db.item.findUnique({ where: { id: goalId } });
-    if (!item || item.type !== "finance") return null;
-    const meta = parseItemMetadata(item.metadata);
-    if (!meta || meta.kind !== "goal") return null;
-    return { item, meta };
-  }
-
-  if (title) {
-    const normalizedTitle = title.trim().toLowerCase();
-    const candidates = await db.item.findMany({
-      where: { type: "finance", status: { not: "archived" } },
-      orderBy: { createdAt: "asc" },
-    });
-    for (const item of candidates) {
-      const meta = parseItemMetadata(item.metadata);
-      if (meta?.kind === "goal" && item.title.trim().toLowerCase() === normalizedTitle) {
-        return { item, meta };
-      }
-    }
-  }
-
-  return null;
 }
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
@@ -439,186 +409,6 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
                 remaining: null,
                 currency,
               },
-        };
-      },
-    }),
-
-    manageSavingsGoal: tool({
-      description:
-        "Create, contribute to, update, or archive a savings goal ('Mục tiêu tiết kiệm') in Finance. For 'contribute', adds contributeAmount to the goal's current balance and optionally logs a saving FinanceTransaction.",
-      inputSchema: z.object({
-        action: z.enum(["create", "contribute", "update", "archive"]),
-        goalId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Existing savings goal Item ID (optional if title matches)"),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe("Goal title (required for create; fallback lookup or rename)"),
-        target: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Target amount (required for create; optional for update)"),
-        current: z
-          .number()
-          .nonnegative()
-          .optional()
-          .describe("Current saved amount (optional for create/update)"),
-        contributeAmount: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Amount to add when action is 'contribute'"),
-        recordTransaction: z
-          .boolean()
-          .optional()
-          .describe(
-            "When action is 'contribute', also log a 'saving' FinanceTransaction (default true)",
-          ),
-        currency: z.enum(["VND", "USD"]).optional(),
-      }),
-      execute: async (args) => {
-        if (args.action === "create") {
-          if (!args.title || !args.target) {
-            throw new Error("Creating a savings goal requires both 'title' and 'target'.");
-          }
-          const currency = args.currency ?? defaultCurrency;
-          const current = args.current ?? 0;
-          const financeDomainId = await findCanonicalDomainId("finance");
-          const metadata = buildSavingsGoalMetadata({
-            target: args.target,
-            current,
-            currency,
-          });
-          const item = await db.item.create({
-            data: {
-              title: args.title,
-              type: "finance",
-              status: "active",
-              domainId: financeDomainId,
-              metadata: JSON.stringify(metadata),
-            },
-          });
-          const percent = args.target > 0 ? Math.round((current / args.target) * 100) : 0;
-          return {
-            action: "create",
-            goal: {
-              id: item.id,
-              title: item.title,
-              target: args.target,
-              current,
-              currency,
-              percent,
-            },
-          };
-        }
-
-        const found = await findSavingsGoal(args.goalId, args.title);
-        if (!found) {
-          throw new Error("Savings goal not found.");
-        }
-        const { item: goal, meta } = found;
-        const existingTarget = toFinanceNumber(meta.target ?? meta.amount);
-        const existingCurrent = toFinanceNumber(meta.current);
-        const goalCurrency =
-          args.currency ??
-          (typeof meta.currency === "string" && meta.currency ? meta.currency : defaultCurrency);
-
-        if (args.action === "archive") {
-          await db.item.update({
-            where: { id: goal.id },
-            data: { status: "archived" },
-          });
-          return {
-            action: "archive",
-            archived: true,
-            goalId: goal.id,
-            title: goal.title,
-          };
-        }
-
-        if (args.action === "contribute") {
-          if (!args.contributeAmount || args.contributeAmount <= 0) {
-            throw new Error(
-              "Contributing to a savings goal requires a positive 'contributeAmount'.",
-            );
-          }
-          const nextCurrent = existingCurrent + args.contributeAmount;
-          const nextMetadata = buildSavingsGoalMetadata({
-            target: existingTarget,
-            current: nextCurrent,
-            currency: goalCurrency,
-            existing: meta,
-          });
-          await db.item.update({
-            where: { id: goal.id },
-            data: { metadata: JSON.stringify(nextMetadata) },
-          });
-
-          let transactionId: string | null = null;
-          if (args.recordTransaction !== false) {
-            const tx = await db.financeTransaction.create({
-              data: {
-                kind: "saving",
-                amount: args.contributeAmount,
-                currency: goalCurrency,
-                category: "Tiết kiệm",
-                note: `Nạp mục tiêu: ${goal.title}`,
-                occurredAt: new Date(),
-              },
-            });
-            transactionId = tx.id;
-          }
-
-          const percent = existingTarget > 0 ? Math.round((nextCurrent / existingTarget) * 100) : 0;
-          return {
-            action: "contribute",
-            goal: {
-              id: goal.id,
-              title: goal.title,
-              target: existingTarget,
-              current: nextCurrent,
-              currency: goalCurrency,
-              percent,
-            },
-            transactionId,
-          };
-        }
-
-        // action === "update"
-        const nextTitle = args.title ?? goal.title;
-        const nextTarget = args.target ?? existingTarget;
-        const nextCurrent = args.current ?? existingCurrent;
-        const nextMetadata = buildSavingsGoalMetadata({
-          target: nextTarget,
-          current: nextCurrent,
-          currency: goalCurrency,
-          existing: meta,
-        });
-        const updated = await db.item.update({
-          where: { id: goal.id },
-          data: {
-            title: nextTitle,
-            metadata: JSON.stringify(nextMetadata),
-          },
-        });
-        const percent = nextTarget > 0 ? Math.round((nextCurrent / nextTarget) * 100) : 0;
-        return {
-          action: "update",
-          goal: {
-            id: updated.id,
-            title: updated.title,
-            target: nextTarget,
-            current: nextCurrent,
-            currency: goalCurrency,
-            percent,
-          },
         };
       },
     }),

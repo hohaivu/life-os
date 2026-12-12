@@ -118,39 +118,83 @@ export function installmentState(
   };
 }
 
-export interface PayInstallmentResult {
+export interface InstallmentItemFields {
   metadata: FinanceMetadata;
   dueDate: Date | null;
   status: "active" | "done";
 }
 
+export function buildInstallmentFields(opts: {
+  total: number;
+  months: number;
+  amount?: number;
+  currency?: string;
+  paidCount?: number;
+  provider?: string | null;
+  startDate?: Date | string | null;
+  existing?: FinanceMetadata | null;
+}): InstallmentItemFields {
+  const total = Math.max(0, toFinanceNumber(opts.total));
+  const months = Math.max(0, Math.floor(toFinanceNumber(opts.months)));
+  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(opts.paidCount ?? 0))));
+  const explicitCurrency = typeof opts.currency === "string" ? opts.currency.trim() : "";
+  const effectiveCurrency =
+    explicitCurrency ||
+    (typeof opts.existing?.currency === "string" && opts.existing.currency.trim()
+      ? opts.existing.currency.trim()
+      : "VND");
+  const explicitAmount = opts.amount !== undefined ? toFinanceNumber(opts.amount) : 0;
+  const amount =
+    explicitAmount > 0
+      ? explicitAmount
+      : defaultInstallmentAmount(total, months, effectiveCurrency);
+  const trimmedProvider = typeof opts.provider === "string" ? opts.provider.trim() : "";
+
+  const metadata: FinanceMetadata = {
+    ...opts.existing,
+    kind: "installment",
+    total,
+    months,
+    amount,
+    paidCount,
+  };
+  if (explicitCurrency) {
+    metadata.currency = explicitCurrency;
+  }
+  if (trimmedProvider) {
+    metadata.provider = trimmedProvider;
+  } else {
+    delete metadata.provider;
+  }
+  delete metadata.recurring;
+
+  const state = installmentState(metadata, opts.startDate);
+  return {
+    metadata,
+    dueDate: state.nextDueDate,
+    status: state.finished ? "done" : "active",
+  };
+}
+
 export function payInstallment(
   meta: FinanceMetadata | null | undefined,
   startDate?: Date | string | null,
-): PayInstallmentResult {
+): InstallmentItemFields {
   const current = installmentState(meta, startDate);
   if (current.finished) {
     throw new Error("Installment already fully paid.");
   }
 
-  const nextPaidCount = current.paidCount + 1;
-  const metadata: FinanceMetadata = {
-    ...meta,
-    kind: "installment",
+  return buildInstallmentFields({
     total: current.total,
     months: current.months,
     amount: current.monthlyAmount,
-    paidCount: nextPaidCount,
-  };
-  delete metadata.recurring;
-
-  const nextState = installmentState(metadata, startDate);
-
-  return {
-    metadata,
-    dueDate: nextState.nextDueDate,
-    status: nextState.finished ? "done" : "active",
-  };
+    currency: meta?.currency,
+    paidCount: current.paidCount + 1,
+    provider: meta?.provider,
+    startDate,
+    existing: meta,
+  });
 }
 
 /** Parse a YYYY-MM-DD date input (at UTC noon) or ISO timestamp into an ISO string. */

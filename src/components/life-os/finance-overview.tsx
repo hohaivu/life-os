@@ -99,6 +99,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const installments = summary?.installments || [];
   const transactions = summary?.transactions || [];
   const savingsGoals = summary?.savingsGoals || [];
+  const financeItems = financeItemsData?.items || [];
 
   function shiftMonth(delta: -1 | 1) {
     const next = delta === 1 ? addMonths(activeDate, 1) : subMonths(activeDate, 1);
@@ -470,7 +471,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         {/* Savings Goals */}
         <FinanceSavingsGoalsCard
           savingsGoals={savingsGoals}
-          financeItems={financeItemsData?.items || []}
+          financeItems={financeItems}
           domainId={domainId}
           displayCurrency={displayCurrency}
           defaultOccurredAt={defaultOccurredAt}
@@ -483,7 +484,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         {/* Recurring Expenses (Subscriptions) */}
         <FinanceRecurringCard
           subscriptions={subscriptions}
-          financeItems={financeItemsData?.items || []}
+          financeItems={financeItems}
           displayCurrency={displayCurrency}
           domainId={domainId}
         />
@@ -491,7 +492,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         {/* Installments */}
         <FinanceInstallmentsCard
           installments={installments}
-          financeItems={financeItemsData?.items || []}
+          financeItems={financeItems}
           domainId={domainId}
           displayCurrency={displayCurrency}
           defaultOccurredAt={defaultOccurredAt}

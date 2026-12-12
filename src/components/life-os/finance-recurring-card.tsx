@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { format } from "date-fns";
 import { useCreateItem, useUpdateItem, type FinanceSubscriptionItem } from "@/lib/hooks";
+import { getErrorMessage } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
-import { parseDateInputToIso } from "@/lib/finance-commitments";
+import { parseDateInputToIso, parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { notify } from "@/lib/toast";
 import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
@@ -40,12 +41,147 @@ const CYCLE_LABELS: Record<RecurringRule, string> = {
   yearly: "Hàng năm",
 };
 
-function todayInput(): string {
-  return format(new Date(), "yyyy-MM-dd");
+interface SubscriptionFormDraft {
+  title: string;
+  category: string;
+  amount: string;
+  rule: RecurringRule;
+  dueDate: string;
 }
 
-function parseAmountInput(raw: string): number {
-  return Number(raw.replace(/[,\s]/g, ""));
+const todayInput = () => format(new Date(), "yyyy-MM-dd");
+
+function emptySubscriptionDraft(): SubscriptionFormDraft {
+  return {
+    title: "",
+    category: "Hóa đơn",
+    amount: "",
+    rule: "monthly",
+    dueDate: todayInput(),
+  };
+}
+
+function draftFromSubscription(sub: FinanceSubscriptionItem): SubscriptionFormDraft {
+  return {
+    title: sub.title,
+    category: sub.category,
+    amount: String(sub.amount),
+    rule: (sub.recurringRule as RecurringRule) || "monthly",
+    dueDate: sub.dueDate ? fmtDate(sub.dueDate, "yyyy-MM-dd") : "",
+  };
+}
+
+function parseSubscriptionDraft(
+  draft: SubscriptionFormDraft,
+  fallbackCategory = "Hóa đơn",
+):
+  | {
+      ok: true;
+      value: {
+        title: string;
+        category: string;
+        amount: number;
+        rule: RecurringRule;
+        dueDate: string | null;
+      };
+    }
+  | { ok: false; error: string } {
+  const title = draft.title.trim();
+  const category = draft.category.trim() || fallbackCategory;
+  const amount = parseFinanceInputNumber(draft.amount);
+  const trimmedDueDate = draft.dueDate.trim();
+  const dueDate = trimmedDueDate ? parseDateInputToIso(trimmedDueDate) : null;
+
+  if (!title) return { ok: false, error: "Nhập tên khoản chi định kỳ" };
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: "Nhập số tiền hợp lệ" };
+  }
+  if (trimmedDueDate && !dueDate) {
+    return { ok: false, error: "Ngày kỳ tới không hợp lệ" };
+  }
+
+  return { ok: true, value: { title, category, amount, rule: draft.rule, dueDate } };
+}
+
+interface SubscriptionFormFieldsProps {
+  draft: SubscriptionFormDraft;
+  displayCurrency: "VND" | "USD";
+  amountStep: string;
+  compact?: boolean;
+  onFieldChange: <K extends keyof SubscriptionFormDraft>(
+    field: K,
+    value: SubscriptionFormDraft[K],
+  ) => void;
+}
+
+function SubscriptionFormFields({
+  draft,
+  displayCurrency,
+  amountStep,
+  compact = false,
+  onFieldChange,
+}: SubscriptionFormFieldsProps) {
+  const h = compact ? "h-7 text-xs" : "h-8 text-xs";
+  const gridGap = compact ? "gap-1.5" : "gap-2";
+  const labelSpace = compact ? "space-y-0.5" : "space-y-1";
+
+  return (
+    <>
+      <Input
+        value={draft.title}
+        onChange={(e) => onFieldChange("title", e.target.value)}
+        placeholder={compact ? "Tên khoản chi" : "Tên khoản chi (vd: Netflix, Tiền nhà, Gym)"}
+        className={h}
+      />
+      <div className={`grid grid-cols-2 ${gridGap}`}>
+        <Input
+          value={draft.category}
+          onChange={(e) => onFieldChange("category", e.target.value)}
+          list="finance-category-list"
+          placeholder="Danh mục"
+          className={h}
+        />
+        <Input
+          type="number"
+          min="1"
+          step={amountStep}
+          value={draft.amount}
+          onChange={(e) => onFieldChange("amount", e.target.value)}
+          placeholder={compact ? "Số tiền" : `Số tiền (${displayCurrency})`}
+          className={h}
+        />
+      </div>
+      <div className={`grid grid-cols-2 ${gridGap}`}>
+        <div className={labelSpace}>
+          <span className="block text-[10px] text-muted-foreground">Chu kỳ</span>
+          <Select
+            value={draft.rule}
+            onValueChange={(v) => onFieldChange("rule", v as RecurringRule)}
+          >
+            <SelectTrigger className={h}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="monthly">Hàng tháng</SelectItem>
+              <SelectItem value="yearly">Hàng năm</SelectItem>
+              <SelectItem value="weekly">Hàng tuần</SelectItem>
+              <SelectItem value="daily">Hàng ngày</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className={labelSpace}>
+          <span className="block text-[10px] text-muted-foreground">Kỳ tới</span>
+          <Input
+            type="date"
+            value={draft.dueDate}
+            onChange={(e) => onFieldChange("dueDate", e.target.value)}
+            aria-label="Kỳ tới"
+            className={h}
+          />
+        </div>
+      </div>
+    </>
+  );
 }
 
 interface FinanceRecurringCardProps {
@@ -64,21 +200,10 @@ export function FinanceRecurringCard({
   const createItem = useCreateItem();
   const updateItem = useUpdateItem();
 
-  // Create form state
   const [createOpen, setCreateOpen] = useState(false);
-  const [newTitle, setNewTitle] = useState("");
-  const [newCategory, setNewCategory] = useState("Hóa đơn");
-  const [newAmount, setNewAmount] = useState("");
-  const [newRule, setNewRule] = useState<RecurringRule>("monthly");
-  const [newDueDate, setNewDueDate] = useState(todayInput);
-
-  // Inline edit state
+  const [createDraft, setCreateDraft] = useState<SubscriptionFormDraft>(emptySubscriptionDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [editCategory, setEditCategory] = useState("");
-  const [editAmount, setEditAmount] = useState("");
-  const [editRule, setEditRule] = useState<RecurringRule>("monthly");
-  const [editDueDate, setEditDueDate] = useState("");
+  const [editDraft, setEditDraft] = useState<SubscriptionFormDraft>(emptySubscriptionDraft);
 
   const totalMonthlySubs = subscriptions.reduce(
     (sum, sub) => sum + (sub.monthlyEquivalent || 0),
@@ -91,34 +216,14 @@ export function FinanceRecurringCard({
     return existingItem?.metadata ? { ...existingItem.metadata } : {};
   }
 
-  function resetCreateForm() {
-    setNewTitle("");
-    setNewCategory("Hóa đơn");
-    setNewAmount("");
-    setNewRule("monthly");
-    setNewDueDate(todayInput());
-  }
-
   async function handleCreateRecurring(e: React.FormEvent) {
     e.preventDefault();
-    const title = newTitle.trim();
-    const category = newCategory.trim() || "Hóa đơn";
-    const amount = parseAmountInput(newAmount);
-    const trimmedDueDate = newDueDate.trim();
-    const dueDate = trimmedDueDate ? parseDateInputToIso(trimmedDueDate) : null;
-
-    if (!title) {
-      notify.error("Nhập tên khoản chi định kỳ");
+    const parsed = parseSubscriptionDraft(createDraft);
+    if (!parsed.ok) {
+      notify.error(parsed.error);
       return;
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      notify.error("Nhập số tiền hợp lệ");
-      return;
-    }
-    if (trimmedDueDate && !dueDate) {
-      notify.error("Ngày kỳ tới không hợp lệ");
-      return;
-    }
+    const { title, category, amount, rule, dueDate } = parsed.value;
 
     try {
       await createItem.mutateAsync({
@@ -131,38 +236,25 @@ export function FinanceRecurringCard({
           kind: "subscription",
           amount,
           currency: displayCurrency,
-          recurring: newRule,
+          recurring: rule,
           category,
         },
       });
-      resetCreateForm();
+      setCreateDraft(emptySubscriptionDraft());
       setCreateOpen(false);
       notify.success("Đã thêm chi phí định kỳ", title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể thêm chi phí định kỳ");
+      notify.error(getErrorMessage(err, "Không thể thêm chi phí định kỳ"));
     }
   }
 
   async function handleSaveEdit(sub: FinanceSubscriptionItem) {
-    const title = editTitle.trim();
-    const category = editCategory.trim() || sub.category || "Hóa đơn";
-    const amount = parseAmountInput(editAmount);
-    const trimmedDueDate = editDueDate.trim();
-    const parsedDueDate = trimmedDueDate ? parseDateInputToIso(trimmedDueDate) : null;
-
-    if (!title) {
-      notify.error("Nhập tên khoản chi định kỳ");
+    const parsed = parseSubscriptionDraft(editDraft, sub.category || "Hóa đơn");
+    if (!parsed.ok) {
+      notify.error(parsed.error);
       return;
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      notify.error("Nhập số tiền hợp lệ");
-      return;
-    }
-    if (trimmedDueDate && !parsedDueDate) {
-      notify.error("Ngày kỳ tới không hợp lệ");
-      return;
-    }
-
+    const { title, category, amount, rule, dueDate } = parsed.value;
     const existingMeta = getExistingMeta(sub.id);
     const subCurrency = sub.currency || displayCurrency;
 
@@ -170,20 +262,20 @@ export function FinanceRecurringCard({
       await updateItem.mutateAsync({
         id: sub.id,
         title,
-        dueDate: trimmedDueDate ? parsedDueDate : null,
+        dueDate,
         metadata: {
           ...existingMeta,
           kind: "subscription",
           amount,
           currency: subCurrency,
-          recurring: editRule,
+          recurring: rule,
           category,
         },
       });
       setEditingId(null);
       notify.success("Đã cập nhật chi phí định kỳ", title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể cập nhật chi phí định kỳ");
+      notify.error(getErrorMessage(err, "Không thể cập nhật chi phí định kỳ"));
     }
   }
 
@@ -193,7 +285,7 @@ export function FinanceRecurringCard({
       if (editingId === sub.id) setEditingId(null);
       notify.success("Đã lưu trữ chi phí định kỳ", sub.title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể lưu trữ chi phí định kỳ");
+      notify.error(getErrorMessage(err, "Không thể lưu trữ chi phí định kỳ"));
     }
   }
 
@@ -212,7 +304,7 @@ export function FinanceRecurringCard({
             className="h-7 gap-1 px-2 text-xs"
             onClick={() => {
               setCreateOpen((open) => {
-                if (!open) setNewDueDate(todayInput());
+                if (!open) setCreateDraft(emptySubscriptionDraft());
                 return !open;
               });
             }}
@@ -228,63 +320,21 @@ export function FinanceRecurringCard({
           onSubmit={handleCreateRecurring}
           className="mb-3 space-y-2 rounded-xl border border-border/60 bg-muted/30 p-2.5"
         >
-          <Input
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="Tên khoản chi (vd: Netflix, Tiền nhà, Gym)"
-            className="h-8 text-xs"
+          <SubscriptionFormFields
+            draft={createDraft}
+            displayCurrency={displayCurrency}
+            amountStep={amountStep}
+            onFieldChange={(field, value) =>
+              setCreateDraft((prev) => ({ ...prev, [field]: value }))
+            }
           />
-          <div className="grid grid-cols-2 gap-2">
-            <Input
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              list="finance-category-list"
-              placeholder="Danh mục"
-              className="h-8 text-xs"
-            />
-            <Input
-              type="number"
-              min="1"
-              step={amountStep}
-              value={newAmount}
-              onChange={(e) => setNewAmount(e.target.value)}
-              placeholder={`Số tiền (${displayCurrency})`}
-              className="h-8 text-xs"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <span className="block text-[10px] text-muted-foreground">Chu kỳ</span>
-              <Select value={newRule} onValueChange={(v) => setNewRule(v as RecurringRule)}>
-                <SelectTrigger className="h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="monthly">Hàng tháng</SelectItem>
-                  <SelectItem value="yearly">Hàng năm</SelectItem>
-                  <SelectItem value="weekly">Hàng tuần</SelectItem>
-                  <SelectItem value="daily">Hàng ngày</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <span className="block text-[10px] text-muted-foreground">Kỳ tới</span>
-              <Input
-                type="date"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                aria-label="Kỳ tới"
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
           <div className="flex justify-end gap-1.5">
             <Button
               type="button"
               size="sm"
               variant="ghost"
               onClick={() => {
-                resetCreateForm();
+                setCreateDraft(emptySubscriptionDraft());
                 setCreateOpen(false);
               }}
               className="h-8 px-2 text-xs"
@@ -323,59 +373,15 @@ export function FinanceRecurringCard({
                   key={sub.id}
                   className="space-y-2 rounded-xl border border-border/60 bg-muted/25 p-2.5 text-xs"
                 >
-                  <Input
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    placeholder="Tên khoản chi"
-                    className="h-7 text-xs"
+                  <SubscriptionFormFields
+                    draft={editDraft}
+                    displayCurrency={subCurrency as "VND" | "USD"}
+                    amountStep={amountStep}
+                    compact
+                    onFieldChange={(field, value) =>
+                      setEditDraft((prev) => ({ ...prev, [field]: value }))
+                    }
                   />
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <Input
-                      value={editCategory}
-                      onChange={(e) => setEditCategory(e.target.value)}
-                      list="finance-category-list"
-                      placeholder="Danh mục"
-                      className="h-7 text-xs"
-                    />
-                    <Input
-                      type="number"
-                      min="1"
-                      step={amountStep}
-                      value={editAmount}
-                      onChange={(e) => setEditAmount(e.target.value)}
-                      placeholder="Số tiền"
-                      className="h-7 text-xs"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div className="space-y-0.5">
-                      <span className="block text-[10px] text-muted-foreground">Chu kỳ</span>
-                      <Select
-                        value={editRule}
-                        onValueChange={(v) => setEditRule(v as RecurringRule)}
-                      >
-                        <SelectTrigger className="h-7 text-xs">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="monthly">Hàng tháng</SelectItem>
-                          <SelectItem value="yearly">Hàng năm</SelectItem>
-                          <SelectItem value="weekly">Hàng tuần</SelectItem>
-                          <SelectItem value="daily">Hàng ngày</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-0.5">
-                      <span className="block text-[10px] text-muted-foreground">Kỳ tới</span>
-                      <Input
-                        type="date"
-                        value={editDueDate}
-                        onChange={(e) => setEditDueDate(e.target.value)}
-                        aria-label="Kỳ tới"
-                        className="h-7 text-xs"
-                      />
-                    </div>
-                  </div>
                   <div className="flex justify-end gap-1.5">
                     <Button
                       size="sm"
@@ -425,11 +431,7 @@ export function FinanceRecurringCard({
                     type="button"
                     onClick={() => {
                       setEditingId(sub.id);
-                      setEditTitle(sub.title);
-                      setEditCategory(sub.category);
-                      setEditAmount(String(sub.amount));
-                      setEditRule((sub.recurringRule as RecurringRule) || "monthly");
-                      setEditDueDate(sub.dueDate ? fmtDate(sub.dueDate, "yyyy-MM-dd") : "");
+                      setEditDraft(draftFromSubscription(sub));
                     }}
                     aria-label={`Edit recurring ${sub.title}`}
                     className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

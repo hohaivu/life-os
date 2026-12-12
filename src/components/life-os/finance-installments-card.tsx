@@ -8,10 +8,11 @@ import {
   useUpdateItem,
   type FinanceInstallmentItem,
 } from "@/lib/hooks";
+import { getErrorMessage } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
 import {
-  installmentState,
+  buildInstallmentFields,
   nextPrefilledInstallmentAmount,
   parseFinanceInputNumber,
   parseInstallmentForm,
@@ -19,7 +20,7 @@ import {
   type InstallmentFormDraft,
 } from "@/lib/finance-commitments";
 import { notify } from "@/lib/toast";
-import type { FinanceMetadata, ItemDTO, ItemMetadata } from "@/types/life-os";
+import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { Button } from "@/components/ui/button";
@@ -224,53 +225,51 @@ export function FinanceInstallmentsCard({
       return;
     }
     const { title, provider, total, months, amount, paidCount, startDate } = parsed.value;
-    const metadata: FinanceMetadata = {
-      kind: "installment",
+    const { metadata, dueDate, status } = buildInstallmentFields({
       total,
       months,
       amount,
       currency: displayCurrency,
       paidCount,
-      ...(provider ? { provider } : {}),
-    };
-    const state = installmentState(metadata, startDate);
+      provider,
+      startDate,
+    });
 
     try {
       await createItem.mutateAsync({
         type: "finance",
         title,
-        status: state.finished ? "done" : "active",
+        status,
         ...(domainId ? { domainId } : {}),
         startDate,
-        dueDate: state.nextDueDate ? state.nextDueDate.toISOString() : null,
+        dueDate: dueDate ? dueDate.toISOString() : null,
         metadata,
       });
       resetCreateForm();
       setCreateOpen(false);
       notify.success("Đã thêm khoản trả góp", title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể thêm khoản trả góp");
+      notify.error(getErrorMessage(err, "Không thể thêm khoản trả góp"));
     }
   }
 
   async function handlePayInstallment(inst: FinanceInstallmentItem) {
     const existingItem = getExistingItem(inst.id);
-    const existingMeta = getExistingMeta(inst.id);
     const itemCurrency = (inst.currency || displayCurrency) as "VND" | "USD";
-    const baseMeta: FinanceMetadata = {
-      ...existingMeta,
-      kind: "installment",
+    const startDate = existingItem?.startDate ?? inst.startDate;
+    const base = buildInstallmentFields({
       total: inst.total,
       months: inst.months,
       amount: inst.monthlyAmount,
-      paidCount: inst.paidCount,
       currency: itemCurrency,
-    };
-    if (inst.provider) baseMeta.provider = inst.provider;
-    else delete baseMeta.provider;
+      paidCount: inst.paidCount,
+      provider: inst.provider,
+      startDate,
+      existing: getExistingMeta(inst.id),
+    });
 
     try {
-      const payment = payInstallment(baseMeta, existingItem?.startDate ?? inst.startDate);
+      const payment = payInstallment(base.metadata, startDate);
       await updateItem.mutateAsync({
         id: inst.id,
         metadata: payment.metadata,
@@ -290,7 +289,7 @@ export function FinanceInstallmentsCard({
       setActionMode(null);
       notify.success("Đã ghi nhận kỳ trả góp", inst.title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể cập nhật kỳ trả góp");
+      notify.error(getErrorMessage(err, "Không thể cập nhật kỳ trả góp"));
     }
   }
 
@@ -302,32 +301,30 @@ export function FinanceInstallmentsCard({
       return;
     }
     const { title, provider, total, months, amount, paidCount, startDate } = parsed.value;
-    const nextMeta: FinanceMetadata = {
-      ...getExistingMeta(inst.id),
-      kind: "installment",
+    const { metadata, dueDate, status } = buildInstallmentFields({
       total,
       months,
       amount,
       currency: itemCurrency,
       paidCount,
-      provider: provider || null,
-    };
-    delete nextMeta.recurring;
-    const nextState = installmentState(nextMeta, startDate);
+      provider,
+      startDate,
+      existing: getExistingMeta(inst.id),
+    });
 
     try {
       await updateItem.mutateAsync({
         id: inst.id,
         title,
         startDate,
-        dueDate: nextState.nextDueDate ? nextState.nextDueDate.toISOString() : null,
-        status: nextState.finished ? "done" : "active",
-        metadata: nextMeta,
+        dueDate: dueDate ? dueDate.toISOString() : null,
+        status,
+        metadata,
       });
       setActionMode(null);
       notify.success("Đã cập nhật khoản trả góp", title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể cập nhật khoản trả góp");
+      notify.error(getErrorMessage(err, "Không thể cập nhật khoản trả góp"));
     }
   }
 
@@ -337,7 +334,7 @@ export function FinanceInstallmentsCard({
       if (actionMode?.id === inst.id) setActionMode(null);
       notify.success("Đã lưu trữ khoản trả góp", inst.title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể lưu trữ khoản trả góp");
+      notify.error(getErrorMessage(err, "Không thể lưu trữ khoản trả góp"));
     }
   }
 

@@ -3,137 +3,218 @@ import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
-  defaultInstallmentAmount,
+  buildInstallmentFields,
   installmentState,
   isInstallmentMeta,
-  isSubscriptionMeta,
-  normalizeMonthlyEquivalent,
   payInstallment,
   toFinanceNumber,
 } from "@/lib/finance-commitments";
-import { findCanonicalDomainId, parseIsoDateInput, toIsoOrNull } from "@/lib/services/life";
-import type {
-  FinanceInstallmentItem,
-  FinanceMetadata,
-  FinanceSubscriptionItem,
-} from "@/types/life-os";
+import {
+  buildSavingsGoalMetadata,
+  requireFinanceItem,
+  resolveFinanceCurrency,
+  serializeInstallmentItem,
+  serializeSavingsGoalItem,
+  serializeSubscriptionItem,
+  type FinanceItemLike,
+} from "@/lib/services/finance";
+import { findCanonicalDomainId, parseIsoDateInput } from "@/lib/services/life";
+import type { FinanceInstallmentItem, FinanceMetadata } from "@/types/life-os";
 
-interface FinanceItemRow {
-  id: string;
-  type: string;
-  title: string;
-  status: string;
-  startDate: Date | null;
-  dueDate: Date | null;
-  metadata: string | null;
-}
-
-async function findFinanceCommitmentItem(opts: {
-  id?: string;
-  title?: string;
-  predicate: (meta: FinanceMetadata | null | undefined) => boolean;
-  pluralLabel: string;
-  idFieldName: string;
-}): Promise<{ item: FinanceItemRow; meta: FinanceMetadata } | null> {
-  if (opts.id) {
-    const item = await db.item.findUnique({ where: { id: opts.id } });
-    if (!item || item.type !== "finance" || item.status === "archived") return null;
-    const meta = parseItemMetadata(item.metadata);
-    if (!meta || !opts.predicate(meta)) return null;
-    return { item, meta };
-  }
-
-  if (opts.title) {
-    const trimmedTitle = opts.title.trim();
-    if (!trimmedTitle) return null;
-    const normalized = trimmedTitle.toLowerCase();
-    const candidates = await db.item.findMany({
-      where: { type: "finance", status: "active" },
-      orderBy: { createdAt: "asc" },
-    });
-    const matches: Array<{ item: FinanceItemRow; meta: FinanceMetadata }> = [];
-    for (const candidate of candidates) {
-      const meta = parseItemMetadata(candidate.metadata);
-      if (meta && opts.predicate(meta) && candidate.title.trim().toLowerCase() === normalized) {
-        matches.push({ item: candidate, meta });
-      }
-    }
-    if (matches.length > 1) {
-      const ids = matches
-        .slice(0, 5)
-        .map((m) => m.item.id)
-        .join(", ");
-      throw new Error(
-        `Multiple ${opts.pluralLabel} match title "${trimmedTitle}" (${ids}). Please provide an explicit ${opts.idFieldName} instead.`,
-      );
-    }
-    return matches[0] ?? null;
-  }
-
-  return null;
-}
-
-function resolveCurrency(meta: FinanceMetadata, fallback: "VND" | "USD"): string {
-  return typeof meta.currency === "string" && meta.currency.trim()
-    ? meta.currency.trim()
-    : fallback;
-}
-
-function serializeSubscriptionItem(
-  item: { id: string; title: string; dueDate?: Date | string | null },
-  meta: FinanceMetadata,
-  defaultCurrency: "VND" | "USD",
-): FinanceSubscriptionItem {
-  const amount = toFinanceNumber(meta.amount);
-  const recurringRule =
-    typeof meta.recurring === "string" && meta.recurring.trim() ? meta.recurring.trim() : "monthly";
-  const category =
-    typeof meta.category === "string" && meta.category.trim() ? meta.category.trim() : "Hóa đơn";
-  return {
-    id: item.id,
-    title: item.title,
-    category,
-    amount,
-    currency: resolveCurrency(meta, defaultCurrency),
-    recurringRule,
-    monthlyEquivalent: normalizeMonthlyEquivalent(amount, recurringRule),
-    dueDate: toIsoOrNull(item.dueDate),
-  };
-}
-
-function serializeInstallmentItem(
-  item: {
+function withFallbackRow(
+  row: {
     id: string;
+    title?: string | null;
+    startDate?: Date | null;
+    dueDate?: Date | null;
+  },
+  fallback: {
     title: string;
     startDate?: Date | string | null;
     dueDate?: Date | string | null;
   },
+): Pick<FinanceItemLike, "id" | "title" | "startDate" | "dueDate"> {
+  return {
+    id: row.id,
+    title: row.title ?? fallback.title,
+    startDate: row.startDate !== undefined ? row.startDate : fallback.startDate,
+    dueDate: row.dueDate !== undefined ? row.dueDate : fallback.dueDate,
+  };
+}
+
+function formatGoalResponse(
+  item: Pick<FinanceItemLike, "id" | "title">,
   meta: FinanceMetadata,
   defaultCurrency: "VND" | "USD",
-): FinanceInstallmentItem {
-  const state = installmentState(meta, item.startDate);
-  const provider =
-    typeof meta.provider === "string" && meta.provider.trim() ? meta.provider.trim() : null;
-  return {
-    id: item.id,
-    title: item.title,
-    provider,
-    total: state.total,
-    months: state.months,
-    paidCount: state.paidCount,
-    remainingCount: state.remainingCount,
-    monthlyAmount: state.monthlyAmount,
-    remainingAmount: state.remainingAmount,
-    currency: resolveCurrency(meta, defaultCurrency),
-    startDate: toIsoOrNull(item.startDate),
-    dueDate: state.finished ? null : toIsoOrNull(state.nextDueDate ?? item.dueDate),
-  };
+) {
+  const goal = serializeSavingsGoalItem(item, meta, defaultCurrency);
+  const percent = goal.target > 0 ? Math.round((goal.current / goal.target) * 100) : 0;
+  return { ...goal, percent };
 }
 
 export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
   const { defaultCurrency } = opts;
 
   return {
+    manageSavingsGoal: tool({
+      description:
+        "Create, contribute to, update, or archive a savings goal ('Mục tiêu tiết kiệm') in Finance. For 'contribute', adds contributeAmount to the goal's current balance and optionally logs a saving FinanceTransaction.",
+      inputSchema: z.object({
+        action: z.enum(["create", "contribute", "update", "archive"]),
+        goalId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Existing savings goal Item ID (optional if title matches)"),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Goal title (required for create; fallback lookup or rename)"),
+        target: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Target amount (required for create; optional for update)"),
+        current: z
+          .number()
+          .nonnegative()
+          .optional()
+          .describe("Current saved amount (optional for create/update)"),
+        contributeAmount: z
+          .number()
+          .positive()
+          .optional()
+          .describe("Amount to add when action is 'contribute'"),
+        recordTransaction: z
+          .boolean()
+          .optional()
+          .describe(
+            "When action is 'contribute', also log a 'saving' FinanceTransaction (default true)",
+          ),
+        currency: z.enum(["VND", "USD"]).optional(),
+      }),
+      execute: async (args) => {
+        if (args.action === "create") {
+          if (!args.title || !args.target) {
+            throw new Error("Creating a savings goal requires both 'title' and 'target'.");
+          }
+          const currency = args.currency ?? defaultCurrency;
+          const current = args.current ?? 0;
+          const financeDomainId = await findCanonicalDomainId("finance");
+          const metadata = buildSavingsGoalMetadata({
+            target: args.target,
+            current,
+            currency,
+          });
+          const item = await db.item.create({
+            data: {
+              title: args.title,
+              type: "finance",
+              status: "active",
+              domainId: financeDomainId,
+              metadata: JSON.stringify(metadata),
+            },
+          });
+          return {
+            action: "create",
+            goal: formatGoalResponse(
+              withFallbackRow(item, { title: args.title }),
+              parseItemMetadata(item.metadata) ?? metadata,
+              defaultCurrency,
+            ),
+          };
+        }
+
+        const { item: goal, meta } = await requireFinanceItem("goal", {
+          id: args.goalId,
+          title: args.title,
+        });
+        const currentGoal = serializeSavingsGoalItem(goal, meta, defaultCurrency);
+        const goalCurrency = args.currency ?? currentGoal.currency;
+
+        if (args.action === "archive") {
+          await db.item.update({
+            where: { id: goal.id },
+            data: { status: "archived" },
+          });
+          return {
+            action: "archive",
+            archived: true,
+            goalId: goal.id,
+            title: goal.title,
+          };
+        }
+
+        if (args.action === "contribute") {
+          if (!args.contributeAmount || args.contributeAmount <= 0) {
+            throw new Error(
+              "Contributing to a savings goal requires a positive 'contributeAmount'.",
+            );
+          }
+          const nextCurrent = currentGoal.current + args.contributeAmount;
+          const nextMetadata = buildSavingsGoalMetadata({
+            target: currentGoal.target,
+            current: nextCurrent,
+            currency: goalCurrency,
+            existing: meta,
+          });
+          await db.item.update({
+            where: { id: goal.id },
+            data: { metadata: JSON.stringify(nextMetadata) },
+          });
+
+          let transactionId: string | null = null;
+          if (args.recordTransaction !== false) {
+            const tx = await db.financeTransaction.create({
+              data: {
+                kind: "saving",
+                amount: args.contributeAmount,
+                currency: goalCurrency,
+                category: "Tiết kiệm",
+                note: `Nạp mục tiêu: ${goal.title}`,
+                occurredAt: new Date(),
+              },
+            });
+            transactionId = tx.id;
+          }
+
+          return {
+            action: "contribute",
+            goal: formatGoalResponse(goal, nextMetadata, defaultCurrency),
+            transactionId,
+          };
+        }
+
+        const nextTitle = args.title ?? goal.title;
+        const nextTarget = args.target ?? currentGoal.target;
+        const nextCurrent = args.current ?? currentGoal.current;
+        const nextMetadata = buildSavingsGoalMetadata({
+          target: nextTarget,
+          current: nextCurrent,
+          currency: goalCurrency,
+          existing: meta,
+        });
+        const updated = await db.item.update({
+          where: { id: goal.id },
+          data: {
+            title: nextTitle,
+            metadata: JSON.stringify(nextMetadata),
+          },
+        });
+        return {
+          action: "update",
+          goal: formatGoalResponse(
+            withFallbackRow(updated, { title: nextTitle }),
+            parseItemMetadata(updated.metadata) ?? nextMetadata,
+            defaultCurrency,
+          ),
+        };
+      },
+    }),
+
     manageRecurringExpense: tool({
       description:
         "Create, update, or delete (archive) a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
@@ -183,8 +264,6 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
               "Creating a subscription requires 'title', 'amount', and 'recurringRule'.",
             );
           }
-          const currency = args.currency ?? defaultCurrency;
-          const category = args.category ?? "Hóa đơn";
           const dueDate = args.nextDueDate
             ? (parseIsoDateInput(args.nextDueDate, "nextDueDate") ?? new Date())
             : new Date();
@@ -192,9 +271,9 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           const metadata: FinanceMetadata = {
             kind: "subscription",
             amount: args.amount,
-            currency,
+            currency: args.currency ?? defaultCurrency,
             recurring: args.recurringRule,
-            category,
+            category: args.category ?? "Hóa đơn",
           };
           const created = await db.item.create({
             data: {
@@ -206,32 +285,20 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
               metadata: JSON.stringify(metadata),
             },
           });
-          const createdMeta = parseItemMetadata(created.metadata) ?? metadata;
           return {
             action: "create",
             subscription: serializeSubscriptionItem(
-              {
-                id: created.id,
-                title: created.title ?? args.title,
-                dueDate: created.dueDate !== undefined ? created.dueDate : dueDate,
-              },
-              createdMeta,
+              withFallbackRow(created, { title: args.title, dueDate }),
+              parseItemMetadata(created.metadata) ?? metadata,
               defaultCurrency,
             ),
           };
         }
 
-        const found = await findFinanceCommitmentItem({
+        const { item: existing, meta: existingMeta } = await requireFinanceItem("subscription", {
           id: args.subscriptionId,
           title: args.title,
-          predicate: isSubscriptionMeta,
-          pluralLabel: "subscriptions",
-          idFieldName: "subscriptionId",
         });
-        if (!found) {
-          throw new Error("Subscription not found.");
-        }
-        const { item: existing, meta: existingMeta } = found;
 
         if (args.action === "delete") {
           await db.item.update({
@@ -246,25 +313,14 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           };
         }
 
-        const nextAmount = args.amount ?? toFinanceNumber(existingMeta.amount);
-        const nextCurrency = args.currency ?? resolveCurrency(existingMeta, defaultCurrency);
-        const nextRecurring =
-          args.recurringRule ??
-          (typeof existingMeta.recurring === "string" && existingMeta.recurring.trim()
-            ? existingMeta.recurring.trim()
-            : "monthly");
-        const nextCategory =
-          args.category ??
-          (typeof existingMeta.category === "string" && existingMeta.category.trim()
-            ? existingMeta.category.trim()
-            : "Hóa đơn");
+        const currentSub = serializeSubscriptionItem(existing, existingMeta, defaultCurrency);
         const nextMetadata: FinanceMetadata = {
           ...existingMeta,
           kind: "subscription",
-          amount: nextAmount,
-          currency: nextCurrency,
-          recurring: nextRecurring,
-          category: nextCategory,
+          amount: args.amount ?? currentSub.amount,
+          currency: args.currency ?? currentSub.currency,
+          recurring: args.recurringRule ?? (currentSub.recurringRule || "monthly"),
+          category: args.category ?? currentSub.category,
         };
         const nextTitle =
           args.newTitle ?? (args.subscriptionId && args.title ? args.title : existing.title);
@@ -281,23 +337,14 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             ...(nextDueDate !== undefined ? { dueDate: nextDueDate } : {}),
           },
         });
-        const updatedMeta = parseItemMetadata(updated.metadata) ?? nextMetadata;
-        const resolvedDueDate =
-          updated.dueDate !== undefined
-            ? updated.dueDate
-            : nextDueDate !== undefined
-              ? nextDueDate
-              : existing.dueDate;
-
         return {
           action: "update",
           subscription: serializeSubscriptionItem(
-            {
-              id: updated.id,
-              title: updated.title ?? nextTitle,
-              dueDate: resolvedDueDate,
-            },
-            updatedMeta,
+            withFallbackRow(updated, {
+              title: nextTitle,
+              dueDate: nextDueDate !== undefined ? nextDueDate : existing.dueDate,
+            }),
+            parseItemMetadata(updated.metadata) ?? nextMetadata,
             defaultCurrency,
           ),
         };
@@ -378,11 +425,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             if (!meta || !isInstallmentMeta(meta)) continue;
             installments.push(serializeInstallmentItem(item, meta, defaultCurrency));
           }
-          return {
-            action: "list",
-            count: installments.length,
-            installments,
-          };
+          return { action: "list", count: installments.length, installments };
         }
 
         if (args.action === "create") {
@@ -400,64 +443,45 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           if (!parsedStart) {
             throw new Error("Creating an installment requires a valid 'startDate'.");
           }
-          const currency = args.currency ?? defaultCurrency;
-          const monthlyAmount =
-            args.amount ?? defaultInstallmentAmount(args.total, args.months, currency);
-          const paidCount = Math.min(args.months, Math.max(0, args.paidCount ?? 0));
-          const trimmedProvider =
-            typeof args.provider === "string" && args.provider.trim() ? args.provider.trim() : null;
-          const metadata: FinanceMetadata = {
-            kind: "installment",
+          const fields = buildInstallmentFields({
             total: args.total,
             months: args.months,
-            amount: monthlyAmount,
-            currency,
-            paidCount,
-            ...(trimmedProvider ? { provider: trimmedProvider } : {}),
-          };
-          const state = installmentState(metadata, parsedStart);
-          const status = state.finished ? "done" : "active";
-          const dueDate = state.nextDueDate;
+            amount: args.amount,
+            currency: args.currency ?? defaultCurrency,
+            paidCount: args.paidCount ?? 0,
+            provider: args.provider,
+            startDate: parsedStart,
+          });
           const financeDomainId = await findCanonicalDomainId("finance");
-
           const created = await db.item.create({
             data: {
               type: "finance",
               title: args.title,
-              status,
+              status: fields.status,
               domainId: financeDomainId,
               startDate: parsedStart,
-              dueDate,
-              metadata: JSON.stringify(metadata),
+              dueDate: fields.dueDate,
+              metadata: JSON.stringify(fields.metadata),
             },
           });
-          const createdMeta = parseItemMetadata(created.metadata) ?? metadata;
           return {
             action: "create",
             installment: serializeInstallmentItem(
-              {
-                id: created.id,
-                title: created.title ?? args.title,
-                startDate: created.startDate !== undefined ? created.startDate : parsedStart,
-                dueDate: created.dueDate !== undefined ? created.dueDate : dueDate,
-              },
-              createdMeta,
+              withFallbackRow(created, {
+                title: args.title,
+                startDate: parsedStart,
+                dueDate: fields.dueDate,
+              }),
+              parseItemMetadata(created.metadata) ?? fields.metadata,
               defaultCurrency,
             ),
           };
         }
 
-        const found = await findFinanceCommitmentItem({
+        const { item: existing, meta: existingMeta } = await requireFinanceItem("installment", {
           id: args.installmentId,
           title: args.title,
-          predicate: isInstallmentMeta,
-          pluralLabel: "installments",
-          idFieldName: "installmentId",
         });
-        if (!found) {
-          throw new Error("Installment not found.");
-        }
-        const { item: existing, meta: existingMeta } = found;
 
         if (args.action === "archive") {
           await db.item.update({
@@ -472,9 +496,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         }
 
         if (args.action === "pay") {
-          const beforeState = installmentState(existingMeta, existing.startDate);
           const payment = payInstallment(existingMeta, existing.startDate);
-
           const updated = await db.item.update({
             where: { id: existing.id },
             data: {
@@ -484,14 +506,13 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             },
           });
 
-          const itemCurrency = resolveCurrency(payment.metadata, defaultCurrency);
           let transactionId: string | null = null;
           if (args.logTransaction !== false) {
             const tx = await db.financeTransaction.create({
               data: {
                 kind: "expense",
-                amount: beforeState.monthlyAmount,
-                currency: itemCurrency,
+                amount: toFinanceNumber(payment.metadata.amount),
+                currency: resolveFinanceCurrency(payment.metadata, defaultCurrency),
                 category: "Trả góp",
                 note: existing.title,
                 occurredAt: new Date(),
@@ -500,37 +521,22 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             transactionId = tx.id;
           }
 
-          const updatedMeta = parseItemMetadata(updated.metadata) ?? payment.metadata;
           return {
             action: "pay",
             installment: serializeInstallmentItem(
-              {
-                id: updated.id,
-                title: updated.title ?? existing.title,
-                startDate: updated.startDate !== undefined ? updated.startDate : existing.startDate,
-                dueDate: updated.dueDate !== undefined ? updated.dueDate : payment.dueDate,
-              },
-              updatedMeta,
+              withFallbackRow(updated, {
+                title: existing.title,
+                startDate: existing.startDate,
+                dueDate: payment.dueDate,
+              }),
+              parseItemMetadata(updated.metadata) ?? payment.metadata,
               defaultCurrency,
             ),
             transactionId,
           };
         }
 
-        // action === "update"
         const currentState = installmentState(existingMeta, existing.startDate);
-        const nextTotal = args.total ?? currentState.total;
-        const nextMonths = args.months ?? currentState.months;
-        const nextPaidCount = Math.min(
-          nextMonths,
-          Math.max(0, args.paidCount ?? currentState.paidCount),
-        );
-        const nextCurrency = args.currency ?? resolveCurrency(existingMeta, defaultCurrency);
-        const nextAmount =
-          args.amount ??
-          (currentState.monthlyAmount > 0
-            ? currentState.monthlyAmount
-            : defaultInstallmentAmount(nextTotal, nextMonths, nextCurrency));
         const nextStartDate =
           args.startDate !== undefined
             ? parseIsoDateInput(args.startDate, "startDate")
@@ -539,32 +545,18 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           throw new Error("Invalid date for 'startDate'.");
         }
 
-        let nextProvider: string | null | undefined = existingMeta.provider;
-        if (args.provider === null) {
-          nextProvider = undefined;
-        } else if (args.provider !== undefined) {
-          const trimmed = args.provider.trim();
-          nextProvider = trimmed || undefined;
-        }
-
-        const nextMeta: FinanceMetadata = {
-          ...existingMeta,
-          kind: "installment",
-          total: nextTotal,
-          months: nextMonths,
-          amount: nextAmount,
-          currency: nextCurrency,
-          paidCount: nextPaidCount,
-        };
-        if (nextProvider) {
-          nextMeta.provider = nextProvider;
-        } else {
-          delete nextMeta.provider;
-        }
-        delete nextMeta.recurring;
-
-        const nextState = installmentState(nextMeta, nextStartDate);
-        const nextStatus = nextState.finished ? "done" : "active";
+        const fields = buildInstallmentFields({
+          total: args.total ?? currentState.total,
+          months: args.months ?? currentState.months,
+          amount:
+            args.amount ??
+            (currentState.monthlyAmount > 0 ? currentState.monthlyAmount : undefined),
+          currency: args.currency ?? resolveFinanceCurrency(existingMeta, defaultCurrency),
+          paidCount: args.paidCount ?? currentState.paidCount,
+          provider: args.provider === undefined ? existingMeta.provider : args.provider,
+          startDate: nextStartDate,
+          existing: existingMeta,
+        });
         const nextTitle =
           args.newTitle ?? (args.installmentId && args.title ? args.title : existing.title);
 
@@ -573,23 +565,20 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           data: {
             title: nextTitle,
             startDate: nextStartDate ?? null,
-            dueDate: nextState.nextDueDate,
-            status: nextStatus,
-            metadata: JSON.stringify(nextMeta),
+            dueDate: fields.dueDate,
+            status: fields.status,
+            metadata: JSON.stringify(fields.metadata),
           },
         });
-        const updatedMeta = parseItemMetadata(updated.metadata) ?? nextMeta;
         return {
           action: "update",
           installment: serializeInstallmentItem(
-            {
-              id: updated.id,
-              title: updated.title ?? nextTitle,
-              startDate:
-                updated.startDate !== undefined ? updated.startDate : (nextStartDate ?? null),
-              dueDate: updated.dueDate !== undefined ? updated.dueDate : nextState.nextDueDate,
-            },
-            updatedMeta,
+            withFallbackRow(updated, {
+              title: nextTitle,
+              startDate: nextStartDate ?? null,
+              dueDate: fields.dueDate,
+            }),
+            parseItemMetadata(updated.metadata) ?? fields.metadata,
             defaultCurrency,
           ),
         };

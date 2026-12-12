@@ -1,6 +1,7 @@
 import { addMonths } from "date-fns";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  buildInstallmentFields,
   defaultInstallmentAmount,
   installmentState,
   isInstallmentMeta,
@@ -292,5 +293,58 @@ describe("finance commitments domain helpers", () => {
         false,
       ).ok,
     ).toBe(false);
+  });
+
+  it("builds installment fields with default amount, paidCount clamping, provider trimming/clearing, recurring stripping, and done status", () => {
+    const startDate = new Date("2026-01-15T00:00:00.000Z");
+
+    const fresh = buildInstallmentFields({
+      total: 10_000_000,
+      months: 12,
+      currency: "VND",
+      paidCount: -2,
+      provider: "  Home Credit  ",
+      startDate,
+      existing: { recurring: "monthly", provider: "Old Bank" },
+    });
+    expect(fresh.status).toBe("active");
+    expect(fresh.dueDate?.toISOString()).toBe(startDate.toISOString());
+    expect(fresh.metadata).toEqual({
+      kind: "installment",
+      total: 10_000_000,
+      months: 12,
+      amount: 833_333,
+      currency: "VND",
+      paidCount: 0,
+      provider: "Home Credit",
+    });
+    expect("recurring" in fresh.metadata).toBe(false);
+
+    const clearedAndDone = buildInstallmentFields({
+      total: 6_000_000,
+      months: 6,
+      amount: 1_000_000,
+      paidCount: 99,
+      provider: null,
+      startDate,
+      existing: fresh.metadata,
+    });
+    expect(clearedAndDone.status).toBe("done");
+    expect(clearedAndDone.dueDate).toBeNull();
+    expect(clearedAndDone.metadata.paidCount).toBe(6);
+    expect("provider" in clearedAndDone.metadata).toBe(false);
+
+    const clearedEmpty = buildInstallmentFields({
+      total: 6_000_000,
+      months: 6,
+      amount: 1_000_000,
+      paidCount: 2,
+      provider: "   ",
+      startDate,
+      existing: fresh.metadata,
+    });
+    expect(clearedEmpty.status).toBe("active");
+    expect(clearedEmpty.dueDate?.toISOString()).toBe(addMonths(startDate, 2).toISOString());
+    expect("provider" in clearedEmpty.metadata).toBe(false);
   });
 });
