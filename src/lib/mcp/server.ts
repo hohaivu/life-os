@@ -48,8 +48,8 @@ function formatResourceJsonResult(uri: URL, data: unknown) {
   };
 }
 
-async function queryFinanceSummary(month?: string) {
-  return getMonthlyFinanceSummary(month);
+async function queryFinanceSummary(month: string | undefined, defaultCurrency: "VND" | "USD") {
+  return getMonthlyFinanceSummary(month, undefined, defaultCurrency);
 }
 
 async function queryPendingActions(
@@ -231,7 +231,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     },
     async ({ month }) => {
       try {
-        return formatToolJsonResult(await queryFinanceSummary(month));
+        return formatToolJsonResult(await queryFinanceSummary(month, opts.defaultCurrency));
       } catch (err) {
         return formatToolErrorResult(err);
       }
@@ -311,7 +311,8 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         "Current month's income, expenses, savings, fixed monthly total, category budgets, subscriptions, installments, savings goals, and accounts.",
       mimeType: "application/json",
     },
-    async (uri) => formatResourceJsonResult(uri, await queryFinanceSummary()),
+    async (uri) =>
+      formatResourceJsonResult(uri, await queryFinanceSummary(undefined, opts.defaultCurrency)),
   );
 
   server.registerResource(

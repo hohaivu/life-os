@@ -3,6 +3,11 @@ import { tool } from "ai";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import {
+  MAX_FINANCE_DECIMAL_AMOUNT,
+  hasLedgerDecimalPrecision,
+  parseStrictIsoDate,
+} from "@/lib/finance-commitments";
+import {
   FINANCE_CURRENCY_ENUM,
   FINANCE_RECURRING_RULE_ENUM,
   FINANCE_TRANSACTION_KIND_ENUM,
@@ -156,14 +161,28 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
 
         const data: Prisma.FinanceTransactionUncheckedUpdateInput = {};
         if (args.kind !== undefined) data.kind = args.kind;
-        if (args.amount !== undefined) data.amount = args.amount;
+        if (args.amount !== undefined) {
+          if (
+            !Number.isFinite(args.amount) ||
+            args.amount <= 0 ||
+            args.amount > MAX_FINANCE_DECIMAL_AMOUNT
+          ) {
+            throw new Error(
+              `Transaction 'amount' must be a positive number up to ${MAX_FINANCE_DECIMAL_AMOUNT}.`,
+            );
+          }
+          if (!hasLedgerDecimalPrecision(args.amount)) {
+            throw new Error("Transaction 'amount' must have at most 2 decimal places.");
+          }
+          data.amount = args.amount;
+        }
         if (args.currency !== undefined) data.currency = args.currency;
         if (args.category !== undefined) data.category = args.category;
         if (args.note !== undefined) data.note = args.note;
         if (args.recurringRule !== undefined) data.recurringRule = args.recurringRule;
         if (args.occurredAt !== undefined) {
-          const parsedDate = new Date(args.occurredAt);
-          if (Number.isNaN(parsedDate.getTime())) {
+          const parsedDate = parseStrictIsoDate(args.occurredAt);
+          if (!parsedDate) {
             throw new Error("Invalid occurredAt date");
           }
           data.occurredAt = parsedDate;

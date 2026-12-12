@@ -276,6 +276,73 @@ export function parseDateInputToIso(value: string | null | undefined): string | 
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+const STRICT_ISO_DATE_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:([Zz])|([+-])(\d{2}):?(\d{2}))?)?$/;
+
+/**
+ * Parse an ISO date or datetime string with strict calendar validation (rejecting impossible
+ * dates such as `2026-02-30` or invalid time/offset components instead of normalizing them).
+ */
+export function parseStrictIsoDate(value: string): Date | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const match = STRICT_ISO_DATE_RE.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  const calendarCheck = new Date(0);
+  calendarCheck.setUTCFullYear(year, month - 1, day);
+  calendarCheck.setUTCHours(0, 0, 0, 0);
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() !== month - 1 ||
+    calendarCheck.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  if (match[4] === undefined) {
+    return calendarCheck;
+  }
+
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] !== undefined ? Number(match[6]) : 0;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+
+  const ms = match[7] !== undefined ? Number(match[7].slice(0, 3).padEnd(3, "0")) : 0;
+
+  if (match[8] !== undefined) {
+    const utcDate = new Date(0);
+    utcDate.setUTCFullYear(year, month - 1, day);
+    utcDate.setUTCHours(hour, minute, second, ms);
+    return Number.isNaN(utcDate.getTime()) ? null : utcDate;
+  }
+
+  if (match[9] !== undefined) {
+    const tzHour = Number(match[10]);
+    const tzMinute = Number(match[11]);
+    if (tzHour > 23 || tzMinute > 59) return null;
+    const baseUtc = new Date(0);
+    baseUtc.setUTCFullYear(year, month - 1, day);
+    baseUtc.setUTCHours(hour, minute, second, ms);
+    const offsetSign = match[9] === "+" ? 1 : -1;
+    const offsetMs = offsetSign * (tzHour * 60 + tzMinute) * 60_000;
+    const result = new Date(baseUtc.getTime() - offsetMs);
+    return Number.isNaN(result.getTime()) ? null : result;
+  }
+
+  const localDate = new Date(0);
+  localDate.setFullYear(year, month - 1, day);
+  localDate.setHours(hour, minute, second, ms);
+  return Number.isNaN(localDate.getTime()) ? null : localDate;
+}
+
 /** Compute the prefilled monthly installment input unless the user already edited it. */
 export function nextPrefilledInstallmentAmount(params: {
   total: number;

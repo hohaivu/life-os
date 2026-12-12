@@ -1378,6 +1378,66 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(listBody.subscriptions).toEqual(summaryBody.subscriptions);
     });
 
+    it("matches manageRecurringExpense list and getFinanceSummary currency for a legacy Item lacking currency when session and primary-user preferences differ", async () => {
+      installStatefulFinanceDb();
+
+      mockRequireAuth.mockResolvedValue({
+        userId: "user-2",
+        twoFactorVerified: true,
+        via: "session",
+      });
+      mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
+      mockDb.setting.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
+        if (where.id === "prefs-user-1") {
+          return {
+            id: "prefs-user-1",
+            value: JSON.stringify({ currency: "VND", timezone: "Asia/Ho_Chi_Minh" }),
+          };
+        }
+        if (where.id === "prefs-user-2") {
+          return {
+            id: "prefs-user-2",
+            value: JSON.stringify({ currency: "USD", timezone: "UTC" }),
+          };
+        }
+        return null;
+      });
+
+      await mockDb.item.create({
+        data: {
+          id: "legacy-sub-no-currency",
+          type: "finance",
+          title: "Cloud Storage",
+          status: "active",
+          dueDate: new Date("2026-12-20T00:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "expense",
+            subscription: true,
+            recurring: "monthly",
+            amount: 15.99,
+            category: "Cloud",
+          }),
+        },
+      });
+
+      const listJson = await callMcpTool(265, "manageRecurringExpense", { action: "list" });
+      expect(listJson.result.isError).not.toBe(true);
+      const listBody = JSON.parse(listJson.result.content[0].text);
+
+      const summaryJson = await callMcpTool(266, "getFinanceSummary", { month: "2026-12" });
+      expect(summaryJson.result.isError).not.toBe(true);
+      const summaryBody = JSON.parse(summaryJson.result.content[0].text);
+
+      expect(listBody.subscriptions).toHaveLength(1);
+      expect(listBody.subscriptions[0]).toMatchObject({
+        id: "legacy-sub-no-currency",
+        title: "Cloud Storage",
+        currency: "USD",
+      });
+      expect(summaryBody.currency).toBe("USD");
+      expect(listBody.subscriptions).toEqual(summaryBody.subscriptions);
+    });
+
     it("warns without blocking when creating a subscription with a matching subscription or legacy recurring transaction title", async () => {
       const store = installStatefulFinanceDb();
 
@@ -1637,7 +1697,15 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(updateMissingJson.result.content[0].text).toBe("Transaction not found.");
       expect(mockDb.financeTransaction.update).not.toHaveBeenCalled();
 
-      for (const badDate of ["not-a-date", ""]) {
+      for (const badDate of [
+        "not-a-date",
+        "",
+        "2026-02-30",
+        "2026-02-29",
+        "2026-04-31T10:00:00Z",
+        "2026-02-30T10:00:00+07:00",
+        "2026-12-10T25:00:00Z",
+      ]) {
         const badDateJson = await callMcpTool(177, "manageFinanceTransaction", {
           action: "update",
           transactionId: existingTx.id,
@@ -1648,10 +1716,107 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         expect(badDateJson.result.content[0].text).toBe("Invalid occurredAt date");
       }
 
+      for (const { amount, error } of [
+        { amount: 0.001, error: "Transaction 'amount' must have at most 2 decimal places." },
+        { amount: 12.345, error: "Transaction 'amount' must have at most 2 decimal places." },
+        {
+          amount: 1_000_000_000_000,
+          error: "Transaction 'amount' must be a positive number up to 999999999999.99.",
+        },
+      ]) {
+        const badAmountJson = await callMcpTool(178, "manageFinanceTransaction", {
+          action: "update",
+          transactionId: existingTx.id,
+          amount,
+        });
+        expect(badAmountJson.result.isError).toBe(true);
+        expect(badAmountJson.result.content[0].text).toBe(error);
+      }
+
       expect(mockDb.financeTransaction.update).not.toHaveBeenCalled();
       expect(store.transactions).toHaveLength(1);
       expect(store.transactions[0]?.amount).toBe(150_000);
       expect(store.transactions[0]?.occurredAt.toISOString()).toBe("2026-12-11T05:00:00.000Z");
+      expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(mockDb.item.updateMany).not.toHaveBeenCalled();
+
+      const dateOnlyJson = await callMcpTool(179, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: existingTx.id,
+        occurredAt: "2026-12-15",
+        amount: 0.01,
+      });
+      expect(dateOnlyJson.result.isError).not.toBe(true);
+      expect(JSON.parse(dateOnlyJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        transaction: {
+          id: existingTx.id,
+          amount: 0.01,
+          occurredAt: "2026-12-15T00:00:00.000Z",
+        },
+      });
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+
+      const minSummaryJson = await callMcpTool(180, "getFinanceSummary", { month: "2026-12" });
+      expect(minSummaryJson.result.isError).not.toBe(true);
+      expect(JSON.parse(minSummaryJson.result.content[0].text).transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: existingTx.id,
+            amount: 0.01,
+            occurredAt: "2026-12-15T00:00:00.000Z",
+          }),
+        ]),
+      );
+
+      mockDb.item.findMany.mockClear();
+      const offsetMaxJson = await callMcpTool(181, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: existingTx.id,
+        occurredAt: "2026-12-10T15:30:00+07:00",
+        amount: 999_999_999_999.99,
+      });
+      expect(offsetMaxJson.result.isError).not.toBe(true);
+      expect(JSON.parse(offsetMaxJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        transaction: {
+          id: existingTx.id,
+          amount: 999_999_999_999.99,
+          occurredAt: "2026-12-10T08:30:00.000Z",
+        },
+      });
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+
+      const maxSummaryJson = await callMcpTool(182, "getFinanceSummary", { month: "2026-12" });
+      expect(maxSummaryJson.result.isError).not.toBe(true);
+      expect(JSON.parse(maxSummaryJson.result.content[0].text).transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: existingTx.id,
+            amount: 999_999_999_999.99,
+            occurredAt: "2026-12-10T08:30:00.000Z",
+          }),
+        ]),
+      );
+
+      mockDb.item.findMany.mockClear();
+      const leapDayJson = await callMcpTool(183, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: existingTx.id,
+        occurredAt: "2024-02-29",
+      });
+      expect(leapDayJson.result.isError).not.toBe(true);
+      expect(JSON.parse(leapDayJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        transaction: {
+          id: existingTx.id,
+          occurredAt: "2024-02-29T00:00:00.000Z",
+        },
+      });
+
       expect(mockDb.item.findUnique).not.toHaveBeenCalled();
       expect(mockDb.item.findMany).not.toHaveBeenCalled();
       expect(mockDb.item.create).not.toHaveBeenCalled();
