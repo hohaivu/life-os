@@ -1,7 +1,9 @@
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
+import { hasRealObligation } from "@/lib/validators";
 
 export type EnergyLevel = 1 | 2 | 3;
 export type TaskIntensity = "normal" | "light";
+export const COMMITTED_NEXT_TASK_STATES = ["commit", "scheduled"] as const;
 
 export type NextTaskCandidate = {
   id: string;
@@ -11,6 +13,9 @@ export type NextTaskCandidate = {
   energy: number;
   durationMinutes: number | null;
   rescheduleCount: number;
+  commitment: string;
+  hardDeadline: boolean;
+  promisedTo: string | null;
   domain?: string | null;
 };
 
@@ -34,6 +39,9 @@ export const NEXT_TASK_SELECT = {
   energy: true,
   durationMinutes: true,
   rescheduleCount: true,
+  commitment: true,
+  hardDeadline: true,
+  promisedTo: true,
   domain: { select: { key: true } },
 } as const;
 
@@ -45,6 +53,9 @@ export interface NextTaskDbRow {
   energy: number;
   durationMinutes: number | null;
   rescheduleCount: number;
+  commitment: string;
+  hardDeadline: boolean;
+  promisedTo: string | null;
   domain: { key: string } | null;
 }
 
@@ -56,7 +67,7 @@ export type NextTaskOrderByClause =
 export interface NextTaskDbClient {
   item: {
     findMany(args: {
-      where: { type: "task"; status: "active" };
+      where: { type: "task"; status: "active"; commitment: { in: string[] } };
       select: typeof NEXT_TASK_SELECT;
       orderBy: NextTaskOrderByClause[];
       take: number;
@@ -86,6 +97,12 @@ function compareMainCandidates(
   b: NextTaskCandidate,
   todayEndMs: number,
 ): number {
+  const aObligationToday = hasRealObligation(a) && hasRealConsequence(a, todayEndMs);
+  const bObligationToday = hasRealObligation(b) && hasRealConsequence(b, todayEndMs);
+  if (aObligationToday !== bObligationToday) {
+    return aObligationToday ? -1 : 1;
+  }
+
   const aHasConsequence = hasRealConsequence(a, todayEndMs);
   const bHasConsequence = hasRealConsequence(b, todayEndMs);
   if (aHasConsequence !== bHasConsequence) {
@@ -121,21 +138,25 @@ function compareLightCandidates(a: NextTaskCandidate, b: NextTaskCandidate): num
 }
 
 /**
- * Deterministically selects at most one main task (real consequence first, then priority desc,
- * dueDate asc nulls last, id asc) and at most one light alternative (smallest duration among
- * remaining tasks with durationMinutes <= 15 or energy === 1). Energy only adjusts intensity.
+ * Deterministically selects at most one main task (committed/scheduled only; real obligations due
+ * today first, then due today or earlier, then priority desc, dueDate asc nulls last, id asc) and
+ * at most one light alternative (smallest duration among remaining eligible tasks with
+ * durationMinutes <= 15 or energy === 1). Energy only adjusts intensity.
  */
 export function pickMainAndLight(
   tasks: NextTaskCandidate[],
   opts: PickMainAndLightOptions,
 ): PickMainAndLightResult {
   const intensity: TaskIntensity = opts.energy === 1 ? "light" : "normal";
-  if (tasks.length === 0) {
+  const eligible = tasks.filter(
+    (task) => task.commitment === "commit" || task.commitment === "scheduled",
+  );
+  if (eligible.length === 0) {
     return { main: null, light: null, intensity };
   }
 
   const todayEndMs = opts.todayEnd.getTime();
-  const ranked = [...tasks].sort((a, b) => compareMainCandidates(a, b, todayEndMs));
+  const ranked = [...eligible].sort((a, b) => compareMainCandidates(a, b, todayEndMs));
   const main = ranked[0] ?? null;
   if (!main) {
     return { main: null, light: null, intensity };
@@ -149,7 +170,7 @@ export function pickMainAndLight(
 }
 
 /**
- * Loads up to 100 active task candidates from the database along with local day bounds.
+ * Loads up to 100 active committed/scheduled task candidates from the database along with local day bounds.
  */
 export async function loadNextTaskCandidates(
   dbClient: NextTaskDbClient,
@@ -167,7 +188,11 @@ export async function loadNextTaskCandidates(
   } = getDayBoundsInTimezone(opts.now ?? new Date(), opts.timezone);
 
   const rows = await dbClient.item.findMany({
-    where: { type: "task", status: "active" },
+    where: {
+      type: "task",
+      status: "active",
+      commitment: { in: [...COMMITTED_NEXT_TASK_STATES] },
+    },
     select: NEXT_TASK_SELECT,
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
     take: 100,
@@ -181,6 +206,9 @@ export async function loadNextTaskCandidates(
     energy: row.energy,
     durationMinutes: row.durationMinutes,
     rescheduleCount: row.rescheduleCount,
+    commitment: row.commitment ?? "commit",
+    hardDeadline: Boolean(row.hardDeadline),
+    promisedTo: row.promisedTo ?? null,
     domain: row.domain?.key ?? null,
   }));
 

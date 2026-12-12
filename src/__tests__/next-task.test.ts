@@ -16,6 +16,9 @@ function makeCandidate(overrides: Partial<NextTaskCandidate> & { id: string }): 
     energy: 0,
     durationMinutes: null,
     rescheduleCount: 0,
+    commitment: "commit",
+    hardDeadline: false,
+    promisedTo: null,
     domain: "work",
     ...overrides,
   };
@@ -241,10 +244,104 @@ describe("pickMainAndLight", () => {
     expect(res2.light).toEqual(resUndefined.light);
     expect(res3.light).toEqual(resUndefined.light);
   });
+
+  it("never picks idea or want tasks as main or light", () => {
+    const ideaUrgent = makeCandidate({
+      id: "idea-1",
+      commitment: "idea",
+      priority: 4,
+      hardDeadline: true,
+      promisedTo: "Minh",
+      dueDate: new Date("2026-12-13T05:00:00.000Z"),
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const wantLight = makeCandidate({
+      id: "want-1",
+      commitment: "want",
+      priority: 4,
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const committed = makeCandidate({
+      id: "commit-1",
+      commitment: "commit",
+      priority: 1,
+      durationMinutes: 45,
+      energy: 2,
+    });
+
+    const onlyNonCommitted = pickMainAndLight([ideaUrgent, wantLight], {
+      todayStart,
+      todayEnd,
+    });
+    expect(onlyNonCommitted.main).toBeNull();
+    expect(onlyNonCommitted.light).toBeNull();
+
+    const mixed = pickMainAndLight([ideaUrgent, wantLight, committed], {
+      todayStart,
+      todayEnd,
+    });
+    expect(mixed.main?.id).toBe("commit-1");
+    expect(mixed.light).toBeNull();
+  });
+
+  it("ranks hardDeadline or promisedTo due today ahead of higher-priority soft tasks due today", () => {
+    const softUrgentToday = makeCandidate({
+      id: "soft-urgent-today",
+      commitment: "scheduled",
+      priority: 4,
+      dueDate: new Date("2026-12-13T08:00:00.000Z"),
+      durationMinutes: 15,
+    });
+    const hardLowToday = makeCandidate({
+      id: "hard-low-today",
+      commitment: "commit",
+      priority: 0,
+      hardDeadline: true,
+      dueDate: new Date(todayEnd.getTime()),
+    });
+    const promisedLowToday = makeCandidate({
+      id: "promised-low-today",
+      commitment: "commit",
+      priority: 0,
+      promisedTo: "Lan",
+      dueDate: new Date("2026-12-13T10:00:00.000Z"),
+    });
+    const hardTomorrow = makeCandidate({
+      id: "hard-tomorrow",
+      commitment: "commit",
+      priority: 4,
+      hardDeadline: true,
+      dueDate: new Date(todayEnd.getTime() + 60_000),
+    });
+
+    const hardVsSoft = pickMainAndLight([softUrgentToday, hardLowToday, hardTomorrow], {
+      todayStart,
+      todayEnd,
+      energy: 1,
+    });
+    expect(hardVsSoft.main?.id).toBe("hard-low-today");
+    expect(hardVsSoft.light?.id).toBe("soft-urgent-today");
+    expect(hardVsSoft.intensity).toBe("light");
+
+    const promisedVsSoft = pickMainAndLight([softUrgentToday, promisedLowToday], {
+      todayStart,
+      todayEnd,
+    });
+    expect(promisedVsSoft.main?.id).toBe("promised-low-today");
+
+    // A hardDeadline due tomorrow does not beat a soft task due today
+    const futureHardVsTodaySoft = pickMainAndLight([hardTomorrow, softUrgentToday], {
+      todayStart,
+      todayEnd,
+    });
+    expect(futureHardVsTodaySoft.main?.id).toBe("soft-urgent-today");
+  });
 });
 
 describe("loadNextTaskCandidates", () => {
-  it("loads active tasks (take: 100), maps domain keys, and computes timezone day bounds", async () => {
+  it("loads active committed/scheduled tasks (take: 100), maps domain keys, and computes timezone day bounds", async () => {
     const findMany = vi.fn().mockResolvedValue([
       {
         id: "t1",
@@ -254,6 +351,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 2,
         durationMinutes: 45,
         rescheduleCount: 1,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
         domain: { key: "work" },
       },
       {
@@ -264,6 +364,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "scheduled",
+        hardDeadline: false,
+        promisedTo: null,
         domain: null,
       },
     ]);
@@ -279,7 +382,11 @@ describe("loadNextTaskCandidates", () => {
     });
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { type: "task", status: "active" },
+      where: {
+        type: "task",
+        status: "active",
+        commitment: { in: ["commit", "scheduled"] },
+      },
       select: {
         id: true,
         title: true,
@@ -288,6 +395,9 @@ describe("loadNextTaskCandidates", () => {
         energy: true,
         durationMinutes: true,
         rescheduleCount: true,
+        commitment: true,
+        hardDeadline: true,
+        promisedTo: true,
         domain: { select: { key: true } },
       },
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
@@ -305,6 +415,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 2,
         durationMinutes: 45,
         rescheduleCount: 1,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
         domain: "work",
       },
       {
@@ -315,6 +428,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "scheduled",
+        hardDeadline: false,
+        promisedTo: null,
         domain: null,
       },
     ]);

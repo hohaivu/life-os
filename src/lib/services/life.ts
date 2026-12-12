@@ -44,6 +44,9 @@ export interface LifeItemLike {
   title: string;
   content?: string | null;
   status: string;
+  commitment?: string;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   priority?: number;
   energy?: number;
   dueDate?: Date | string | null;
@@ -629,6 +632,9 @@ export function serializeTask(item: LifeItemLike) {
   return {
     ...serializeItemBase(item),
     project: item.project?.name ?? null,
+    commitment: item.commitment ?? "commit",
+    hardDeadline: item.hardDeadline ?? false,
+    promisedTo: item.promisedTo ?? null,
     energy: item.energy ?? 0,
     durationMinutes: item.durationMinutes ?? null,
     scheduledAt: toIsoOrNull(item.scheduledAt),

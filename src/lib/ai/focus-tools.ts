@@ -36,7 +36,10 @@ const UNSTICK_OPTIONS: ReadonlyArray<{ reason: StuckReason; label: string }> = [
 
 const UNSTICK_STRATEGY_TABLE: Record<
   StuckReason,
-  { timeboxMinutes: number; buildInstruction: (title: string) => string }
+  {
+    timeboxMinutes: number;
+    buildInstruction: (title: string, promisedTo?: string | null) => string;
+  }
 > = {
   dont_know_start: {
     timeboxMinutes: 2,
@@ -65,8 +68,13 @@ const UNSTICK_STRATEGY_TABLE: Record<
   },
   not_important: {
     timeboxMinutes: 1,
-    buildInstruction: (title) =>
-      `Cân nhắc xem có nên bỏ qua hoặc lưu trữ "${title}" không; hỏi người dùng xác nhận trước khi lưu trữ và không tự ý thay đổi trạng thái việc này.`,
+    buildInstruction: (title, promisedTo) => {
+      const person = promisedTo?.trim();
+      if (person) {
+        return `Việc "${title}" đã hứa với ${person} nên đừng im lặng bỏ qua; hãy nhắn báo sớm với ${person} để xin dời hoặc thống nhất lại, và hỏi người dùng xác nhận trước khi lưu trữ hay thay đổi trạng thái việc này.`;
+      }
+      return `Cân nhắc xem có nên bỏ qua hoặc lưu trữ "${title}" không; hỏi người dùng xác nhận trước khi lưu trữ và không tự ý thay đổi trạng thái việc này.`;
+    },
   },
 };
 
@@ -79,6 +87,8 @@ const UNSTICK_ITEM_SELECT = {
   durationMinutes: true,
   rescheduleCount: true,
   lastSlipReason: true,
+  hardDeadline: true,
+  promisedTo: true,
 } as const;
 
 function toEnergyLevel(value?: number): EnergyLevel | undefined {
@@ -96,6 +106,8 @@ function serializeSuggestedTask(task: NextTaskCandidate | null) {
     dueDate: toIsoOrNull(task.dueDate),
     durationMinutes: task.durationMinutes,
     rescheduleCount: task.rescheduleCount,
+    hardDeadline: task.hardDeadline,
+    promisedTo: task.promisedTo,
     domain: task.domain ?? null,
   };
 }
@@ -114,9 +126,14 @@ function buildSuggestNote(hasMain: boolean, hasLight: boolean, intensity: TaskIn
     : "Chỉ gợi ý đúng việc chính này, không liệt kê thêm danh sách; hiện không có phương án nhẹ phù hợp.";
 }
 
-function buildUnstickStrategy(reason: StuckReason, title: string, stillWorthIt: boolean) {
+function buildUnstickStrategy(
+  reason: StuckReason,
+  title: string,
+  stillWorthIt: boolean,
+  promisedTo?: string | null,
+) {
   const entry = UNSTICK_STRATEGY_TABLE[reason];
-  const baseInstruction = entry.buildInstruction(title);
+  const baseInstruction = entry.buildInstruction(title, promisedTo);
   const instruction = stillWorthIt
     ? `${baseInstruction} Việc này còn đáng làm không?`
     : baseInstruction;
@@ -237,6 +254,8 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           dueDate: toIsoOrNull(item.dueDate),
           durationMinutes: item.durationMinutes,
           rescheduleCount: item.rescheduleCount,
+          hardDeadline: item.hardDeadline ?? false,
+          promisedTo: item.promisedTo ?? null,
         };
         const stillWorthIt = item.rescheduleCount >= 3;
 
@@ -257,7 +276,12 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           data: { lastSlipReason: input.reason },
         });
 
-        const strategy = buildUnstickStrategy(input.reason, item.title, stillWorthIt);
+        const strategy = buildUnstickStrategy(
+          input.reason,
+          item.title,
+          stillWorthIt,
+          item.promisedTo,
+        );
 
         return {
           found: true as const,

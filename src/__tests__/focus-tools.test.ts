@@ -6,6 +6,9 @@ interface StoredTaskItem {
   type: string;
   title: string;
   status: string;
+  commitment: string;
+  hardDeadline: boolean;
+  promisedTo: string | null;
   priority: number;
   energy: number;
   dueDate: Date | null;
@@ -63,6 +66,7 @@ function installInMemoryTasks(seed: StoredTaskItem[]) {
       where?: {
         type?: string;
         status?: string;
+        commitment?: { in?: string[] };
         title?: { contains?: string; mode?: string };
       };
       select?: Record<string, unknown>;
@@ -72,6 +76,7 @@ function installInMemoryTasks(seed: StoredTaskItem[]) {
       for (const item of items.values()) {
         if (where?.type && item.type !== where.type) continue;
         if (where?.status && item.status !== where.status) continue;
+        if (where?.commitment?.in && !where.commitment.in.includes(item.commitment)) continue;
         if (where?.title?.contains) {
           const needle = where.title.contains.toLowerCase();
           if (!item.title.toLowerCase().includes(needle)) continue;
@@ -152,6 +157,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Viết báo cáo tuần",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 3,
           energy: 3,
           dueDate: new Date("2026-12-13T10:00:00.000Z"),
@@ -167,6 +175,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Dọn hộp thư đến",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 1,
           energy: 1,
           dueDate: null,
@@ -182,6 +193,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Đọc tài liệu kiến trúc",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 2,
           energy: 2,
           dueDate: null,
@@ -207,6 +221,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           dueDate: "2026-12-13T10:00:00.000Z",
           durationMinutes: 45,
           rescheduleCount: 1,
+          hardDeadline: false,
+          promisedTo: null,
           domain: "work",
         },
         light: {
@@ -215,6 +231,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           dueDate: null,
           durationMinutes: 10,
           rescheduleCount: 0,
+          hardDeadline: false,
+          promisedTo: null,
           domain: "life",
         },
         intensity: "normal",
@@ -249,6 +267,79 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         note: expect.stringContaining("Không có việc nào đang mở"),
       });
     });
+
+    it("surfaces hardDeadline and promisedTo, excludes idea/want, and prioritizes real obligations due today", async () => {
+      installInMemoryTasks([
+        {
+          id: "t-idea",
+          type: "task",
+          title: "Ý tưởng phụ",
+          status: "active",
+          commitment: "idea",
+          hardDeadline: false,
+          promisedTo: null,
+          priority: 4,
+          energy: 1,
+          dueDate: new Date("2026-12-13T05:00:00.000Z"),
+          scheduledAt: null,
+          durationMinutes: 5,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "growth" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+        {
+          id: "t-soft",
+          type: "task",
+          title: "Việc mềm ưu tiên cao",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
+          priority: 4,
+          energy: 1,
+          dueDate: new Date("2026-12-13T06:00:00.000Z"),
+          scheduledAt: null,
+          durationMinutes: 10,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "work" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+        {
+          id: "t-hard",
+          type: "task",
+          title: "Nộp thuế",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "Kế toán",
+          priority: 1,
+          energy: 2,
+          dueDate: new Date("2026-12-13T11:00:00.000Z"),
+          scheduledAt: null,
+          durationMinutes: 30,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "finance" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+      ]);
+
+      const tools = buildFocusTools({ timezone: "Asia/Ho_Chi_Minh" });
+      const res = await runSuggestNextTask(tools, {});
+
+      expect(res.main).toMatchObject({
+        id: "t-hard",
+        hardDeadline: true,
+        promisedTo: "Kế toán",
+      });
+      expect(res.light).toMatchObject({
+        id: "t-soft",
+        hardDeadline: false,
+        promisedTo: null,
+      });
+    });
   });
 
   describe("unstickMe", () => {
@@ -259,6 +350,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Viết báo cáo quý 4",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 2,
           energy: 2,
           dueDate: new Date("2026-12-10T09:00:00.000Z"),
@@ -282,6 +376,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           dueDate: "2026-12-10T09:00:00.000Z",
           durationMinutes: 60,
           rescheduleCount: 1,
+          hardDeadline: false,
+          promisedTo: null,
         },
         ask: {
           question: "Điều gì đang làm việc này khó bắt đầu?",
@@ -313,6 +409,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Hoàn thiện slide trình bày",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 2,
           energy: 2,
           dueDate: originalDue,
@@ -371,6 +470,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Sắp xếp lại tủ hồ sơ",
           status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 1,
           energy: 2,
           dueDate: new Date("2026-12-01T09:00:00.000Z"),
@@ -409,6 +511,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "note",
           title: "Ý tưởng sản phẩm",
           status: "active",
+          commitment: "idea",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 0,
           energy: 0,
           dueDate: null,
@@ -424,6 +529,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Việc đã xong",
           status: "done",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 1,
           energy: 1,
           dueDate: null,
@@ -439,6 +547,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
           type: "task",
           title: "Việc đã lưu trữ",
           status: "archived",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
           priority: 1,
           energy: 1,
           dueDate: null,
@@ -481,6 +592,9 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         type: "task",
         title: `Nhiệm vụ ${idx + 1}`,
         status: "active",
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
         priority: idx === 0 ? 4 : 1,
         energy: idx === 1 ? 1 : 2,
         dueDate: idx === 0 ? new Date("2026-12-03T09:00:00.000Z") : null, // 10 days ago
@@ -517,6 +631,48 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         expect(text).not.toMatch(/\b(10|13|7)\b/);
         expect(text.toLowerCase()).not.toMatch(/ngày trễ|quá hạn|việc tồn|tổng cộng/);
       }
+    });
+
+    it("surfaces hardDeadline/promisedTo and instructs telling promisedTo on not_important instead of silent drop", async () => {
+      const store = installInMemoryTasks([
+        {
+          id: "t-promised",
+          type: "task",
+          title: "Gửi bản thiết kế",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "Minh",
+          priority: 3,
+          energy: 2,
+          dueDate: new Date("2026-12-13T10:00:00.000Z"),
+          scheduledAt: null,
+          durationMinutes: 30,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "work" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+      ]);
+
+      const tools = buildFocusTools({ timezone: "Asia/Ho_Chi_Minh" });
+      const res = await runUnstickMe(tools, { itemId: "t-promised", reason: "not_important" });
+      expect(res.found).toBe(true);
+      if (!res.found || !("strategy" in res)) {
+        throw new Error("Expected strategy");
+      }
+      expect(res.item).toMatchObject({
+        id: "t-promised",
+        hardDeadline: true,
+        promisedTo: "Minh",
+      });
+      expect(res.strategy.instruction).toContain("Minh");
+      expect(res.strategy.instruction).toContain("đừng im lặng bỏ qua");
+      expect(res.strategy.instruction.toLowerCase()).not.toMatch(
+        /ngày trễ|quá hạn|việc tồn|tổng cộng/,
+      );
+      expect(store.get("t-promised")?.status).toBe("active");
+      expect(store.get("t-promised")?.lastSlipReason).toBe("not_important");
     });
   });
 });

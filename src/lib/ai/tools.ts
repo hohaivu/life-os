@@ -10,8 +10,14 @@ import {
   DOMAIN_PROJECT_INCLUDE,
   requireCanonicalDomainId,
   toggleHabitLogForDayKey,
+  toIsoOrNull,
 } from "@/lib/services/life";
-import { CANONICAL_DOMAIN_ENUM, FINANCE_CURRENCY_ENUM } from "@/lib/validators";
+import {
+  CANONICAL_DOMAIN_ENUM,
+  COMMITMENT_ENUM,
+  FINANCE_CURRENCY_ENUM,
+  normalizeObligationFields,
+} from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildFocusTools } from "./focus-tools";
@@ -296,7 +302,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     quickCaptureItem: tool({
       description:
-        "Immediately capture a single task, note, idea, or goal into Life OS under one of the 4 canonical domains (life, work, growth, finance).",
+        "Immediately capture a single task, note, idea, or goal into Life OS under one of the 4 canonical domains (life, work, growth, finance). Defaults to commitment 'idea' (status 'inbox'); only set commitment to 'commit' or 'scheduled' when the user explicitly commits.",
       inputSchema: z.object({
         title: z.string().min(1).max(500),
         domainKey: CANONICAL_DOMAIN_ENUM,
@@ -304,7 +310,27 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .enum(["task", "note", "idea", "goal", "habit", "event", "journal"])
           .optional()
           .default("task"),
-        status: z.enum(["inbox", "active"]).optional().default("active"),
+        commitment: COMMITMENT_ENUM.optional()
+          .default("idea")
+          .describe(
+            "Commitment state; defaults to 'idea' unless the user explicitly commits ('commit' or 'scheduled')",
+          ),
+        hardDeadline: z
+          .boolean()
+          .optional()
+          .describe(
+            "True only for a real external deadline (commit/scheduled only; cleared on idea/want)",
+          ),
+        promisedTo: z
+          .string()
+          .trim()
+          .max(120)
+          .nullable()
+          .optional()
+          .describe(
+            "Free-text person name this item is promised to (commit/scheduled only; cleared on idea/want)",
+          ),
+        status: z.enum(["inbox", "active"]).optional(),
         content: z.string().optional(),
         priority: z.number().int().min(0).max(4).optional(),
         durationMinutes: z.number().int().min(1).max(480).optional(),
@@ -315,6 +341,15 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const domainId = await requireCanonicalDomainId(args.domainKey);
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
+        const commitment = args.commitment ?? "idea";
+        const status =
+          args.status ??
+          (commitment === "commit" || commitment === "scheduled" ? "active" : "inbox");
+        const obligation = normalizeObligationFields({
+          commitment,
+          hardDeadline: args.hardDeadline,
+          promisedTo: args.promisedTo,
+        });
 
         const created = await db.item.create({
           data: {
@@ -323,7 +358,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             content: args.content ?? null,
             domainId,
             projectId: args.projectId ?? null,
-            status: args.status,
+            status,
+            ...obligation,
             priority: args.priority ?? 1,
             durationMinutes: args.durationMinutes ?? null,
             dueDate,
@@ -338,6 +374,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             title: created.title,
             type: created.type,
             status: created.status,
+            commitment: created.commitment,
+            hardDeadline: created.hardDeadline ?? false,
+            promisedTo: created.promisedTo ?? null,
             domain: created.domain?.key ?? args.domainKey,
             dueDate: created.dueDate?.toISOString() ?? null,
           },
@@ -561,6 +600,27 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .max(15),
       }),
       execute: async (args) => {
+        const itemIds = Array.from(new Set(args.updates.map((u) => u.itemId)));
+        const referencedItems = await db.item.findMany({
+          where: { id: { in: itemIds } },
+          select: {
+            id: true,
+            hardDeadline: true,
+            promisedTo: true,
+            dueDate: true,
+          },
+        });
+        const itemById = new Map(referencedItems.map((item) => [item.id, item]));
+        const annotatedUpdates = args.updates.map((update) => {
+          const existing = itemById.get(update.itemId);
+          return {
+            ...update,
+            hardDeadline: existing?.hardDeadline ?? false,
+            promisedTo: existing?.promisedTo ?? null,
+            currentDueDate: toIsoOrNull(existing?.dueDate),
+          };
+        });
+
         const proposal = await createPendingAction({
           source,
           channelRef,
@@ -568,7 +628,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           summary: args.summary,
           payload: {
             slipReason: args.slipReason,
-            updates: args.updates,
+            updates: annotatedUpdates,
           },
         });
         createdProposals.push(proposal);
@@ -577,7 +637,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           status: proposal.status,
           actionType: proposal.actionType,
           summary: proposal.summary,
-          rescheduleCount: args.updates.length,
+          rescheduleCount: annotatedUpdates.length,
         };
       },
     }),

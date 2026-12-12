@@ -23,10 +23,85 @@ const ITEM_TYPE_VALUES = [
 ] as const;
 
 const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snoozed"] as const;
+export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
+export type CommitmentState = (typeof COMMITMENT_VALUES)[number];
 const PROJECT_STATUS_VALUES = ["active", "paused", "completed", "archived"] as const;
 export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
+export const COMMITMENT_ENUM = z.enum(COMMITMENT_VALUES);
 export const PROJECT_STATUS_ENUM = z.enum(PROJECT_STATUS_VALUES);
+
+export interface ObligationFieldsInput {
+  commitment?: CommitmentState;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
+}
+
+export interface ExistingObligationState {
+  commitment?: string | null;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
+}
+
+export interface NormalizedObligationFields {
+  commitment?: CommitmentState;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
+}
+
+/**
+ * Return true when a commitment state represents an un-committed idea or wish.
+ */
+export function isNonObligationCommitment(commitment: string | null | undefined): boolean {
+  return commitment === "idea" || commitment === "want";
+}
+
+/**
+ * Return true when an item carries a real external deadline or a promise to another person.
+ */
+export function hasRealObligation(item: {
+  hardDeadline?: boolean | null;
+  promisedTo?: string | null;
+}): boolean {
+  return Boolean(item.hardDeadline) || Boolean(item.promisedTo?.trim());
+}
+
+/**
+ * Enforce the obligation invariant (`idea`/`want` => `hardDeadline=false`, `promisedTo=null`),
+ * trim `promisedTo` (blank strings become `null`), and omit untouched fields on partial updates.
+ */
+export function normalizeObligationFields(
+  data: ObligationFieldsInput,
+  existing?: ExistingObligationState,
+): NormalizedObligationFields {
+  const effectiveCommitment = data.commitment ?? existing?.commitment ?? "commit";
+  const result: NormalizedObligationFields = {};
+
+  if (data.commitment !== undefined) {
+    result.commitment = data.commitment;
+  }
+
+  if (isNonObligationCommitment(effectiveCommitment)) {
+    result.hardDeadline = false;
+    result.promisedTo = null;
+    return result;
+  }
+
+  if (data.hardDeadline !== undefined) {
+    result.hardDeadline = data.hardDeadline;
+  }
+
+  if (data.promisedTo !== undefined) {
+    if (data.promisedTo === null) {
+      result.promisedTo = null;
+    } else {
+      const trimmed = data.promisedTo.trim();
+      result.promisedTo = trimmed.length > 0 ? trimmed : null;
+    }
+  }
+
+  return result;
+}
 export const FINANCE_CURRENCY_ENUM = z.enum(["VND", "USD"]);
 export const FINANCE_TRANSACTION_KINDS = ["income", "expense", "transfer", "saving"] as const;
 export type FinanceTransactionKind = (typeof FINANCE_TRANSACTION_KINDS)[number];
@@ -118,6 +193,9 @@ export const createItemSchema = z.object({
   domainId: nullableIdSchema,
   projectId: nullableIdSchema,
   status: ITEM_STATUS_ENUM.optional(),
+  commitment: COMMITMENT_ENUM.optional(),
+  hardDeadline: z.boolean().optional(),
+  promisedTo: z.string().trim().max(120).nullable().optional(),
   priority: z.number().int().min(0).max(4).optional(),
   energy: z.number().int().min(0).max(3).optional(),
   startDate: dateInputSchema,
@@ -222,6 +300,9 @@ const pendingActionPayloadEntrySchema = z.object({
   scheduledAt: z.string().nullable().optional(),
   dueDate: z.string().nullable().optional(),
   newDueDate: z.string().nullable().optional(),
+  currentDueDate: z.string().nullable().optional(),
+  hardDeadline: z.boolean().optional(),
+  promisedTo: z.string().nullable().optional(),
   durationMinutes: z.number().nullable().optional(),
   lastSlipReason: z.string().nullable().optional(),
   month: z.string().optional(),
@@ -376,6 +457,7 @@ export const quickCaptureSchema = z
     title: z.string().trim().max(500).optional(),
     text: z.string().trim().max(500).optional(),
     type: z.enum(ITEM_TYPE_VALUES).optional(),
+    commitment: COMMITMENT_ENUM.optional(),
     content: z.string().nullable().optional(),
     domainId: nullableIdSchema,
     projectId: nullableIdSchema,

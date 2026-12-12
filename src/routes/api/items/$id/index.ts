@@ -6,7 +6,7 @@ import { isInstallmentMeta } from "@/lib/finance-commitments";
 import { FinanceServiceError } from "@/lib/services/finance";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsReplace } from "@/lib/services/life";
-import { updateItemSchema } from "@/lib/validators";
+import { normalizeObligationFields, updateItemSchema } from "@/lib/validators";
 
 const ITEM_PATCH_INCLUDE = {
   tags: { include: { tag: true } },
@@ -67,26 +67,36 @@ export const Route = createFileRoute("/api/items/$id/")({
           return bad(parsed.error, 400);
         }
 
-        const { metadata, tagNames, ...data } = parsed.data;
+        const { metadata, tagNames, commitment, hardDeadline, promisedTo, ...restData } =
+          parsed.data;
         const tagsUpdate = buildItemTagsReplace(tagNames);
         const hasInstallmentRelevantField =
           metadata !== undefined ||
-          data.type !== undefined ||
-          data.status !== undefined ||
-          data.startDate !== undefined ||
-          data.dueDate !== undefined ||
-          data.recurrenceRule !== undefined;
+          restData.type !== undefined ||
+          restData.status !== undefined ||
+          restData.startDate !== undefined ||
+          restData.dueDate !== undefined ||
+          restData.recurrenceRule !== undefined;
 
         if (!hasInstallmentRelevantField) {
           const exists = await db.item.findUnique({
             where: { id },
-            select: { id: true },
+            select: {
+              id: true,
+              commitment: true,
+              hardDeadline: true,
+              promisedTo: true,
+            },
           });
           if (!exists) return notFound();
 
+          const obligation = normalizeObligationFields(
+            { commitment, hardDeadline, promisedTo },
+            exists,
+          );
           const item = await db.item.update({
             where: { id },
-            data,
+            data: { ...restData, ...obligation },
             include: ITEM_PATCH_INCLUDE,
           });
           if (tagsUpdate) {
@@ -106,6 +116,9 @@ export const Route = createFileRoute("/api/items/$id/")({
                 id: true,
                 type: true,
                 status: true,
+                commitment: true,
+                hardDeadline: true,
+                promisedTo: true,
                 startDate: true,
                 dueDate: true,
                 recurrenceRule: true,
@@ -116,21 +129,27 @@ export const Route = createFileRoute("/api/items/$id/")({
               throw new FinanceServiceError("Not found", 404);
             }
 
+            const obligation = normalizeObligationFields(
+              { commitment, hardDeadline, promisedTo },
+              existing,
+            );
+            const normalizedData = { ...restData, ...obligation };
+
             const existingIsInstallment =
               existing.type === "finance" &&
               isInstallmentMeta(parseItemMetadata(existing.metadata));
             const altersInstallmentState =
               metadata !== undefined ||
-              data.startDate !== undefined ||
-              data.dueDate !== undefined ||
-              data.status !== undefined ||
-              (data.type !== undefined && data.type !== existing.type);
+              normalizedData.startDate !== undefined ||
+              normalizedData.dueDate !== undefined ||
+              normalizedData.status !== undefined ||
+              (normalizedData.type !== undefined && normalizedData.type !== existing.type);
 
             let updatedItem;
             if (existingIsInstallment && !altersInstallmentState) {
               if (
-                typeof data.recurrenceRule === "string" &&
-                data.recurrenceRule.trim().length > 0
+                typeof normalizedData.recurrenceRule === "string" &&
+                normalizedData.recurrenceRule.trim().length > 0
               ) {
                 throw new FinanceServiceError(
                   "Installment items cannot have a recurrenceRule.",
@@ -139,17 +158,17 @@ export const Route = createFileRoute("/api/items/$id/")({
               }
               updatedItem = await tx.item.update({
                 where: { id },
-                data,
+                data: normalizedData,
                 include: ITEM_PATCH_INCLUDE,
               });
             } else {
               const norm = normalizeInstallmentItemWrite(
                 {
-                  type: data.type ?? existing.type,
-                  status: data.status,
-                  startDate: data.startDate,
-                  dueDate: data.dueDate,
-                  recurrenceRule: data.recurrenceRule,
+                  type: normalizedData.type ?? existing.type,
+                  status: normalizedData.status,
+                  startDate: normalizedData.startDate,
+                  dueDate: normalizedData.dueDate,
+                  recurrenceRule: normalizedData.recurrenceRule,
                   metadata,
                 },
                 existing,
@@ -158,7 +177,7 @@ export const Route = createFileRoute("/api/items/$id/")({
                 throw new FinanceServiceError(norm.error, 400);
               }
 
-              const updateData = { ...data };
+              const updateData = { ...normalizedData };
               let serializedMetadata = norm.metadata;
               if (norm.isInstallment) {
                 updateData.dueDate = norm.dueDate;

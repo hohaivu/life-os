@@ -13,9 +13,9 @@ import type {
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
-import type { FinanceAccountType } from "@/lib/validators";
+import type { CommitmentState, FinanceAccountType } from "@/lib/validators";
 
-export type { DomainKey, ItemType, ItemStatus, ItemTypeMeta };
+export type { CommitmentState, DomainKey, ItemType, ItemStatus, ItemTypeMeta };
 export type BackupPayload = BackupPayloadInput;
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -591,6 +591,9 @@ export interface PendingActionPayloadEntry {
   scheduledAt?: string | null;
   dueDate?: string | null;
   newDueDate?: string | null;
+  currentDueDate?: string | null;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   durationMinutes?: number | null;
   lastSlipReason?: string | null;
   month?: string;
@@ -745,6 +748,9 @@ export interface CreateItemPayload {
   domainId?: string | null;
   projectId?: string | null;
   status?: ItemStatus;
+  commitment?: CommitmentState;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   priority?: number;
   energy?: number;
   startDate?: string | Date | null;
@@ -767,6 +773,7 @@ export interface QuickCapturePayload {
   title?: string;
   text?: string;
   type?: ItemType;
+  commitment?: CommitmentState;
   content?: string | null;
   domainId?: string | null;
   projectId?: string | null;

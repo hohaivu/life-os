@@ -2752,6 +2752,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       domainId: string | null;
       projectId: string | null;
       status: string;
+      commitment: string;
+      hardDeadline: boolean;
+      promisedTo: string | null;
       priority: number;
       energy: number;
       dueDate: Date | null;
@@ -2828,8 +2831,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
       function matchesWhere(item: StoredItem, where?: Record<string, unknown>): boolean {
         if (!where) return true;
+        if (typeof where.id === "string" && item.id !== where.id) return false;
+        if (where.id && typeof where.id === "object") {
+          const idObj = where.id as { in?: string[] };
+          if (idObj.in && !idObj.in.includes(item.id)) return false;
+        }
         if (typeof where.type === "string" && item.type !== where.type) return false;
         if (typeof where.domainId === "string" && item.domainId !== where.domainId) return false;
+        if (typeof where.commitment === "string" && item.commitment !== where.commitment) {
+          return false;
+        }
+        if (where.commitment && typeof where.commitment === "object") {
+          const commitmentObj = where.commitment as { in?: string[] };
+          if (commitmentObj.in && !commitmentObj.in.includes(item.commitment)) return false;
+        }
         if (typeof where.status === "string" && item.status !== where.status) return false;
         if (where.status && typeof where.status === "object") {
           const statusObj = where.status as { not?: string; in?: string[] };
@@ -2916,6 +2931,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             domainId: data.domainId ?? null,
             projectId: data.projectId ?? null,
             status: data.status ?? "active",
+            commitment: data.commitment ?? "commit",
+            hardDeadline: data.hardDeadline ?? false,
+            promisedTo: data.promisedTo ?? null,
             priority: data.priority ?? 0,
             energy: data.energy ?? 0,
             dueDate: (data.dueDate as Date | null | undefined) ?? null,
@@ -4909,6 +4927,366 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       });
       expect(mockDb.pendingAction.create).toHaveBeenCalledTimes(2);
     });
+
+    it("quickCaptureItem defaults to idea/inbox with normalized obligations and activates on explicit commit", async () => {
+      const defaultRes = await POST(
+        makeJsonRpcPost({
+          id: 960,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Learn pottery",
+              domainKey: "growth",
+              hardDeadline: true,
+              promisedTo: "Minh",
+            },
+          },
+        }),
+      );
+      const defaultJson = await defaultRes.json();
+      expect(defaultJson.result.isError).not.toBe(true);
+      const defaultBody = JSON.parse(defaultJson.result.content[0].text);
+      expect(defaultBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Learn pottery",
+          status: "inbox",
+          commitment: "idea",
+          hardDeadline: false,
+          promisedTo: null,
+        },
+      });
+
+      const commitRes = await POST(
+        makeJsonRpcPost({
+          id: 961,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Send contract",
+              domainKey: "work",
+              commitment: "commit",
+              hardDeadline: true,
+              promisedTo: "  Lan ",
+            },
+          },
+        }),
+      );
+      const commitJson = await commitRes.json();
+      expect(commitJson.result.isError).not.toBe(true);
+      const commitBody = JSON.parse(commitJson.result.content[0].text);
+      expect(commitBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Send contract",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "Lan",
+        },
+      });
+    });
+
+    it("manageTask enforces ask-first guard on hardDeadline/promisedTo without writing, allows confirmed edits, and leaves soft tasks unchanged", async () => {
+      const initialDue = new Date("2026-12-15T10:00:00.000Z");
+      const initialScheduled = new Date("2026-12-14T09:00:00.000Z");
+      const initialBlockStart = new Date("2026-12-14T09:00:00.000Z");
+      const initialBlockEnd = new Date("2026-12-14T10:00:00.000Z");
+
+      await mockDb.item.create({
+        data: {
+          id: "task-hard",
+          type: "task",
+          title: "Nộp hồ sơ",
+          domainId: "dom-work",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "Lan",
+          dueDate: initialDue,
+          scheduledAt: initialScheduled,
+          timeBlockStart: initialBlockStart,
+          timeBlockEnd: initialBlockEnd,
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "task-soft",
+          type: "task",
+          title: "Dọn bàn làm việc",
+          domainId: "dom-life",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
+          dueDate: initialDue,
+        },
+      });
+
+      mockDb.item.update.mockClear();
+
+      const blockedCalls: Array<{ id: number; args: Record<string, unknown> }> = [
+        {
+          id: 970,
+          args: { action: "update", taskId: "task-hard", dueDate: "2026-12-20T10:00:00.000Z" },
+        },
+        {
+          id: 971,
+          args: {
+            action: "update",
+            taskId: "task-hard",
+            scheduledAt: "2026-12-16T09:00:00.000Z",
+          },
+        },
+        {
+          id: 972,
+          args: {
+            action: "update",
+            taskId: "task-hard",
+            timeBlockStart: "2026-12-16T09:00:00.000Z",
+            timeBlockEnd: "2026-12-16T10:00:00.000Z",
+          },
+        },
+        {
+          id: 973,
+          args: { action: "update", taskId: "task-hard", status: "snoozed" },
+        },
+        {
+          id: 974,
+          args: { action: "update", taskId: "task-hard", status: "archived" },
+        },
+        {
+          id: 975,
+          args: { action: "archive", taskId: "task-hard" },
+        },
+      ];
+
+      for (const tc of blockedCalls) {
+        const res = await POST(
+          makeJsonRpcPost({
+            id: tc.id,
+            method: "tools/call",
+            params: { name: "manageTask", arguments: tc.args },
+          }),
+        );
+        const json = await res.json();
+        expect(json.result.isError).not.toBe(true);
+        const payload = JSON.parse(json.result.content[0].text);
+        expect(payload).toMatchObject({
+          ok: false,
+          needsConfirmation: true,
+        });
+        expect(payload.message).toContain("Lan");
+        expect(payload.message).toContain("Hỏi người dùng trước khi dời");
+      }
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(store.items.get("task-hard")?.dueDate?.toISOString()).toBe(initialDue.toISOString());
+      expect(store.items.get("task-hard")?.status).toBe("active");
+
+      // Non-schedule update (renaming) succeeds without confirmedByUser
+      const renameRes = await POST(
+        makeJsonRpcPost({
+          id: 976,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "task-hard",
+              newTitle: "Nộp hồ sơ bản cuối",
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await renameRes.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: { title: "Nộp hồ sơ bản cuối", hardDeadline: true, promisedTo: "Lan" },
+      });
+
+      // With confirmedByUser: true, schedule change succeeds
+      const confirmedRes = await POST(
+        makeJsonRpcPost({
+          id: 977,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "task-hard",
+              dueDate: "2026-12-20T10:00:00.000Z",
+              confirmedByUser: true,
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await confirmedRes.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: { dueDate: "2026-12-20T10:00:00.000Z" },
+      });
+      expect(store.items.get("task-hard")?.dueDate?.toISOString()).toBe("2026-12-20T10:00:00.000Z");
+
+      // Soft item behaves unchanged: can change dueDate and archive without confirmedByUser
+      const softRes = await POST(
+        makeJsonRpcPost({
+          id: 978,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "task-soft",
+              dueDate: "2026-12-22T10:00:00.000Z",
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await softRes.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: { id: "task-soft", dueDate: "2026-12-22T10:00:00.000Z" },
+      });
+
+      // Obligation invariant on manageTask create/update: idea/want always clears obligations
+      const ideaCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 979,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "create",
+              title: "Ý tưởng có hạn giả",
+              commitment: "idea",
+              hardDeadline: true,
+              promisedTo: "Minh",
+            },
+          },
+        }),
+      );
+      const ideaCreateBody = JSON.parse((await ideaCreateRes.json()).result.content[0].text);
+      expect(ideaCreateBody).toMatchObject({
+        action: "create",
+        task: {
+          commitment: "idea",
+          hardDeadline: false,
+          promisedTo: null,
+        },
+      });
+      expect(store.items.get(ideaCreateBody.task.id)).toMatchObject({
+        commitment: "idea",
+        hardDeadline: false,
+        promisedTo: null,
+      });
+
+      const demoteRes = await POST(
+        makeJsonRpcPost({
+          id: 981,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "task-hard",
+              commitment: "want",
+            },
+          },
+        }),
+      );
+      expect(JSON.parse((await demoteRes.json()).result.content[0].text)).toMatchObject({
+        action: "update",
+        task: {
+          id: "task-hard",
+          commitment: "want",
+          hardDeadline: false,
+          promisedTo: null,
+        },
+      });
+      expect(store.items.get("task-hard")).toMatchObject({
+        commitment: "want",
+        hardDeadline: false,
+        promisedTo: null,
+      });
+    });
+
+    it("proposeGuiltFreeReschedule annotates updates with hardDeadline, promisedTo, and currentDueDate in PendingAction", async () => {
+      let seq = 0;
+      mockDb.pendingAction.create.mockImplementation(
+        async ({ data }: { data: Record<string, unknown> }) => ({
+          id: `pa-resched-${++seq}`,
+          status: "pending",
+          ...data,
+        }),
+      );
+
+      await mockDb.item.create({
+        data: {
+          id: "res-hard",
+          type: "task",
+          title: "Gửi báo giá",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "Anh Nam",
+          dueDate: new Date("2026-12-13T10:00:00.000Z"),
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "res-soft",
+          type: "task",
+          title: "Đọc bài viết",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
+          dueDate: null,
+        },
+      });
+
+      const res = await POST(
+        makeJsonRpcPost({
+          id: 980,
+          method: "tools/call",
+          params: {
+            name: "proposeGuiltFreeReschedule",
+            arguments: {
+              summary: "Dời 2 việc sang ngày mai",
+              slipReason: "low_energy",
+              updates: [
+                { itemId: "res-hard", dueDate: "2026-12-14T10:00:00.000Z" },
+                { itemId: "res-soft", dueDate: "2026-12-15T10:00:00.000Z" },
+              ],
+            },
+          },
+        }),
+      );
+      const json = await res.json();
+      expect(json.result.isError).not.toBe(true);
+      expect(mockDb.pendingAction.create).toHaveBeenCalledTimes(1);
+      const createCall = mockDb.pendingAction.create.mock.calls[0]?.[0] as {
+        data: { actionType: string; payload: { updates: unknown[] } };
+      };
+      expect(createCall.data.actionType).toBe("reschedule");
+      expect(createCall.data.payload.updates).toEqual([
+        {
+          itemId: "res-hard",
+          dueDate: "2026-12-14T10:00:00.000Z",
+          hardDeadline: true,
+          promisedTo: "Anh Nam",
+          currentDueDate: "2026-12-13T10:00:00.000Z",
+        },
+        {
+          itemId: "res-soft",
+          dueDate: "2026-12-15T10:00:00.000Z",
+          hardDeadline: false,
+          promisedTo: null,
+          currentDueDate: null,
+        },
+      ]);
+      // Propose never mutates Item rows directly
+      expect(store.items.get("res-hard")?.dueDate?.toISOString()).toBe("2026-12-13T10:00:00.000Z");
+    });
   });
 
   it("retrieves procrastination_rescue prompt and executes suggestNextTask and unstickMe via tools/call", async () => {
@@ -4936,6 +5314,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         energy: 2,
         durationMinutes: 45,
         rescheduleCount: 1,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
         domain: { key: "work" },
       },
       {
@@ -4946,6 +5327,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
         domain: { key: "life" },
       },
     ]);
@@ -4979,6 +5363,8 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       durationMinutes: 45,
       rescheduleCount: 3,
       lastSlipReason: null,
+      hardDeadline: false,
+      promisedTo: null,
     };
     mockDb.item.findMany.mockResolvedValueOnce([unstickRow]);
 

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  COMMITMENT_VALUES,
   createItemSchema,
   updateItemSchema,
+  quickCaptureSchema,
+  normalizeObligationFields,
+  hasRealObligation,
   createProjectSchema,
   updateProjectSchema,
   updateReviewSchema,
@@ -194,5 +198,130 @@ describe("Zod allowlist validators", () => {
       provider: null,
       currency: "VND",
     });
+  });
+
+  it("validates commitment states, hardDeadline, promisedTo, and quickCaptureSchema", () => {
+    for (const commitment of COMMITMENT_VALUES) {
+      const parsed = createItemSchema.parse({
+        type: "task",
+        title: `Task ${commitment}`,
+        commitment,
+        hardDeadline: true,
+        promisedTo: "  Minh  ",
+      });
+      expect(parsed.commitment).toBe(commitment);
+      expect(parsed.hardDeadline).toBe(true);
+      expect(parsed.promisedTo).toBe("Minh");
+      expect(quickCaptureSchema.parse({ title: "Quick", commitment }).commitment).toBe(commitment);
+    }
+
+    expect(
+      createItemSchema.safeParse({ type: "task", title: "Bad", commitment: "maybe" }).success,
+    ).toBe(false);
+    expect(quickCaptureSchema.safeParse({ title: "Bad", commitment: "maybe" }).success).toBe(false);
+    expect(
+      createItemSchema.safeParse({
+        type: "task",
+        title: "Too long promise",
+        promisedTo: "a".repeat(121),
+      }).success,
+    ).toBe(false);
+    expect(updateItemSchema.parse({ promisedTo: null, hardDeadline: false })).toEqual({
+      promisedTo: null,
+      hardDeadline: false,
+    });
+  });
+
+  it("normalizes obligations away for idea/want and preserves them on commit/scheduled", () => {
+    expect(
+      normalizeObligationFields({
+        commitment: "idea",
+        hardDeadline: true,
+        promisedTo: "Minh",
+      }),
+    ).toEqual({
+      commitment: "idea",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(
+      normalizeObligationFields({
+        commitment: "want",
+        hardDeadline: true,
+        promisedTo: "Lan",
+      }),
+    ).toEqual({
+      commitment: "want",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(
+      normalizeObligationFields({
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "  Lan  ",
+      }),
+    ).toEqual({
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    expect(
+      normalizeObligationFields({
+        commitment: "scheduled",
+        promisedTo: "   ",
+      }),
+    ).toEqual({
+      commitment: "scheduled",
+      promisedTo: null,
+    });
+
+    // Partial updates against existing items
+    expect(
+      normalizeObligationFields(
+        {},
+        { commitment: "commit", hardDeadline: true, promisedTo: "Minh" },
+      ),
+    ).toEqual({});
+
+    expect(
+      normalizeObligationFields(
+        { commitment: "want" },
+        { commitment: "commit", hardDeadline: true, promisedTo: "Minh" },
+      ),
+    ).toEqual({
+      commitment: "want",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(
+      normalizeObligationFields(
+        { hardDeadline: true, promisedTo: "Minh" },
+        { commitment: "idea", hardDeadline: false, promisedTo: null },
+      ),
+    ).toEqual({
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(
+      normalizeObligationFields(
+        { commitment: "commit", hardDeadline: true, promisedTo: "Lan" },
+        { commitment: "idea", hardDeadline: false, promisedTo: null },
+      ),
+    ).toEqual({
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    expect(hasRealObligation({ hardDeadline: false, promisedTo: null })).toBe(false);
+    expect(hasRealObligation({ hardDeadline: false, promisedTo: "   " })).toBe(false);
+    expect(hasRealObligation({ hardDeadline: true, promisedTo: null })).toBe(true);
+    expect(hasRealObligation({ hardDeadline: false, promisedTo: "Minh" })).toBe(true);
   });
 });
