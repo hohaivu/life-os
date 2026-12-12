@@ -5,6 +5,7 @@ import {
   isInstallmentMeta,
   isSubscriptionMeta,
   normalizeMonthlyEquivalent,
+  resolveFinanceCurrency,
   roundCurrency,
   toFinanceNumber,
 } from "@/lib/finance-commitments";
@@ -58,6 +59,16 @@ export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = 
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
   [K in keyof T]: K extends "balance" ? number : T[K];
 };
+
+export const FINANCE_ITEM_SELECT = {
+  id: true,
+  type: true,
+  title: true,
+  status: true,
+  startDate: true,
+  dueDate: true,
+  metadata: true,
+} as const;
 
 export type FinanceItemLike = {
   id: string;
@@ -122,15 +133,6 @@ export function getMonthRange(month?: string): { start: Date; end: Date; month: 
   const end = new Date(Date.UTC(year, monthNumber, 0, 23, 59, 59, 999));
 
   return { start, end, month: resolvedMonth };
-}
-
-export function resolveFinanceCurrency(
-  meta: FinanceMetadata | null | undefined,
-  fallback: string,
-): string {
-  return typeof meta?.currency === "string" && meta.currency.trim()
-    ? meta.currency.trim()
-    : fallback;
 }
 
 export function serializeSubscriptionItem(
@@ -244,7 +246,10 @@ export async function findFinanceItem(
   const config = FINANCE_ITEM_CONFIG[kind];
 
   if (opts.id) {
-    const item = await db.item.findUnique({ where: { id: opts.id } });
+    const item = await db.item.findUnique({
+      where: { id: opts.id },
+      select: FINANCE_ITEM_SELECT,
+    });
     if (!item || item.type !== "finance" || item.status === "archived") return null;
     const meta = parseItemMetadata(item.metadata);
     if (!meta || !config.matches(meta)) return null;
@@ -258,11 +263,13 @@ export async function findFinanceItem(
     const candidates = await db.item.findMany({
       where: { type: "finance", status: config.titleWhereStatus },
       orderBy: { createdAt: "asc" },
+      select: FINANCE_ITEM_SELECT,
     });
     const matches: MatchedFinanceItem[] = [];
     for (const candidate of candidates) {
+      if (candidate.title.trim().toLowerCase() !== normalized) continue;
       const meta = parseItemMetadata(candidate.metadata);
-      if (meta && config.matches(meta) && candidate.title.trim().toLowerCase() === normalized) {
+      if (meta && config.matches(meta)) {
         matches.push({ item: candidate, meta });
       }
     }
@@ -397,7 +404,7 @@ export function computeMonthlySummary(params: {
   const savingsGoals: FinanceSavingsGoal[] = [];
 
   for (const item of params.financeItems) {
-    if (item.type !== "finance") continue;
+    if (item.type !== "finance" || item.status === "archived") continue;
     const meta = parseItemMetadata(item.metadata);
     if (!meta) continue;
 
@@ -406,7 +413,7 @@ export function computeMonthlySummary(params: {
       subscriptions.push(serializeSubscriptionItem(item, meta, currency));
     } else if (isActive && isInstallmentMeta(meta)) {
       installments.push(serializeInstallmentItem(item, meta, currency));
-    } else if (item.status !== "archived" && meta.kind === "goal") {
+    } else if (meta.kind === "goal") {
       savingsGoals.push(serializeSavingsGoalItem(item, meta, currency));
     }
   }
@@ -473,15 +480,7 @@ export async function getMonthlyFinanceSummary(
     db.item.findMany({
       where: { type: "finance", status: { not: "archived" } },
       orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        type: true,
-        title: true,
-        status: true,
-        startDate: true,
-        dueDate: true,
-        metadata: true,
-      },
+      select: FINANCE_ITEM_SELECT,
     }),
     db.financeAccount.findMany({
       orderBy: { createdAt: "asc" },

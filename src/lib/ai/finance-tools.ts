@@ -7,12 +7,13 @@ import {
   installmentState,
   isInstallmentMeta,
   payInstallment,
+  resolveFinanceCurrency,
   toFinanceNumber,
 } from "@/lib/finance-commitments";
 import {
+  FINANCE_ITEM_SELECT,
   buildSavingsGoalMetadata,
   requireFinanceItem,
-  resolveFinanceCurrency,
   serializeInstallmentItem,
   serializeSavingsGoalItem,
   serializeSubscriptionItem,
@@ -21,26 +22,18 @@ import {
 import { findCanonicalDomainId, parseIsoDateInput } from "@/lib/services/life";
 import type { FinanceInstallmentItem, FinanceMetadata } from "@/types/life-os";
 
-function withFallbackRow(
-  row: {
-    id: string;
-    title?: string | null;
-    startDate?: Date | null;
-    dueDate?: Date | null;
-  },
-  fallback: {
-    title: string;
-    startDate?: Date | string | null;
-    dueDate?: Date | string | null;
-  },
-): Pick<FinanceItemLike, "id" | "title" | "startDate" | "dueDate"> {
-  return {
-    id: row.id,
-    title: row.title ?? fallback.title,
-    startDate: row.startDate !== undefined ? row.startDate : fallback.startDate,
-    dueDate: row.dueDate !== undefined ? row.dueDate : fallback.dueDate,
-  };
-}
+const CURRENCY_ENUM = z.enum(["VND", "USD"]);
+const optionalId = (desc: string) => z.string().min(1).optional().describe(desc);
+const optionalTitle = (desc: string) => z.string().trim().min(1).max(200).optional().describe(desc);
+const optionalPositive = (desc: string) => z.number().positive().optional().describe(desc);
+
+type SavedFinanceRow = {
+  id: string;
+  title?: string | null;
+  startDate?: Date | null;
+  dueDate?: Date | null;
+  metadata?: string | null;
+};
 
 function formatGoalResponse(
   item: Pick<FinanceItemLike, "id" | "title">,
@@ -55,46 +48,54 @@ function formatGoalResponse(
 export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
   const { defaultCurrency } = opts;
 
+  function serializeSavedRow<T>(
+    row: SavedFinanceRow,
+    fallback: {
+      title: string;
+      startDate?: Date | string | null;
+      dueDate?: Date | string | null;
+      metadata: FinanceMetadata;
+    },
+    serialize: (
+      item: Pick<FinanceItemLike, "id" | "title" | "startDate" | "dueDate">,
+      meta: FinanceMetadata,
+      currency: "VND" | "USD",
+    ) => T,
+  ): T {
+    return serialize(
+      {
+        id: row.id,
+        title: row.title ?? fallback.title,
+        startDate: row.startDate !== undefined ? row.startDate : fallback.startDate,
+        dueDate: row.dueDate !== undefined ? row.dueDate : fallback.dueDate,
+      },
+      parseItemMetadata(row.metadata) ?? fallback.metadata,
+      defaultCurrency,
+    );
+  }
+
   return {
     manageSavingsGoal: tool({
       description:
         "Create, contribute to, update, or archive a savings goal ('Mục tiêu tiết kiệm') in Finance. For 'contribute', adds contributeAmount to the goal's current balance and optionally logs a saving FinanceTransaction.",
       inputSchema: z.object({
         action: z.enum(["create", "contribute", "update", "archive"]),
-        goalId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Existing savings goal Item ID (optional if title matches)"),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe("Goal title (required for create; fallback lookup or rename)"),
-        target: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Target amount (required for create; optional for update)"),
+        goalId: optionalId("Existing savings goal Item ID (optional if title matches)"),
+        title: optionalTitle("Goal title (required for create; fallback lookup or rename)"),
+        target: optionalPositive("Target amount (required for create; optional for update)"),
         current: z
           .number()
           .nonnegative()
           .optional()
           .describe("Current saved amount (optional for create/update)"),
-        contributeAmount: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Amount to add when action is 'contribute'"),
+        contributeAmount: optionalPositive("Amount to add when action is 'contribute'"),
         recordTransaction: z
           .boolean()
           .optional()
           .describe(
             "When action is 'contribute', also log a 'saving' FinanceTransaction (default true)",
           ),
-        currency: z.enum(["VND", "USD"]).optional(),
+        currency: CURRENCY_ENUM.optional(),
       }),
       execute: async (args) => {
         if (args.action === "create") {
@@ -120,11 +121,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            goal: formatGoalResponse(
-              withFallbackRow(item, { title: args.title }),
-              parseItemMetadata(item.metadata) ?? metadata,
-              defaultCurrency,
-            ),
+            goal: serializeSavedRow(item, { title: args.title, metadata }, formatGoalResponse),
           };
         }
 
@@ -206,10 +203,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          goal: formatGoalResponse(
-            withFallbackRow(updated, { title: nextTitle }),
-            parseItemMetadata(updated.metadata) ?? nextMetadata,
-            defaultCurrency,
+          goal: serializeSavedRow(
+            updated,
+            { title: nextTitle, metadata: nextMetadata },
+            formatGoalResponse,
           ),
         };
       },
@@ -220,19 +217,9 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         "Create, update, or delete (archive) a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
       inputSchema: z.object({
         action: z.enum(["create", "update", "delete"]),
-        subscriptionId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Existing subscription Item ID (optional if title matches)"),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe("Subscription name (required for create; fallback lookup or rename)"),
-        newTitle: z.string().trim().min(1).max(200).optional().describe("New title on update"),
+        subscriptionId: optionalId("Existing subscription Item ID (optional if title matches)"),
+        title: optionalTitle("Subscription name (required for create; fallback lookup or rename)"),
+        newTitle: optionalTitle("New title on update"),
         category: z
           .string()
           .trim()
@@ -240,16 +227,12 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .max(80)
           .optional()
           .describe("Category e.g. Hóa đơn, Giải trí, Nhà cửa (defaults to 'Hóa đơn')"),
-        amount: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Recurring amount per cycle (required for create)"),
+        amount: optionalPositive("Recurring amount per cycle (required for create)"),
         recurringRule: z
           .enum(["daily", "weekly", "monthly", "yearly"])
           .optional()
           .describe("Billing cycle (required for create)"),
-        currency: z.enum(["VND", "USD"]).optional(),
+        currency: CURRENCY_ENUM.optional(),
         nextDueDate: z
           .string()
           .trim()
@@ -287,10 +270,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            subscription: serializeSubscriptionItem(
-              withFallbackRow(created, { title: args.title, dueDate }),
-              parseItemMetadata(created.metadata) ?? metadata,
-              defaultCurrency,
+            subscription: serializeSavedRow(
+              created,
+              { title: args.title, dueDate, metadata },
+              serializeSubscriptionItem,
             ),
           };
         }
@@ -339,13 +322,14 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          subscription: serializeSubscriptionItem(
-            withFallbackRow(updated, {
+          subscription: serializeSavedRow(
+            updated,
+            {
               title: nextTitle,
               dueDate: nextDueDate !== undefined ? nextDueDate : existing.dueDate,
-            }),
-            parseItemMetadata(updated.metadata) ?? nextMetadata,
-            defaultCurrency,
+              metadata: nextMetadata,
+            },
+            serializeSubscriptionItem,
           ),
         };
       },
@@ -356,19 +340,9 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         "List, create, update, pay, or archive installment payments ('Trả góp') in Finance. For 'pay', marks one period paid, updates dueDate/status, and optionally logs an expense FinanceTransaction with category 'Trả góp'.",
       inputSchema: z.object({
         action: z.enum(["list", "create", "update", "pay", "archive"]),
-        installmentId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Existing installment Item ID (optional if title matches)"),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe("Installment title (required for create; fallback lookup or rename)"),
-        newTitle: z.string().trim().min(1).max(200).optional().describe("New title on update"),
+        installmentId: optionalId("Existing installment Item ID (optional if title matches)"),
+        title: optionalTitle("Installment title (required for create; fallback lookup or rename)"),
+        newTitle: optionalTitle("New title on update"),
         provider: z
           .string()
           .trim()
@@ -376,11 +350,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .nullable()
           .optional()
           .describe("Lender, bank, or store ('Nơi trả góp'); pass null to clear"),
-        total: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Total installment amount (required for create)"),
+        total: optionalPositive("Total installment amount (required for create)"),
         months: z
           .number()
           .int()
@@ -388,11 +358,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .max(360)
           .optional()
           .describe("Installment term in months 1-360 (required for create)"),
-        amount: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Monthly payment amount (defaults to total / months)"),
+        amount: optionalPositive("Monthly payment amount (defaults to total / months)"),
         startDate: z
           .string()
           .trim()
@@ -405,7 +371,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .min(0)
           .optional()
           .describe("Periods already paid >= 0 (for loans already in progress)"),
-        currency: z.enum(["VND", "USD"]).optional(),
+        currency: CURRENCY_ENUM.optional(),
         logTransaction: z
           .boolean()
           .optional()
@@ -418,6 +384,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           const items = await db.item.findMany({
             where: { type: "finance", status: "active" },
             orderBy: { createdAt: "asc" },
+            select: FINANCE_ITEM_SELECT,
           });
           const installments: FinanceInstallmentItem[] = [];
           for (const item of items) {
@@ -466,14 +433,15 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            installment: serializeInstallmentItem(
-              withFallbackRow(created, {
+            installment: serializeSavedRow(
+              created,
+              {
                 title: args.title,
                 startDate: parsedStart,
                 dueDate: fields.dueDate,
-              }),
-              parseItemMetadata(created.metadata) ?? fields.metadata,
-              defaultCurrency,
+                metadata: fields.metadata,
+              },
+              serializeInstallmentItem,
             ),
           };
         }
@@ -523,14 +491,15 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
 
           return {
             action: "pay",
-            installment: serializeInstallmentItem(
-              withFallbackRow(updated, {
+            installment: serializeSavedRow(
+              updated,
+              {
                 title: existing.title,
                 startDate: existing.startDate,
                 dueDate: payment.dueDate,
-              }),
-              parseItemMetadata(updated.metadata) ?? payment.metadata,
-              defaultCurrency,
+                metadata: payment.metadata,
+              },
+              serializeInstallmentItem,
             ),
             transactionId,
           };
@@ -572,14 +541,15 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          installment: serializeInstallmentItem(
-            withFallbackRow(updated, {
+          installment: serializeSavedRow(
+            updated,
+            {
               title: nextTitle,
               startDate: nextStartDate ?? null,
               dueDate: fields.dueDate,
-            }),
-            parseItemMetadata(updated.metadata) ?? fields.metadata,
-            defaultCurrency,
+              metadata: fields.metadata,
+            },
+            serializeInstallmentItem,
           ),
         };
       },

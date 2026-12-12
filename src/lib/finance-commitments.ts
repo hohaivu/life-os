@@ -28,6 +28,15 @@ export function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export function resolveFinanceCurrency(
+  meta: FinanceMetadata | null | undefined,
+  fallback = "VND",
+): string {
+  return typeof meta?.currency === "string" && meta.currency.trim()
+    ? meta.currency.trim()
+    : fallback;
+}
+
 export function normalizeMonthlyEquivalent(amount: number, recurringRule?: string | null): number {
   const safeAmount = toFinanceNumber(amount);
   if (safeAmount <= 0 || !recurringRule) return 0;
@@ -96,8 +105,7 @@ export function installmentState(
   const remainingCount = months - paidCount;
   const finished = months === 0 || paidCount >= months;
 
-  const currency =
-    typeof meta?.currency === "string" && meta.currency.trim() ? meta.currency.trim() : "VND";
+  const currency = resolveFinanceCurrency(meta);
   const explicitAmount = toFinanceNumber(meta?.amount);
   const monthlyAmount =
     explicitAmount > 0 ? explicitAmount : defaultInstallmentAmount(total, months, currency);
@@ -138,11 +146,7 @@ export function buildInstallmentFields(opts: {
   const months = Math.max(0, Math.floor(toFinanceNumber(opts.months)));
   const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(opts.paidCount ?? 0))));
   const explicitCurrency = typeof opts.currency === "string" ? opts.currency.trim() : "";
-  const effectiveCurrency =
-    explicitCurrency ||
-    (typeof opts.existing?.currency === "string" && opts.existing.currency.trim()
-      ? opts.existing.currency.trim()
-      : "VND");
+  const effectiveCurrency = explicitCurrency || resolveFinanceCurrency(opts.existing);
   const explicitAmount = opts.amount !== undefined ? toFinanceNumber(opts.amount) : 0;
   const amount =
     explicitAmount > 0

@@ -70,7 +70,6 @@ function draftFromInstallment(inst: FinanceInstallmentItem): InstallmentFormDraf
 interface InstallmentFormFieldsProps {
   draft: InstallmentFormDraft;
   displayCurrency: "VND" | "USD";
-  amountStep: string;
   compact?: boolean;
   onFieldChange: (field: keyof InstallmentFormDraft, value: string) => void;
 }
@@ -78,12 +77,12 @@ interface InstallmentFormFieldsProps {
 function InstallmentFormFields({
   draft,
   displayCurrency,
-  amountStep,
   compact = false,
   onFieldChange,
 }: InstallmentFormFieldsProps) {
   const h = compact ? "h-7 text-xs" : "h-8 text-xs";
   const labelSpace = compact ? "space-y-0.5" : "space-y-1";
+  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   return (
     <>
@@ -188,12 +187,7 @@ export function FinanceInstallmentsCard({
   const [editDraft, setEditDraft] = useState<InstallmentFormDraft>(emptyInstallmentDraft);
 
   const totalMonthlyInstallments = installments.reduce((sum, i) => sum + (i.monthlyAmount || 0), 0);
-  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
   const getExistingItem = (id: string) => financeItems.find((item) => item.id === id);
-  const getExistingMeta = (id: string): ItemMetadata => {
-    const existingItem = getExistingItem(id);
-    return existingItem?.metadata ? { ...existingItem.metadata } : {};
-  };
 
   function resetCreateForm() {
     setCreateDraft(emptyInstallmentDraft());
@@ -257,19 +251,19 @@ export function FinanceInstallmentsCard({
     const existingItem = getExistingItem(inst.id);
     const itemCurrency = (inst.currency || displayCurrency) as "VND" | "USD";
     const startDate = existingItem?.startDate ?? inst.startDate;
-    const base = buildInstallmentFields({
+    const baseMeta: ItemMetadata = {
+      ...existingItem?.metadata,
+      kind: "installment",
       total: inst.total,
       months: inst.months,
       amount: inst.monthlyAmount,
       currency: itemCurrency,
       paidCount: inst.paidCount,
       provider: inst.provider,
-      startDate,
-      existing: getExistingMeta(inst.id),
-    });
+    };
 
     try {
-      const payment = payInstallment(base.metadata, startDate);
+      const payment = payInstallment(baseMeta, startDate);
       await updateItem.mutateAsync({
         id: inst.id,
         metadata: payment.metadata,
@@ -309,7 +303,7 @@ export function FinanceInstallmentsCard({
       paidCount,
       provider,
       startDate,
-      existing: getExistingMeta(inst.id),
+      existing: getExistingItem(inst.id)?.metadata,
     });
 
     try {
@@ -372,7 +366,6 @@ export function FinanceInstallmentsCard({
           <InstallmentFormFields
             draft={createDraft}
             displayCurrency={displayCurrency}
-            amountStep={amountStep}
             onFieldChange={handleCreateFieldChange}
           />
           <div className="flex justify-end gap-1.5">
@@ -552,7 +545,6 @@ export function FinanceInstallmentsCard({
                     <InstallmentFormFields
                       draft={editDraft}
                       displayCurrency={itemCurrency as "VND" | "USD"}
-                      amountStep={amountStep}
                       compact
                       onFieldChange={(field, value) =>
                         setEditDraft((prev) => ({ ...prev, [field]: value }))

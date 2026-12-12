@@ -106,7 +106,6 @@ function parseSubscriptionDraft(
 interface SubscriptionFormFieldsProps {
   draft: SubscriptionFormDraft;
   displayCurrency: "VND" | "USD";
-  amountStep: string;
   compact?: boolean;
   onFieldChange: <K extends keyof SubscriptionFormDraft>(
     field: K,
@@ -117,13 +116,13 @@ interface SubscriptionFormFieldsProps {
 function SubscriptionFormFields({
   draft,
   displayCurrency,
-  amountStep,
   compact = false,
   onFieldChange,
 }: SubscriptionFormFieldsProps) {
   const h = compact ? "h-7 text-xs" : "h-8 text-xs";
   const gridGap = compact ? "gap-1.5" : "gap-2";
   const labelSpace = compact ? "space-y-0.5" : "space-y-1";
+  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   return (
     <>
@@ -209,7 +208,6 @@ export function FinanceRecurringCard({
     (sum, sub) => sum + (sub.monthlyEquivalent || 0),
     0,
   );
-  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   function getExistingMeta(subId: string): ItemMetadata {
     const existingItem = financeItems.find((item) => item.id === subId);
@@ -323,7 +321,6 @@ export function FinanceRecurringCard({
           <SubscriptionFormFields
             draft={createDraft}
             displayCurrency={displayCurrency}
-            amountStep={amountStep}
             onFieldChange={(field, value) =>
               setCreateDraft((prev) => ({ ...prev, [field]: value }))
             }
@@ -376,7 +373,6 @@ export function FinanceRecurringCard({
                   <SubscriptionFormFields
                     draft={editDraft}
                     displayCurrency={subCurrency as "VND" | "USD"}
-                    amountStep={amountStep}
                     compact
                     onFieldChange={(field, value) =>
                       setEditDraft((prev) => ({ ...prev, [field]: value }))
