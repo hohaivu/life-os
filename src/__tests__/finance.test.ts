@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
-import { computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
+import { classifyFinanceItems, computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
 
 describe("monthly VND finance service", () => {
   it("normalizes recurring rules to monthly equivalents", () => {
@@ -582,5 +582,78 @@ describe("monthly VND finance service", () => {
       { id: "goal-regular", title: "Reserve", target: 1_000, current: 200, currency: "VND" },
     ]);
     expect(summary.subscriptions.map((s) => s.id)).toEqual(["goal-legacy-sub"]);
+  });
+
+  it("parses and summarizes Postgres json_build_object backfilled subscription metadata", () => {
+    const monthlyDueDate = new Date("2026-11-15T08:00:00.000Z");
+    const yearlyDueDate = new Date("2026-10-05T00:00:00.000Z");
+
+    const monthlyItem = {
+      id: "legacysub_tx1",
+      type: "finance",
+      title: "iCloud+",
+      status: "active",
+      dueDate: monthlyDueDate,
+      metadata:
+        '{"kind" : "subscription", "amount" : 199000.00, "currency" : "VND", "recurring" : "monthly", "category" : "Hóa đơn", "legacyTransactionId" : "tx1"}',
+    };
+    const yearlyItem = {
+      id: "legacysub_tx2",
+      type: "finance",
+      title: "Domain Renewal",
+      status: "active",
+      dueDate: yearlyDueDate,
+      metadata:
+        '{"kind" : "subscription", "amount" : 119.88, "currency" : "USD", "recurring" : "yearly", "category" : "Cloud", "legacyTransactionId" : "tx2"}',
+    };
+
+    const classified = classifyFinanceItems([monthlyItem], "VND");
+    expect(classified.subscriptions).toEqual([
+      {
+        id: "legacysub_tx1",
+        title: "iCloud+",
+        category: "Hóa đơn",
+        amount: 199_000,
+        currency: "VND",
+        recurringRule: "monthly",
+        monthlyEquivalent: 199_000,
+        dueDate: "2026-11-15T08:00:00.000Z",
+      },
+    ]);
+    expect(classified.installments).toEqual([]);
+    expect(classified.savingsGoals).toEqual([]);
+
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      financeItems: [monthlyItem, yearlyItem],
+      accounts: [],
+    });
+
+    expect(summary.subscriptions).toEqual([
+      {
+        id: "legacysub_tx1",
+        title: "iCloud+",
+        category: "Hóa đơn",
+        amount: 199_000,
+        currency: "VND",
+        recurringRule: "monthly",
+        monthlyEquivalent: 199_000,
+        dueDate: "2026-11-15T08:00:00.000Z",
+      },
+      {
+        id: "legacysub_tx2",
+        title: "Domain Renewal",
+        category: "Cloud",
+        amount: 119.88,
+        currency: "USD",
+        recurringRule: "yearly",
+        monthlyEquivalent: 9.99,
+        dueDate: "2026-10-05T00:00:00.000Z",
+      },
+    ]);
+    expect(summary.totals.fixedMonthly).toBe(199_009.99);
   });
 });
