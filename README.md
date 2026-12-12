@@ -93,7 +93,7 @@ Installable on desktop and mobile. Works as a standalone app.
 
 ### Prerequisites
 
-- Node.js 18+ or Bun
+- Node.js 24 or Bun
 - A database (SQLite by default, PostgreSQL optional)
 
 ### Installation
