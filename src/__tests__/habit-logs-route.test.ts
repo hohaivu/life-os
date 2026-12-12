@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/services/life";
 
 interface StoredHabitLog {
@@ -371,5 +372,62 @@ describe("Habit logs & preferences routes", () => {
     const partialBody = (await partialRes.json()) as Record<string, unknown>;
     expect(partialBody.currency).toBe("USD");
     expect(partialBody.timezone).toBe("Asia/Ho_Chi_Minh");
+  });
+
+  it("client timezone day key matches server no-date POST and UTC-slice read across browser TZs", async () => {
+    expect(formatDateKeyInTimezone(new Date("2026-07-01T16:00:00.000Z"), "Asia/Ho_Chi_Minh")).toBe(
+      "2026-07-01",
+    );
+    expect(
+      formatDateKeyInTimezone(new Date("2026-07-01T16:00:00.000Z"), "America/Los_Angeles"),
+    ).toBe("2026-07-01");
+    expect(formatDateKeyInTimezone(new Date("2026-07-01T18:00:00.000Z"), "Asia/Ho_Chi_Minh")).toBe(
+      "2026-07-02",
+    );
+    expect(
+      formatDateKeyInTimezone(new Date("2026-07-01T18:00:00.000Z"), "America/Los_Angeles"),
+    ).toBe("2026-07-01");
+    expect(formatDateKeyInTimezone(new Date("2026-07-01T02:00:00.000Z"), "Asia/Ho_Chi_Minh")).toBe(
+      "2026-07-01",
+    );
+    expect(
+      formatDateKeyInTimezone(new Date("2026-07-01T02:00:00.000Z"), "America/Los_Angeles"),
+    ).toBe("2026-06-30");
+
+    vi.useFakeTimers();
+    const instant = new Date("2026-07-01T18:00:00.000Z");
+    vi.setSystemTime(instant);
+
+    const { post } = getHabitLogsHandlers();
+
+    for (const tz of ["Asia/Ho_Chi_Minh", "America/Los_Angeles"] as const) {
+      habitLogs = [];
+      settings.set("prefs-user-1", JSON.stringify({ timezone: tz }));
+
+      const clientKey = formatDateKeyInTimezone(instant, tz);
+      const clientRes = await post({
+        request: jsonRequest("http://localhost/api/items/hab-client/habit-logs", "POST", {
+          date: clientKey,
+        }),
+        params: { id: "hab-client" },
+      });
+      expect(clientRes.status).toBe(200);
+      const clientBody = (await clientRes.json()) as { logged: boolean; log: { date: string } };
+      expect(clientBody.logged).toBe(true);
+
+      const serverRes = await post({
+        request: jsonRequest("http://localhost/api/items/hab-server/habit-logs", "POST", {}),
+        params: { id: "hab-server" },
+      });
+      expect(serverRes.status).toBe(200);
+      const serverBody = (await serverRes.json()) as { logged: boolean; log: { date: string } };
+      expect(serverBody.logged).toBe(true);
+      expect(clientBody.log.date).toBe(serverBody.log.date);
+
+      for (const browserTz of ["America/Los_Angeles", "Asia/Ho_Chi_Minh", "UTC"]) {
+        process.env.TZ = browserTz;
+        expect(new Date(clientBody.log.date).toISOString().slice(0, 10)).toBe(clientKey);
+      }
+    }
   });
 });

@@ -86,6 +86,7 @@ interface LifeOSState {
   agendaDate: string | null;
   financeMonth: string | null;
   currency: "VND" | "USD";
+  timezone: string;
   focusTimer: FocusTimerState;
 
   setView: (v: ViewKey) => void;
@@ -105,6 +106,7 @@ interface LifeOSState {
   setAgendaDate: (d: string | null) => void;
   setFinanceMonth: (m: string | null) => void;
   setCurrency: (c: "VND" | "USD") => void;
+  setTimezone: (tz: string) => void;
   syncFromUrl: (
     patch: Partial<
       Pick<
@@ -141,6 +143,7 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   agendaDate: null,
   financeMonth: null,
   currency: "VND",
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   focusTimer: {
     mode: "focus",
     customMins: 20,
@@ -183,6 +186,7 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   setAgendaDate: (d) => set({ agendaDate: d }),
   setFinanceMonth: (m) => set({ financeMonth: m }),
   setCurrency: (c) => set({ currency: c }),
+  setTimezone: (tz) => set({ timezone: tz }),
   syncFromUrl: (patch) => set((s) => ({ ...s, ...patch })),
   setFocusTimer: (patch) =>
     set((s) => ({

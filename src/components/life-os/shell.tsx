@@ -3,6 +3,7 @@
 import { useLifeOS, VALID_VIEWS, type ViewKey } from "@/store/life-os";
 import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
 import { useItems, useToggleHabit } from "@/lib/hooks";
+import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -122,6 +123,7 @@ export function Shell() {
     setView,
     syncFromUrl,
     setCurrency,
+    setTimezone,
   } = useLifeOS();
 
   const hydratedRef = useRef(false);
@@ -247,7 +249,7 @@ export function Shell() {
     return () => window.removeEventListener("keydown", handler);
   }, [setView]);
 
-  // Run scheduler & hydrate currency preference on mount
+  // Run scheduler & hydrate currency and timezone preferences on mount
   useEffect(() => {
     fetch("/api/scheduler", { method: "POST" }).catch(() => {});
     fetch("/api/preferences")
@@ -258,9 +260,12 @@ export function Shell() {
         if (d?.currency === "USD" || d?.currency === "VND") {
           setCurrency(d.currency);
         }
+        if (typeof d?.timezone === "string" && d.timezone.trim()) {
+          setTimezone(d.timezone);
+        }
       })
       .catch(() => {});
-  }, [setCurrency]);
+  }, [setCurrency, setTimezone]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -355,7 +360,7 @@ function FocusTimerRunner() {
         } catch {}
 
         if (cur.selectedItemType === "habit" && cur.selectedItemId) {
-          const todayKey = new Date().toISOString().slice(0, 10);
+          const todayKey = formatDateKeyInTimezone(new Date(), useLifeOS.getState().timezone);
           toggleHabit.mutate({ id: cur.selectedItemId, date: todayKey });
           const habitName = (habitsData?.items || []).find(
             (h) => h.id === cur.selectedItemId,

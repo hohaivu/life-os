@@ -23,6 +23,7 @@ import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { smartDate } from "@/lib/dates";
+import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -48,7 +49,7 @@ function DashboardHabitRow({
   const logs: HabitLogDTO[] = data?.logs || [];
   const doneToday = logs.some((l) => {
     const d = new Date(l.date);
-    return !Number.isNaN(d.getTime()) && format(d, "yyyy-MM-dd") === todayKey;
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === todayKey;
   });
 
   function handleToggle(e: React.MouseEvent) {
@@ -117,6 +118,7 @@ export function DashboardView() {
     setQuickCaptureOpen,
     setAiDrawerOpen,
     currency,
+    timezone,
   } = useLifeOS();
 
   const [replanOpen, setReplanOpen] = useState(false);
@@ -132,7 +134,7 @@ export function DashboardView() {
     59,
     999,
   );
-  const todayKey = format(today, "yyyy-MM-dd");
+  const todayKey = formatDateKeyInTimezone(today, timezone);
   const currentMonth = format(today, "yyyy-MM");
 
   const { data: stats, isLoading } = useStats();
