@@ -67,6 +67,7 @@ vi.mock("@/lib/auth", () => ({
   requireAuth: mockRequireAuth,
 }));
 
+import { runScheduler } from "@/lib/services/scheduler";
 import { DELETE, GET, OPTIONS, POST } from "@/routes/api/mcp";
 
 const MCP_URL = "http://localhost:3000/api/mcp";
@@ -2807,11 +2808,33 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             return false;
           }
         }
+        if ("dueDate" in where && !matchesDateFilter(item.dueDate, where.dueDate)) {
+          return false;
+        }
         if ("scheduledAt" in where && !matchesDateFilter(item.scheduledAt, where.scheduledAt)) {
+          return false;
+        }
+        if (
+          "timeBlockStart" in where &&
+          !matchesDateFilter(item.timeBlockStart, where.timeBlockStart)
+        ) {
           return false;
         }
         if ("createdAt" in where && !matchesDateFilter(item.createdAt, where.createdAt)) {
           return false;
+        }
+        if (where.priority && typeof where.priority === "object") {
+          const priorityFilter = where.priority as { gte?: number };
+          if (priorityFilter.gte !== undefined && item.priority < priorityFilter.gte) {
+            return false;
+          }
+        }
+        if (where.recurrenceRule && typeof where.recurrenceRule === "object") {
+          const ruleFilter = where.recurrenceRule as { not?: string | null };
+          const itemRule = (item as { recurrenceRule?: string | null }).recurrenceRule ?? null;
+          if (ruleFilter.not === null && itemRule === null) {
+            return false;
+          }
         }
         if (Array.isArray(where.OR)) {
           if (!where.OR.some((sub) => matchesWhere(item, sub as Record<string, unknown>))) {
@@ -2854,8 +2877,8 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             energy: data.energy ?? 0,
             dueDate: (data.dueDate as Date | null | undefined) ?? null,
             scheduledAt: (data.scheduledAt as Date | null | undefined) ?? null,
-            timeBlockStart: null,
-            timeBlockEnd: null,
+            timeBlockStart: (data.timeBlockStart as Date | null | undefined) ?? null,
+            timeBlockEnd: (data.timeBlockEnd as Date | null | undefined) ?? null,
             completedAt: (data.completedAt as Date | null | undefined) ?? null,
             durationMinutes: data.durationMinutes ?? null,
             rescheduleCount: 0,
@@ -3196,6 +3219,198 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         habits: expect.arrayContaining([
           expect.objectContaining({ id: vnHabitId, doneToday: true, consistency7d: 14 }),
         ]),
+      });
+    });
+
+    it("getTodayContext returns energy and content on task lists and aligns habit doneToday and consistency7d with manageHabit and runScheduler", async () => {
+      vi.useFakeTimers();
+      mockDb.project.findMany.mockResolvedValue([]);
+      mockDb.financeTransaction.findMany.mockResolvedValue([]);
+      mockDb.financeBudget.findMany.mockResolvedValue([]);
+      mockDb.userMemory.findMany.mockResolvedValue([]);
+
+      // 1) America/Los_Angeles (UTC-7 in July): 2026-07-01T16:00:00Z is July 1 09:00 LA
+      mockDb.setting.findUnique.mockResolvedValue({
+        id: "prefs-user-1",
+        value: JSON.stringify({ currency: "VND", timezone: "America/Los_Angeles" }),
+      });
+      const laNow = new Date("2026-07-01T16:00:00.000Z");
+      vi.setSystemTime(laNow);
+
+      await mockDb.item.create({
+        data: {
+          id: "task-active-1",
+          type: "task",
+          title: "Deep review",
+          content: "Line 1\nLine 2 full markdown body",
+          domainId: "dom-work",
+          status: "active",
+          priority: 2,
+          energy: 3,
+          dueDate: new Date("2026-07-01T20:00:00.000Z"),
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "task-block-1",
+          type: "task",
+          title: "Inbox triage block",
+          content: null,
+          domainId: "dom-life",
+          status: "active",
+          priority: 1,
+          energy: 1,
+          timeBlockStart: new Date("2026-07-01T17:00:00.000Z"),
+          timeBlockEnd: new Date("2026-07-01T17:30:00.000Z"),
+          durationMinutes: 30,
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "task-overdue-1",
+          type: "task",
+          title: "Overdue tax check",
+          content: "Check receipts folder",
+          domainId: "dom-finance",
+          status: "active",
+          priority: 2,
+          energy: 2,
+          dueDate: new Date("2026-06-30T12:00:00.000Z"),
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "hab-la-ctx",
+          type: "habit",
+          title: "Morning walk",
+          domainId: "dom-life",
+          status: "active",
+          metadata: JSON.stringify({ streak: 2 }),
+        },
+      });
+      await mockDb.habitLog.create({
+        data: {
+          itemId: "hab-la-ctx",
+          date: new Date("2026-07-01T00:00:00.000Z"),
+          value: 1,
+        },
+      });
+
+      const laCtxRes = await POST(
+        makeJsonRpcPost({
+          id: 207,
+          method: "tools/call",
+          params: { name: "getTodayContext", arguments: {} },
+        }),
+      );
+      const laCtx = JSON.parse((await laCtxRes.json()).result.content[0].text) as {
+        today: string;
+        timezone: string;
+        month: string;
+        activeTasks: Array<Record<string, unknown>>;
+        todayTimeBlocks: Array<Record<string, unknown>>;
+        overdueTasks: Array<Record<string, unknown>>;
+        habits: Array<Record<string, unknown>>;
+        activeProjects: unknown[];
+        financeSummary: Record<string, unknown>;
+        memories: unknown[];
+      };
+
+      expect(laCtx.today).toBe("2026-07-01");
+      expect(laCtx.timezone).toBe("America/Los_Angeles");
+      expect(laCtx.month).toBe("2026-07");
+      expect(laCtx.activeProjects).toEqual([]);
+      expect(laCtx.memories).toEqual([]);
+      expect(laCtx.financeSummary).toMatchObject({ month: "2026-07", currency: "VND" });
+
+      expect(laCtx.activeTasks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "task-active-1",
+            title: "Deep review",
+            energy: 3,
+            content: "Line 1\nLine 2 full markdown body",
+            domain: "work",
+            priority: 2,
+          }),
+          expect.objectContaining({
+            id: "task-block-1",
+            title: "Inbox triage block",
+            energy: 1,
+            content: null,
+          }),
+        ]),
+      );
+      expect(laCtx.todayTimeBlocks).toEqual([
+        expect.objectContaining({
+          id: "task-block-1",
+          title: "Inbox triage block",
+          energy: 1,
+          content: null,
+          durationMinutes: 30,
+        }),
+      ]);
+      expect(laCtx.overdueTasks).toEqual([
+        expect.objectContaining({
+          id: "task-overdue-1",
+          title: "Overdue tax check",
+          energy: 2,
+          content: "Check receipts folder",
+          domain: "finance",
+        }),
+      ]);
+      expect(laCtx.habits).toEqual([
+        {
+          id: "hab-la-ctx",
+          title: "Morning walk",
+          doneToday: true,
+          consistency7d: 14,
+        },
+      ]);
+
+      // 2) Cross-surface agreement in Asia/Ho_Chi_Minh before UTC midnight
+      mockDb.setting.findUnique.mockResolvedValue({
+        id: "prefs-user-1",
+        value: JSON.stringify({ currency: "VND", timezone: "Asia/Ho_Chi_Minh" }),
+      });
+      const vnNow = new Date("2026-06-30T18:00:00.000Z");
+      vi.setSystemTime(vnNow);
+
+      const vnCtxRes = await POST(
+        makeJsonRpcPost({
+          id: 208,
+          method: "tools/call",
+          params: { name: "getTodayContext", arguments: {} },
+        }),
+      );
+      const vnCtx = JSON.parse((await vnCtxRes.json()).result.content[0].text) as {
+        today: string;
+        habits: Array<{ id: string; doneToday: boolean; consistency7d: number }>;
+      };
+      expect(vnCtx.today).toBe("2026-07-01");
+      expect(vnCtx.habits).toEqual([
+        expect.objectContaining({ id: "hab-la-ctx", doneToday: true, consistency7d: 14 }),
+      ]);
+
+      const vnListRes = await POST(
+        makeJsonRpcPost({
+          id: 209,
+          method: "tools/call",
+          params: { name: "manageHabit", arguments: { action: "list" } },
+        }),
+      );
+      const vnList = JSON.parse((await vnListRes.json()).result.content[0].text) as {
+        habits: Array<{ id: string; doneToday: boolean; consistency7d: number }>;
+      };
+      expect(vnList.habits).toEqual([
+        expect.objectContaining({ id: "hab-la-ctx", doneToday: true, consistency7d: 14 }),
+      ]);
+
+      await runScheduler(mockDb as never, vnNow, "Asia/Ho_Chi_Minh");
+      const updatedHabit = store.items.get("hab-la-ctx");
+      expect(JSON.parse(String(updatedHabit?.metadata))).toEqual({
+        streak: 2,
+        consistency7d: 14,
       });
     });
 

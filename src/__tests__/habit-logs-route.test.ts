@@ -1,0 +1,375 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/services/life";
+
+interface StoredHabitLog {
+  id: string;
+  itemId: string;
+  date: Date;
+  value: number;
+  note: string | null;
+  createdAt: Date;
+}
+
+interface HabitLogRouteHandlers {
+  GET?: (ctx: { request: Request; params: { id: string } }) => Promise<Response>;
+  POST?: (ctx: { request: Request; params: { id: string } }) => Promise<Response>;
+}
+
+interface PreferencesRouteHandlers {
+  GET?: (ctx: { request: Request }) => Promise<Response>;
+  PATCH?: (ctx: { request: Request }) => Promise<Response>;
+}
+
+const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
+  mockDb: {
+    user: {
+      findFirst: vi.fn(),
+    },
+    setting: {
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+    },
+    habitLog: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      delete: vi.fn(),
+    },
+  },
+  mockRequireAuth: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  db: mockDb,
+}));
+
+vi.mock("@/lib/auth", () => ({
+  requireAuth: mockRequireAuth,
+}));
+
+import { buildManagerTools } from "@/lib/ai/tools";
+import { encryptSecret } from "@/lib/crypto";
+import { Route as HabitLogsRoute } from "@/routes/api/items/$id/habit-logs";
+import { Route as PreferencesRoute } from "@/routes/api/preferences";
+
+function getHabitLogsHandlers() {
+  const server = HabitLogsRoute.options.server as { handlers?: HabitLogRouteHandlers } | undefined;
+  const post = server?.handlers?.POST;
+  const get = server?.handlers?.GET;
+  if (!post || !get) throw new Error("HabitLogsRoute handlers are missing");
+  return { get, post };
+}
+
+function getPreferencesHandlers() {
+  const server = PreferencesRoute.options.server as
+    | { handlers?: PreferencesRouteHandlers }
+    | undefined;
+  const get = server?.handlers?.GET;
+  const patch = server?.handlers?.PATCH;
+  if (!get || !patch) throw new Error("PreferencesRoute handlers are missing");
+  return { get, patch };
+}
+
+function jsonRequest(url: string, method: string, body?: unknown): Request {
+  return new Request(url, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+describe("Habit logs & preferences routes", () => {
+  const originalTz = process.env.TZ;
+  const originalUserTz = process.env.USER_TIMEZONE;
+  let habitLogs: StoredHabitLog[];
+  let settings: Map<string, string>;
+  let logSeq: number;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    habitLogs = [];
+    settings = new Map<string, string>();
+    logSeq = 0;
+    delete process.env.USER_TIMEZONE;
+
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
+
+    mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
+
+    mockDb.setting.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
+      const value = settings.get(where.id);
+      return value !== undefined ? { id: where.id, value } : null;
+    });
+
+    mockDb.setting.upsert.mockImplementation(
+      async ({
+        where,
+        update,
+        create,
+      }: {
+        where: { id: string };
+        update: { value: string };
+        create: { id: string; value: string };
+      }) => {
+        const nextValue = settings.has(where.id) ? update.value : create.value;
+        settings.set(where.id, nextValue);
+        return { id: where.id, value: nextValue };
+      },
+    );
+
+    mockDb.habitLog.findUnique.mockImplementation(
+      async ({ where }: { where: { itemId_date: { itemId: string; date: Date } } }) => {
+        const { itemId, date } = where.itemId_date;
+        return (
+          habitLogs.find((l) => l.itemId === itemId && l.date.getTime() === date.getTime()) ?? null
+        );
+      },
+    );
+
+    mockDb.habitLog.findFirst.mockImplementation(
+      async ({ where }: { where: { itemId: string; date?: { gte?: Date; lt?: Date } } }) => {
+        return (
+          habitLogs.find((l) => {
+            if (l.itemId !== where.itemId) return false;
+            if (where.date?.gte && l.date < where.date.gte) return false;
+            if (where.date?.lt && l.date >= where.date.lt) return false;
+            return true;
+          }) ?? null
+        );
+      },
+    );
+
+    mockDb.habitLog.findMany.mockImplementation(
+      async ({ where }: { where: { itemId: string; date?: { gte?: Date } } }) => {
+        return habitLogs
+          .filter((l) => {
+            if (l.itemId !== where.itemId) return false;
+            if (where.date?.gte && l.date < where.date.gte) return false;
+            return true;
+          })
+          .sort((a, b) => b.date.getTime() - a.date.getTime());
+      },
+    );
+
+    mockDb.habitLog.create.mockImplementation(
+      async ({
+        data,
+      }: {
+        data: { itemId: string; date: Date; value?: number; note?: string | null };
+      }) => {
+        const created: StoredHabitLog = {
+          id: `hlog-${++logSeq}`,
+          itemId: data.itemId,
+          date: data.date,
+          value: data.value ?? 1,
+          note: data.note ?? null,
+          createdAt: new Date(),
+        };
+        habitLogs.push(created);
+        return created;
+      },
+    );
+
+    mockDb.habitLog.delete.mockImplementation(async ({ where }: { where: { id: string } }) => {
+      const idx = habitLogs.findIndex((l) => l.id === where.id);
+      if (idx === -1) throw new Error(`HabitLog ${where.id} not found`);
+      const [removed] = habitLogs.splice(idx, 1);
+      return removed;
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    if (originalTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTz;
+    }
+    if (originalUserTz === undefined) {
+      delete process.env.USER_TIMEZONE;
+    } else {
+      process.env.USER_TIMEZONE = originalUserTz;
+    }
+  });
+
+  it("round-trips dateKeyToStoredDate and toStoredDateKey regardless of process TZ", () => {
+    for (const tz of ["America/Los_Angeles", "Asia/Ho_Chi_Minh", "UTC"]) {
+      process.env.TZ = tz;
+      for (const key of ["2026-07-01", "2024-02-29", "2026-12-31"]) {
+        const stored = dateKeyToStoredDate(key);
+        expect(stored.toISOString()).toBe(`${key}T00:00:00.000Z`);
+        expect(toStoredDateKey(stored)).toBe(key);
+      }
+    }
+  });
+
+  it("POST without date stores the user timezone day at UTC midnight and matches AI toggleHabit", async () => {
+    vi.useFakeTimers();
+    // 2026-06-30T18:00:00Z is 2026-07-01 01:00 in Asia/Ho_Chi_Minh (VN day != UTC day).
+    vi.setSystemTime(new Date("2026-06-30T18:00:00.000Z"));
+    settings.set("prefs-user-1", JSON.stringify({ timezone: "Asia/Ho_Chi_Minh" }));
+
+    const { post } = getHabitLogsHandlers();
+    const webRes = await post({
+      request: jsonRequest("http://localhost/api/items/hab-1/habit-logs", "POST", {}),
+      params: { id: "hab-1" },
+    });
+    expect(webRes.status).toBe(200);
+    const webBody = (await webRes.json()) as { logged: boolean; log: { date: string } };
+    expect(webBody.logged).toBe(true);
+    expect(webBody.log.date).toBe("2026-07-01T00:00:00.000Z");
+    expect(habitLogs).toHaveLength(1);
+    const webStoredDate = habitLogs[0]!.date.toISOString();
+
+    // API-token auth also resolves primary user's preferences
+    mockRequireAuth.mockResolvedValueOnce({
+      userId: "api-token",
+      tokenId: "tok-1",
+      twoFactorVerified: true,
+      via: "api-token",
+    });
+    const tokenRes = await post({
+      request: jsonRequest("http://localhost/api/items/hab-token/habit-logs", "POST", {}),
+      params: { id: "hab-token" },
+    });
+    expect(tokenRes.status).toBe(200);
+    const tokenBody = (await tokenRes.json()) as { logged: boolean; log: { date: string } };
+    expect(tokenBody.log.date).toBe("2026-07-01T00:00:00.000Z");
+
+    // AI toggleHabit at the exact same instant and timezone stores the exact same Date value
+    const tools = buildManagerTools({
+      source: "web",
+      createdProposals: [],
+      defaultCurrency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    const aiExecute = tools.toggleHabit.execute;
+    if (!aiExecute) throw new Error("toggleHabit execute handler missing");
+    await aiExecute({ itemId: "hab-ai" }, { toolCallId: "test-toggle", messages: [], context: {} });
+    const aiLog = habitLogs.find((l) => l.itemId === "hab-ai");
+    expect(aiLog).toBeDefined();
+    expect(aiLog!.date.toISOString()).toBe(webStoredDate);
+  });
+
+  it("POST with explicit YYYY-MM-DD stores UTC midnight regardless of process TZ and toggles idempotently", async () => {
+    const { post } = getHabitLogsHandlers();
+
+    process.env.TZ = "America/Los_Angeles";
+    const first = await post({
+      request: jsonRequest("http://localhost/api/items/hab-2/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-2" },
+    });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as { logged: boolean; log: { date: string } };
+    expect(firstBody.logged).toBe(true);
+    expect(firstBody.log.date).toBe("2026-07-01T00:00:00.000Z");
+    expect(habitLogs).toHaveLength(1);
+
+    // Second POST on same date under a different process TZ deletes (0 rows)
+    process.env.TZ = "Asia/Ho_Chi_Minh";
+    const second = await post({
+      request: jsonRequest("http://localhost/api/items/hab-2/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-2" },
+    });
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ logged: false });
+    expect(habitLogs).toHaveLength(0);
+
+    // Third POST recreates (1 row)
+    const third = await post({
+      request: jsonRequest("http://localhost/api/items/hab-2/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-2" },
+    });
+    expect(third.status).toBe(200);
+    const thirdBody = (await third.json()) as { logged: boolean; log: { date: string } };
+    expect(thirdBody.logged).toBe(true);
+    expect(thirdBody.log.date).toBe("2026-07-01T00:00:00.000Z");
+    expect(habitLogs).toHaveLength(1);
+  });
+
+  it("POST rejects invalid dates with 400 and creates no row", async () => {
+    const { post } = getHabitLogsHandlers();
+
+    for (const badDate of ["bad", "2026-07-01T00:00:00Z", "2026-13-01", "2026-02-31"]) {
+      const res = await post({
+        request: jsonRequest("http://localhost/api/items/hab-3/habit-logs", "POST", {
+          date: badDate,
+        }),
+        params: { id: "hab-3" },
+      });
+      expect(res.status).toBe(400);
+      expect(habitLogs).toHaveLength(0);
+    }
+  });
+
+  it("GET /api/preferences returns effective timezone and never exposes aiApiKey", async () => {
+    const { get } = getPreferencesHandlers();
+
+    // Unset timezone falls back to effective default (Asia/Ho_Chi_Minh)
+    settings.set(
+      "prefs-user-1",
+      JSON.stringify({ currency: "VND", aiApiKey: encryptSecret("sk-secret-key") }),
+    );
+    const defaultRes = await get({
+      request: jsonRequest("http://localhost/api/preferences", "GET"),
+    });
+    expect(defaultRes.status).toBe(200);
+    const defaultBody = (await defaultRes.json()) as Record<string, unknown>;
+    expect(defaultBody.timezone).toBe("Asia/Ho_Chi_Minh");
+    expect(defaultBody.hasApiKey).toBe(true);
+    expect("aiApiKey" in defaultBody).toBe(false);
+
+    // Saved valid timezone is returned directly
+    settings.set("prefs-user-1", JSON.stringify({ timezone: "America/Los_Angeles" }));
+    const savedRes = await get({
+      request: jsonRequest("http://localhost/api/preferences", "GET"),
+    });
+    expect(savedRes.status).toBe(200);
+    const savedBody = (await savedRes.json()) as Record<string, unknown>;
+    expect(savedBody.timezone).toBe("America/Los_Angeles");
+    expect("aiApiKey" in savedBody).toBe(false);
+  });
+
+  it("PATCH /api/preferences rejects invalid IANA timezones with 400 and accepts valid zones", async () => {
+    const { patch } = getPreferencesHandlers();
+
+    const invalidRes = await patch({
+      request: jsonRequest("http://localhost/api/preferences", "PATCH", {
+        timezone: "Mars/Base",
+      }),
+    });
+    expect(invalidRes.status).toBe(400);
+    expect(mockDb.setting.upsert).not.toHaveBeenCalled();
+
+    for (const tz of ["Asia/Ho_Chi_Minh", "America/Los_Angeles", "UTC"]) {
+      const okRes = await patch({
+        request: jsonRequest("http://localhost/api/preferences", "PATCH", { timezone: tz }),
+      });
+      expect(okRes.status).toBe(200);
+      const body = (await okRes.json()) as Record<string, unknown>;
+      expect(body.timezone).toBe(tz);
+      expect("aiApiKey" in body).toBe(false);
+    }
+
+    // Partial PATCH without timezone still returns effective timezone
+    settings.clear();
+    const partialRes = await patch({
+      request: jsonRequest("http://localhost/api/preferences", "PATCH", { currency: "USD" }),
+    });
+    expect(partialRes.status).toBe(200);
+    const partialBody = (await partialRes.json()) as Record<string, unknown>;
+    expect(partialBody.currency).toBe("USD");
+    expect(partialBody.timezone).toBe("Asia/Ho_Chi_Minh");
+  });
+});
