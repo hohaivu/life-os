@@ -1,9 +1,8 @@
 import { addDays, addMonths, addWeeks, addYears } from "date-fns";
 import type { PrismaClient } from "@prisma/client";
-import { getEffectiveTimezone } from "@/lib/ai/timezone";
+import { getEffectiveTimezone, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
-import { getLocalAnchorUtcDate } from "@/lib/services/life";
 
 export type RecurrencePeriod = "daily" | "weekly" | "monthly" | "yearly";
 
@@ -60,10 +59,8 @@ export function computeSevenDayConsistency(
 
   const loggedDays = new Set<string>();
   for (const raw of logDates) {
-    const d = raw instanceof Date ? raw : new Date(raw);
-    if (Number.isNaN(d.getTime())) continue;
-    const key = d.toISOString().slice(0, 10);
-    if (validDays.has(key)) {
+    const key = toStoredDateKey(raw);
+    if (key && validDays.has(key)) {
       loggedDays.add(key);
     }
   }

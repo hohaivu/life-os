@@ -23,7 +23,7 @@ import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { smartDate } from "@/lib/dates";
-import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
+import { formatDateKeyInTimezone, toStoredDateKey } from "@/lib/ai/timezone";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -47,10 +47,7 @@ function DashboardHabitRow({
   const toggleHabit = useToggleHabit();
 
   const logs: HabitLogDTO[] = data?.logs || [];
-  const doneToday = logs.some((l) => {
-    const d = new Date(l.date);
-    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === todayKey;
-  });
+  const doneToday = logs.some((l) => toStoredDateKey(l.date) === todayKey);
 
   function handleToggle(e: React.MouseEvent) {
     e.stopPropagation();

@@ -26,7 +26,7 @@ import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/con
 import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate, dateColor } from "@/lib/dates";
-import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, formatDateKeyInTimezone, toStoredDateKey } from "@/lib/ai/timezone";
 import { notify } from "@/lib/toast";
 import ReactMarkdown from "react-markdown";
 import {
@@ -1119,28 +1119,36 @@ interface HabitSectionProps {
   accentColor: string;
 }
 
+const UTC_DAY_LABEL_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+
 // ── Habit section with improved heatmap ──
 function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
   const { timezone } = useLifeOS();
   const toggle = useToggleHabit();
   const todayKey = formatDateKeyInTimezone(new Date(), timezone);
-  const anchorUtc = new Date(`${todayKey}T00:00:00.000Z`);
-  const doneToday = logs.some((l) => new Date(l.date).toISOString().slice(0, 10) === todayKey);
+  const anchorUtc = dateKeyToStoredDate(todayKey);
 
-  const days: Date[] = [];
+  const logSet = new Set<string>();
+  for (const l of logs) {
+    const key = toStoredDateKey(l.date);
+    if (key) logSet.add(key);
+  }
+  const doneToday = logSet.has(todayKey);
+
+  const days: Array<{ date: Date; key: string }> = [];
+  let doneCount = 0;
   for (let i = 34; i >= 0; i--) {
     const d = new Date(anchorUtc);
     d.setUTCDate(d.getUTCDate() - i);
-    days.push(d);
+    const key = d.toISOString().slice(0, 10);
+    if (logSet.has(key)) doneCount++;
+    days.push({ date: d, key });
   }
-  const logSet = new Set(logs.map((l) => new Date(l.date).toISOString().slice(0, 10)));
-  const doneCount = days.filter((d) => logSet.has(d.toISOString().slice(0, 10))).length;
-  const utcDayLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
 
   return (
     <div className="rounded-xl border border-border/50 bg-card/30 p-4">
@@ -1169,8 +1177,7 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
         className="grid grid-flow-col grid-rows-7 gap-1"
         style={{ gridAutoColumns: "minmax(0, 1fr)" }}
       >
-        {days.map((d) => {
-          const key = d.toISOString().slice(0, 10);
+        {days.map(({ date: d, key }) => {
           const done = logSet.has(key);
           const isToday = key === todayKey;
           return (
@@ -1179,7 +1186,7 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
               initial={{ scale: 0.8, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.2 }}
-              title={utcDayLabel.format(d)}
+              title={UTC_DAY_LABEL_FORMATTER.format(d)}
               className={cn(
                 "aspect-square rounded-sm transition-colors",
                 isToday && "ring-1 ring-offset-1 ring-offset-background",

@@ -1,10 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { loadDecryptedAiPreferences } from "@/lib/ai/provider";
-import { formatDateKeyInTimezone, getEffectiveTimezone } from "@/lib/ai/timezone";
+import {
+  dateKeyToStoredDate,
+  formatDateKeyInTimezone,
+  getEffectiveTimezone,
+  toStoredDateKey,
+} from "@/lib/ai/timezone";
 import { bad, ok, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/services/life";
 import { toggleHabitLogSchema } from "@/lib/validators";
 
 // GET /api/items/[id]/habit-logs

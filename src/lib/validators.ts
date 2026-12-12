@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidIanaTimezone } from "@/lib/ai/timezone";
 
 const ITEM_TYPE_VALUES = [
   "task",
@@ -169,15 +170,6 @@ export const createReviewSchema = z.object({
 });
 
 export const updateReviewSchema = createReviewSchema.partial();
-
-function isValidIanaTimezone(timeZone: string): boolean {
-  try {
-    Intl.DateTimeFormat("en-US", { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export const updatePreferencesSchema = z.object({
   aiEnabled: z.boolean().optional(),

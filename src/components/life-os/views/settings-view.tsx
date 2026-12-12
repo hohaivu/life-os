@@ -52,6 +52,11 @@ const AI_PROVIDERS = new Set<PreferencesDTO["aiProvider"]>([
 function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
   return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
 }
+
+const SUPPORTED_TIMEZONES: string[] =
+  typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
+    ? Intl.supportedValuesOf("timeZone")
+    : [];
 import QRCode from "qrcode";
 import { useTheme } from "@/components/theme-provider";
 import { requestNotificationPermission, sendNotification } from "../notifications";
@@ -81,20 +86,13 @@ export function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [prefs, setPrefs] = useState<PreferencesDTO | null>(null);
 
-  const supportedTimezones = useMemo(
-    () =>
-      typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
-        ? Intl.supportedValuesOf("timeZone")
-        : [],
-    [],
-  );
   const currentTimezone = prefs?.timezone || timezone;
   const timezoneOptions = useMemo(() => {
-    if (currentTimezone && !supportedTimezones.includes(currentTimezone)) {
-      return [currentTimezone, ...supportedTimezones];
+    if (currentTimezone && !SUPPORTED_TIMEZONES.includes(currentTimezone)) {
+      return [currentTimezone, ...SUPPORTED_TIMEZONES];
     }
-    return supportedTimezones;
-  }, [supportedTimezones, currentTimezone]);
+    return SUPPORTED_TIMEZONES;
+  }, [currentTimezone]);
 
   // 2FA
   const [twoFAEnabled, setTwoFAEnabled] = useState(false);

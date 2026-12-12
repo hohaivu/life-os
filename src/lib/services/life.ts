@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { parseItemMetadata } from "@/lib/api";
-import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
+import { getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
+export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
@@ -138,38 +139,6 @@ export async function requireCanonicalDomainId(domainKey: string): Promise<strin
 export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
   if (domainKey == null) return null;
   return requireCanonicalDomainId(domainKey);
-}
-
-/**
- * Convert a persisted HabitLog `date` (stored as UTC midnight `YYYY-MM-DDT00:00:00.000Z`)
- * back to its `YYYY-MM-DD` date key without timezone shifting.
- */
-export function toStoredDateKey(value: Date | string): string | null {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-/**
- * Convert a `YYYY-MM-DD` habit day key to its stored UTC midnight `Date`
- * (`YYYY-MM-DDT00:00:00.000Z`), independent of server process timezone.
- */
-export function dateKeyToStoredDate(key: string): Date {
-  return new Date(`${key}T00:00:00.000Z`);
-}
-
-/**
- * Anchor the user's local calendar day (`YYYY-MM-DD`) to UTC midnight so
- * HabitLog queries and 7-day consistency windows align with stored UTC date keys.
- */
-export function getLocalAnchorUtcDate(
-  now: Date,
-  timezone: string,
-): { todayKey: string; todayUtc: Date; sevenDayWindowStartUtc: Date } {
-  const todayKey = formatDateKeyInTimezone(now, timezone);
-  const todayUtc = dateKeyToStoredDate(todayKey);
-  const sevenDayWindowStartUtc = new Date(todayUtc.getTime() - 6 * 86400_000);
-  return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }
 
 const CONTACT_DATE_PREFIX_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].+)?$/;
