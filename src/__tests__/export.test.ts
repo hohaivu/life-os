@@ -55,6 +55,8 @@ function decimalLike(raw: string): { toString: () => string } {
 }
 
 describe("GET /api/export", () => {
+  const GET = getExportGetHandler();
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
@@ -71,7 +73,6 @@ describe("GET /api/export", () => {
   });
 
   it("returns 401 without auth and accepts API token auth", async () => {
-    const GET = getExportGetHandler();
     mockRequireAuth.mockResolvedValueOnce(null);
 
     const unauthReq = new Request("http://localhost/api/export?type=transactions");
@@ -99,14 +100,17 @@ describe("GET /api/export", () => {
   });
 
   it("returns 400 on unknown export type without querying the database", async () => {
-    const GET = getExportGetHandler();
-    const res = await GET({ request: new Request("http://localhost/api/export?type=bogus") });
+    for (const unknownType of ["bogus", "constructor"]) {
+      const res = await GET({
+        request: new Request(`http://localhost/api/export?type=${unknownType}`),
+      });
 
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({
-      error:
-        "Unknown export type. Use finance, reviews, items, transactions, accounts, budgets, memories, or actions.",
-    });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error:
+          "Unknown export type. Use finance, reviews, items, transactions, accounts, budgets, memories, or actions.",
+      });
+    }
     expect(mockDb.item.findMany).not.toHaveBeenCalled();
     expect(mockDb.review.findMany).not.toHaveBeenCalled();
     expect(mockDb.financeTransaction.findMany).not.toHaveBeenCalled();
@@ -117,7 +121,6 @@ describe("GET /api/export", () => {
   });
 
   it("exports transactions with Decimal string precision and CSV escaping", async () => {
-    const GET = getExportGetHandler();
     mockDb.financeTransaction.findMany.mockResolvedValueOnce([
       {
         id: "tx-1",
@@ -170,7 +173,6 @@ describe("GET /api/export", () => {
   });
 
   it("exports accounts with Decimal balance and CSV escaping", async () => {
-    const GET = getExportGetHandler();
     mockDb.financeAccount.findMany.mockResolvedValueOnce([
       {
         id: "acc-1",
@@ -199,7 +201,6 @@ describe("GET /api/export", () => {
   });
 
   it("exports budgets with Decimal limitAmount and CSV escaping", async () => {
-    const GET = getExportGetHandler();
     mockDb.financeBudget.findMany.mockResolvedValueOnce([
       {
         id: "b-1",
@@ -230,7 +231,6 @@ describe("GET /api/export", () => {
   });
 
   it("exports memories preserving zero confidence and full ISO UpdatedAt", async () => {
-    const GET = getExportGetHandler();
     mockDb.userMemory.findMany.mockResolvedValueOnce([
       {
         id: "m-1",
@@ -272,7 +272,6 @@ describe("GET /api/export", () => {
   });
 
   it("exports actions with full ISO timestamps and never exposes payload or channelRef", async () => {
-    const GET = getExportGetHandler();
     mockDb.pendingAction.findMany.mockResolvedValueOnce([
       {
         id: "act-1",
@@ -330,7 +329,6 @@ describe("GET /api/export", () => {
   });
 
   it("preserves exact output and headers for existing finance (and default), reviews, and items exports", async () => {
-    const GET = getExportGetHandler();
     const financeRecords = [
       {
         title: 'Rent, "June"',
