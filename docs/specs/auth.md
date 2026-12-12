@@ -23,8 +23,8 @@ The auth domain protects the life-os app. life-os is a single-user app for its o
 
 ## Entry points
 
-| Entry point                  | Code                                    | Purpose                                      |
-| ---------------------------- | --------------------------------------- | -------------------------------------------- |
-| `POST /api/auth/register`    | `src/routes/api/auth/register.ts`       | Creates the owner account once.              |
-| `POST /api/auth/login`       | `src/routes/api/auth/login.ts`          | Starts a session for the owner.              |
-| Route guard                  | `src/lib/auth-middleware.ts`            | Requires a session for app pages and APIs.   |
+| Entry point               | Code                              | Purpose                                    |
+| ------------------------- | --------------------------------- | ------------------------------------------ |
+| `POST /api/auth/register` | `src/routes/api/auth/register.ts` | Creates the owner account once.            |
+| `POST /api/auth/login`    | `src/routes/api/auth/login.ts`    | Starts a session for the owner.            |
+| Route guard               | `src/lib/auth-middleware.ts`      | Requires a session for app pages and APIs. |
