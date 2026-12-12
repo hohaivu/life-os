@@ -9,6 +9,11 @@ export const Route = createFileRoute("/api/auth/register")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const userCount = await db.user.count();
+        if (userCount > 0) {
+          return bad("Registration is closed", 403);
+        }
+
         const parsed = await parseValidatedBody(request, registerSchema);
         if (!parsed.success) {
           return bad(parsed.error);
