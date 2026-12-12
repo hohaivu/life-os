@@ -180,12 +180,18 @@ export function DashboardView() {
     (s, b) => s + (b.remaining || 0),
     0,
   );
-  const financePulseText =
+  const financeCur = financeSummary?.currency || currency;
+  const fixedMonthly = financeSummary?.totals.fixedMonthly ?? 0;
+  const baseFinancePulse =
     totalBudgetLimit > 0
-      ? `${formatCurrency(totalBudgetRemaining, financeSummary?.currency || currency)} left`
+      ? `${formatCurrency(totalBudgetRemaining, financeCur)} left`
       : financeSummary
-        ? `${formatCurrency(financeSummary.totals.expense, financeSummary.currency || currency)} spent`
+        ? `${formatCurrency(financeSummary.totals.expense, financeCur)} spent`
         : "Monthly view";
+  const financePulseText =
+    financeSummary && fixedMonthly > 0
+      ? `${baseFinancePulse} · ${formatCurrency(fixedMonthly, financeCur)} fixed/mo`
+      : baseFinancePulse;
 
   function handleSnoozeTomorrow(task: ItemDTO) {
     const tomorrow = new Date(
@@ -577,7 +583,10 @@ export function DashboardView() {
                       </span>
                       <span className="truncate text-xs font-semibold">{d.short}</span>
                     </div>
-                    <p className="mt-1.5 truncate text-[11px] font-medium tabular-nums text-muted-foreground">
+                    <p
+                      title={isFinance ? financePulseText : undefined}
+                      className="mt-1.5 truncate text-[11px] font-medium tabular-nums text-muted-foreground"
+                    >
                       {isFinance ? financePulseText : `${count} active items`}
                     </p>
                   </button>

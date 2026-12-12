@@ -152,3 +152,102 @@ export function payInstallment(
     status: nextState.finished ? "done" : "active",
   };
 }
+
+/** Parse a YYYY-MM-DD date input (at UTC noon) or ISO timestamp into an ISO string. */
+export function parseDateInputToIso(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date.toISOString();
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/** Compute the prefilled monthly installment input unless the user already edited it. */
+export function nextPrefilledInstallmentAmount(params: {
+  total: number;
+  months: number;
+  currency?: string;
+  currentAmountInput: string;
+  userEditedAmount: boolean;
+}): string {
+  if (params.userEditedAmount) return params.currentAmountInput;
+  const prefill = defaultInstallmentAmount(params.total, params.months, params.currency);
+  return prefill > 0 ? String(prefill) : "";
+}
+
+export interface InstallmentFormDraft {
+  title: string;
+  provider: string;
+  total: string;
+  months: string;
+  amount: string;
+  startDate: string;
+  paidCount: string;
+}
+
+export interface ParsedInstallmentForm {
+  title: string;
+  provider: string;
+  total: number;
+  months: number;
+  amount: number;
+  paidCount: number;
+  startDate: string;
+}
+
+export function parseFinanceInputNumber(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  return Number(trimmed.replace(/[,\s]/g, ""));
+}
+
+/** Validate and normalize create/edit form inputs for an installment commitment. */
+export function parseInstallmentForm(
+  draft: InstallmentFormDraft,
+  currency = "VND",
+  allowDefaultAmount = false,
+): { ok: true; value: ParsedInstallmentForm } | { ok: false; error: string } {
+  const title = draft.title.trim();
+  const provider = draft.provider.trim();
+  const total = parseFinanceInputNumber(draft.total);
+  const months = parseFinanceInputNumber(draft.months);
+  const amount =
+    allowDefaultAmount && !draft.amount.trim()
+      ? defaultInstallmentAmount(total, months, currency)
+      : parseFinanceInputNumber(draft.amount);
+  const paidCount = draft.paidCount.trim() ? parseFinanceInputNumber(draft.paidCount) : 0;
+  const startDate = parseDateInputToIso(draft.startDate);
+
+  if (!title) return { ok: false, error: "Nhập tên khoản trả góp" };
+  if (!Number.isFinite(total) || total <= 0) return { ok: false, error: "Nhập tổng tiền hợp lệ" };
+  if (!Number.isInteger(months) || months < 1) {
+    return { ok: false, error: "Số tháng phải là số nguyên từ 1 trở lên" };
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: "Nhập số tiền mỗi tháng hợp lệ" };
+  }
+  if (!Number.isInteger(paidCount) || paidCount < 0 || paidCount > months) {
+    return { ok: false, error: `Số kỳ đã trả phải từ 0 đến ${months}` };
+  }
+  if (!startDate) return { ok: false, error: "Chọn ngày bắt đầu hợp lệ" };
+
+  return {
+    ok: true,
+    value: { title, provider, total, months, amount, paidCount, startDate },
+  };
+}

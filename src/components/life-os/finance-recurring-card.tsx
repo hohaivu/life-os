@@ -1,14 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import {
-  useCreateFinanceTransaction,
-  useDeleteFinanceTransaction,
-  useUpdateFinanceTransaction,
-  type FinanceSubscriptionItem,
-} from "@/lib/hooks";
+import { format } from "date-fns";
+import { useCreateItem, useUpdateItem, type FinanceSubscriptionItem } from "@/lib/hooks";
 import { formatCurrency } from "@/lib/currency";
+import { fmtDate } from "@/lib/dates";
+import { parseDateInputToIso } from "@/lib/finance-commitments";
 import { notify } from "@/lib/toast";
+import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { Button } from "@/components/ui/button";
@@ -41,20 +40,29 @@ const CYCLE_LABELS: Record<RecurringRule, string> = {
   yearly: "Hàng năm",
 };
 
+function todayInput(): string {
+  return format(new Date(), "yyyy-MM-dd");
+}
+
+function parseAmountInput(raw: string): number {
+  return Number(raw.replace(/[,\s]/g, ""));
+}
+
 interface FinanceRecurringCardProps {
   subscriptions: FinanceSubscriptionItem[];
+  financeItems?: ItemDTO[];
   displayCurrency: "VND" | "USD";
-  defaultOccurredAt: string;
+  domainId?: string;
 }
 
 export function FinanceRecurringCard({
   subscriptions,
+  financeItems = [],
   displayCurrency,
-  defaultOccurredAt,
+  domainId,
 }: FinanceRecurringCardProps) {
-  const createTx = useCreateFinanceTransaction();
-  const updateTx = useUpdateFinanceTransaction();
-  const deleteTx = useDeleteFinanceTransaction();
+  const createItem = useCreateItem();
+  const updateItem = useUpdateItem();
 
   // Create form state
   const [createOpen, setCreateOpen] = useState(false);
@@ -62,6 +70,7 @@ export function FinanceRecurringCard({
   const [newCategory, setNewCategory] = useState("Hóa đơn");
   const [newAmount, setNewAmount] = useState("");
   const [newRule, setNewRule] = useState<RecurringRule>("monthly");
+  const [newDueDate, setNewDueDate] = useState(todayInput);
 
   // Inline edit state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -69,6 +78,7 @@ export function FinanceRecurringCard({
   const [editCategory, setEditCategory] = useState("");
   const [editAmount, setEditAmount] = useState("");
   const [editRule, setEditRule] = useState<RecurringRule>("monthly");
+  const [editDueDate, setEditDueDate] = useState("");
 
   const totalMonthlySubs = subscriptions.reduce(
     (sum, sub) => sum + (sub.monthlyEquivalent || 0),
@@ -76,11 +86,26 @@ export function FinanceRecurringCard({
   );
   const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
+  function getExistingMeta(subId: string): ItemMetadata {
+    const existingItem = financeItems.find((item) => item.id === subId);
+    return existingItem?.metadata ? { ...existingItem.metadata } : {};
+  }
+
+  function resetCreateForm() {
+    setNewTitle("");
+    setNewCategory("Hóa đơn");
+    setNewAmount("");
+    setNewRule("monthly");
+    setNewDueDate(todayInput());
+  }
+
   async function handleCreateRecurring(e: React.FormEvent) {
     e.preventDefault();
     const title = newTitle.trim();
     const category = newCategory.trim() || "Hóa đơn";
-    const amount = Number(newAmount.replace(/[,\s]/g, ""));
+    const amount = parseAmountInput(newAmount);
+    const trimmedDueDate = newDueDate.trim();
+    const dueDate = trimmedDueDate ? parseDateInputToIso(trimmedDueDate) : null;
 
     if (!title) {
       notify.error("Nhập tên khoản chi định kỳ");
@@ -90,20 +115,27 @@ export function FinanceRecurringCard({
       notify.error("Nhập số tiền hợp lệ");
       return;
     }
+    if (trimmedDueDate && !dueDate) {
+      notify.error("Ngày kỳ tới không hợp lệ");
+      return;
+    }
 
     try {
-      await createTx.mutateAsync({
-        kind: "expense",
-        amount,
-        currency: displayCurrency,
-        category,
-        note: title,
-        recurringRule: newRule,
-        occurredAt: defaultOccurredAt,
+      await createItem.mutateAsync({
+        type: "finance",
+        title,
+        status: "active",
+        ...(domainId ? { domainId } : {}),
+        ...(dueDate ? { dueDate } : {}),
+        metadata: {
+          kind: "subscription",
+          amount,
+          currency: displayCurrency,
+          recurring: newRule,
+          category,
+        },
       });
-      setNewTitle("");
-      setNewAmount("");
-      setNewRule("monthly");
+      resetCreateForm();
       setCreateOpen(false);
       notify.success("Đã thêm chi phí định kỳ", title);
     } catch (err) {
@@ -113,8 +145,10 @@ export function FinanceRecurringCard({
 
   async function handleSaveEdit(sub: FinanceSubscriptionItem) {
     const title = editTitle.trim();
-    const category = editCategory.trim() || sub.category;
-    const amount = Number(editAmount.replace(/[,\s]/g, ""));
+    const category = editCategory.trim() || sub.category || "Hóa đơn";
+    const amount = parseAmountInput(editAmount);
+    const trimmedDueDate = editDueDate.trim();
+    const parsedDueDate = trimmedDueDate ? parseDateInputToIso(trimmedDueDate) : null;
 
     if (!title) {
       notify.error("Nhập tên khoản chi định kỳ");
@@ -124,14 +158,27 @@ export function FinanceRecurringCard({
       notify.error("Nhập số tiền hợp lệ");
       return;
     }
+    if (trimmedDueDate && !parsedDueDate) {
+      notify.error("Ngày kỳ tới không hợp lệ");
+      return;
+    }
+
+    const existingMeta = getExistingMeta(sub.id);
+    const subCurrency = sub.currency || displayCurrency;
 
     try {
-      await updateTx.mutateAsync({
+      await updateItem.mutateAsync({
         id: sub.id,
-        note: title,
-        category,
-        amount,
-        recurringRule: editRule,
+        title,
+        dueDate: trimmedDueDate ? parsedDueDate : null,
+        metadata: {
+          ...existingMeta,
+          kind: "subscription",
+          amount,
+          currency: subCurrency,
+          recurring: editRule,
+          category,
+        },
       });
       setEditingId(null);
       notify.success("Đã cập nhật chi phí định kỳ", title);
@@ -140,13 +187,13 @@ export function FinanceRecurringCard({
     }
   }
 
-  async function handleDeleteRecurring(sub: FinanceSubscriptionItem) {
+  async function handleArchiveRecurring(sub: FinanceSubscriptionItem) {
     try {
-      await deleteTx.mutateAsync(sub.id);
+      await updateItem.mutateAsync({ id: sub.id, status: "archived" });
       if (editingId === sub.id) setEditingId(null);
-      notify.success("Đã xóa chi phí định kỳ", sub.title);
+      notify.success("Đã lưu trữ chi phí định kỳ", sub.title);
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Không thể xóa chi phí định kỳ");
+      notify.error(err instanceof Error ? err.message : "Không thể lưu trữ chi phí định kỳ");
     }
   }
 
@@ -163,7 +210,12 @@ export function FinanceRecurringCard({
             size="sm"
             variant="outline"
             className="h-7 gap-1 px-2 text-xs"
-            onClick={() => setCreateOpen((v) => !v)}
+            onClick={() => {
+              setCreateOpen((open) => {
+                if (!open) setNewDueDate(todayInput());
+                return !open;
+              });
+            }}
           >
             <Icon name="Plus" className="h-3 w-3" />
             Thêm
@@ -200,23 +252,41 @@ export function FinanceRecurringCard({
               className="h-8 text-xs"
             />
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <Select value={newRule} onValueChange={(v) => setNewRule(v as RecurringRule)}>
-              <SelectTrigger className="h-8 flex-1 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="monthly">Hàng tháng</SelectItem>
-                <SelectItem value="yearly">Hàng năm</SelectItem>
-                <SelectItem value="weekly">Hàng tuần</SelectItem>
-                <SelectItem value="daily">Hàng ngày</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <span className="block text-[10px] text-muted-foreground">Chu kỳ</span>
+              <Select value={newRule} onValueChange={(v) => setNewRule(v as RecurringRule)}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="monthly">Hàng tháng</SelectItem>
+                  <SelectItem value="yearly">Hàng năm</SelectItem>
+                  <SelectItem value="weekly">Hàng tuần</SelectItem>
+                  <SelectItem value="daily">Hàng ngày</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <span className="block text-[10px] text-muted-foreground">Kỳ tới</span>
+              <Input
+                type="date"
+                value={newDueDate}
+                onChange={(e) => setNewDueDate(e.target.value)}
+                aria-label="Kỳ tới"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-1.5">
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => setCreateOpen(false)}
+              onClick={() => {
+                resetCreateForm();
+                setCreateOpen(false);
+              }}
               className="h-8 px-2 text-xs"
             >
               Hủy
@@ -224,7 +294,7 @@ export function FinanceRecurringCard({
             <Button
               type="submit"
               size="sm"
-              disabled={createTx.isPending}
+              disabled={createItem.isPending}
               className="h-8 px-3 text-xs"
             >
               Lưu
@@ -244,6 +314,8 @@ export function FinanceRecurringCard({
             const isEditing = editingId === sub.id;
             const cycleLabel =
               CYCLE_LABELS[sub.recurringRule as RecurringRule] || sub.recurringRule;
+            const subCurrency = sub.currency || displayCurrency;
+            const nextDueLabel = sub.dueDate ? fmtDate(sub.dueDate, "dd/MM") : "";
 
             if (isEditing) {
               return (
@@ -275,18 +347,36 @@ export function FinanceRecurringCard({
                       className="h-7 text-xs"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-1.5">
-                    <Select value={editRule} onValueChange={(v) => setEditRule(v as RecurringRule)}>
-                      <SelectTrigger className="h-7 flex-1 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="monthly">Hàng tháng</SelectItem>
-                        <SelectItem value="yearly">Hàng năm</SelectItem>
-                        <SelectItem value="weekly">Hàng tuần</SelectItem>
-                        <SelectItem value="daily">Hàng ngày</SelectItem>
-                      </SelectContent>
-                    </Select>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="space-y-0.5">
+                      <span className="block text-[10px] text-muted-foreground">Chu kỳ</span>
+                      <Select
+                        value={editRule}
+                        onValueChange={(v) => setEditRule(v as RecurringRule)}
+                      >
+                        <SelectTrigger className="h-7 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="monthly">Hàng tháng</SelectItem>
+                          <SelectItem value="yearly">Hàng năm</SelectItem>
+                          <SelectItem value="weekly">Hàng tuần</SelectItem>
+                          <SelectItem value="daily">Hàng ngày</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-0.5">
+                      <span className="block text-[10px] text-muted-foreground">Kỳ tới</span>
+                      <Input
+                        type="date"
+                        value={editDueDate}
+                        onChange={(e) => setEditDueDate(e.target.value)}
+                        aria-label="Kỳ tới"
+                        className="h-7 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-1.5">
                     <Button
                       size="sm"
                       variant="ghost"
@@ -297,7 +387,7 @@ export function FinanceRecurringCard({
                     </Button>
                     <Button
                       size="sm"
-                      disabled={updateTx.isPending}
+                      disabled={updateItem.isPending}
                       onClick={() => handleSaveEdit(sub)}
                       className="h-7 px-2.5 text-xs"
                     >
@@ -317,16 +407,17 @@ export function FinanceRecurringCard({
                   <p className="truncate font-medium">{sub.title}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {sub.category} · {cycleLabel}
+                    {nextDueLabel ? ` · Kỳ tới: ${nextDueLabel}` : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="text-right">
                     <p className="font-semibold tabular-nums">
-                      {formatCurrency(sub.monthlyEquivalent, displayCurrency)}/mo
+                      {formatCurrency(sub.monthlyEquivalent, subCurrency)}/mo
                     </p>
                     {sub.recurringRule !== "monthly" && (
                       <p className="text-[10px] tabular-nums text-muted-foreground">
-                        ({formatCurrency(sub.amount, displayCurrency)})
+                        ({formatCurrency(sub.amount, subCurrency)})
                       </p>
                     )}
                   </div>
@@ -338,6 +429,7 @@ export function FinanceRecurringCard({
                       setEditCategory(sub.category);
                       setEditAmount(String(sub.amount));
                       setEditRule((sub.recurringRule as RecurringRule) || "monthly");
+                      setEditDueDate(sub.dueDate ? fmtDate(sub.dueDate, "yyyy-MM-dd") : "");
                     }}
                     aria-label={`Edit recurring ${sub.title}`}
                     className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
@@ -348,7 +440,7 @@ export function FinanceRecurringCard({
                     <AlertDialogTrigger asChild>
                       <button
                         type="button"
-                        disabled={deleteTx.isPending}
+                        disabled={updateItem.isPending}
                         aria-label={`Delete recurring ${sub.title}`}
                         className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-rose-500"
                       >
@@ -357,16 +449,16 @@ export function FinanceRecurringCard({
                     </AlertDialogTrigger>
                     <AlertDialogContent>
                       <AlertDialogHeader>
-                        <AlertDialogTitle>Xóa chi phí định kỳ?</AlertDialogTitle>
+                        <AlertDialogTitle>Lưu trữ chi phí định kỳ?</AlertDialogTitle>
                         <AlertDialogDescription>
-                          Khoản chi &ldquo;{sub.title}&rdquo; sẽ bị xóa khỏi danh sách chi phí định
-                          kỳ và tổng chi tháng này.
+                          Khoản chi &ldquo;{sub.title}&rdquo; sẽ được ẩn khỏi danh sách chi phí định
+                          kỳ và tổng cố định hàng tháng.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter>
                         <AlertDialogCancel>Hủy</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => handleDeleteRecurring(sub)}>
-                          Xóa
+                        <AlertDialogAction onClick={() => handleArchiveRecurring(sub)}>
+                          Xác nhận xóa
                         </AlertDialogAction>
                       </AlertDialogFooter>
                     </AlertDialogContent>

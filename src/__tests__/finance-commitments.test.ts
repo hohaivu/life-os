@@ -5,6 +5,9 @@ import {
   installmentState,
   isInstallmentMeta,
   isSubscriptionMeta,
+  nextPrefilledInstallmentAmount,
+  parseDateInputToIso,
+  parseInstallmentForm,
   payInstallment,
 } from "@/lib/finance-commitments";
 import type { FinanceMetadata } from "@/types/life-os";
@@ -167,5 +170,127 @@ describe("finance commitments domain helpers", () => {
 
     expect(originalSnapshot.paidCount).toBe(0);
     expect(() => payInstallment(meta, startDate)).toThrow("Installment already fully paid.");
+  });
+
+  it("parses YYYY-MM-DD date inputs at UTC noon and rejects invalid or empty dates", () => {
+    expect(parseDateInputToIso("2026-12-15")).toBe("2026-12-15T12:00:00.000Z");
+    expect(parseDateInputToIso("2026-02-31")).toBeNull();
+    expect(parseDateInputToIso("")).toBeNull();
+    expect(parseDateInputToIso("   ")).toBeNull();
+    expect(parseDateInputToIso(null)).toBeNull();
+    expect(parseDateInputToIso("2026-06-01T08:30:00.000Z")).toBe("2026-06-01T08:30:00.000Z");
+  });
+
+  it("prefills monthly installment amount until user edits it, then preserves user override", () => {
+    expect(
+      nextPrefilledInstallmentAmount({
+        total: 12_000_000,
+        months: 12,
+        currency: "VND",
+        currentAmountInput: "",
+        userEditedAmount: false,
+      }),
+    ).toBe("1000000");
+
+    expect(
+      nextPrefilledInstallmentAmount({
+        total: 15_000_000,
+        months: 10,
+        currency: "VND",
+        currentAmountInput: "1000000",
+        userEditedAmount: false,
+      }),
+    ).toBe("1500000");
+
+    expect(
+      nextPrefilledInstallmentAmount({
+        total: 15_000_000,
+        months: 10,
+        currency: "VND",
+        currentAmountInput: "1600000",
+        userEditedAmount: true,
+      }),
+    ).toBe("1600000");
+
+    expect(
+      nextPrefilledInstallmentAmount({
+        total: 0,
+        months: 12,
+        currency: "VND",
+        currentAmountInput: "",
+        userEditedAmount: false,
+      }),
+    ).toBe("");
+
+    expect(
+      nextPrefilledInstallmentAmount({
+        total: 12_000_000,
+        months: 0,
+        currency: "VND",
+        currentAmountInput: "",
+        userEditedAmount: false,
+      }),
+    ).toBe("");
+  });
+
+  it("validates and parses installment form drafts with default amount fallback and bounds", () => {
+    expect(
+      parseInstallmentForm(
+        {
+          title: "  MacBook Pro  ",
+          provider: "  Thẻ tín dụng ",
+          total: "12 000 000",
+          months: "12",
+          amount: "",
+          startDate: "2026-12-12",
+          paidCount: "",
+        },
+        "VND",
+        true,
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        title: "MacBook Pro",
+        provider: "Thẻ tín dụng",
+        total: 12_000_000,
+        months: 12,
+        amount: 1_000_000,
+        paidCount: 0,
+        startDate: "2026-12-12T12:00:00.000Z",
+      },
+    });
+
+    expect(
+      parseInstallmentForm(
+        {
+          title: "Phone",
+          provider: "",
+          total: "1000",
+          months: "10",
+          amount: "110",
+          startDate: "2026-12-12",
+          paidCount: "11",
+        },
+        "USD",
+        false,
+      ).ok,
+    ).toBe(false);
+
+    expect(
+      parseInstallmentForm(
+        {
+          title: "Phone",
+          provider: "",
+          total: "1000",
+          months: "10",
+          amount: "",
+          startDate: "2026-12-12",
+          paidCount: "0",
+        },
+        "USD",
+        false,
+      ).ok,
+    ).toBe(false);
   });
 });
