@@ -189,7 +189,7 @@ function registerManagerTool(server: McpServer, name: string, managerTool: Manag
 function buildServerInstructions(opts: LifeOsMcpServerOptions): string {
   return [
     `Life OS MCP Server (default currency: ${opts.defaultCurrency}, timezone: ${opts.timezone}).`,
-    "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, savings goals).",
+    "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, installments, savings goals).",
     "Supported currencies are `VND` and `USD`.",
     "For full CRUD/metadata operations across items and projects, prefer the dedicated tools: `manageHabit` (plus `toggleHabit` for check-ins/values), `manageJournal` (full content, mood, append), `manageSymptom` (severity 1-5, timestamp), `manageContact` (relationship cadence, overdue follow-ups, `log_contact`), `manageTask` (get details, update, reopen, archive), `manageItem` (goal, milestone, note, idea, bookmark: get with content, create, update, complete milestones, archive), and `manageProject` (projects: get, create, update status/progress/dates/domain; archive via status `archived`).",
     'HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: "pending"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.',
@@ -220,7 +220,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     "getFinanceSummary",
     {
       description:
-        "Fetch the monthly finance summary (income, expense, saving, net, budgets, subscriptions, savings goals, and accounts) in VND or USD.",
+        "Fetch the monthly finance summary (income, expense, saving, net, fixedMonthly, budgets, subscriptions, installments, savings goals, and accounts) in VND or USD.",
       inputSchema: z.object({
         month: z
           .string()
@@ -308,7 +308,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     {
       title: "Monthly Finance Summary",
       description:
-        "Current month's income, expenses, savings, category budgets, subscriptions, savings goals, and accounts.",
+        "Current month's income, expenses, savings, fixed monthly total, category budgets, subscriptions, installments, savings goals, and accounts.",
       mimeType: "application/json",
     },
     async (uri) => formatResourceJsonResult(uri, await queryFinanceSummary()),

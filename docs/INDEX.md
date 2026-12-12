@@ -1,0 +1,9 @@
+# Documentation index
+
+| Domain  | Spec file               | Key code paths                                                                                                                                                                                                                | Summary                                                                      |
+| ------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Finance | `docs/specs/finance.md` | `src/lib/services/finance.ts`, `src/lib/services/finance-installments.ts`, `src/lib/finance-commitments.ts`, `src/lib/ai/finance-tools.ts`, `src/lib/ai/tools.ts`, `src/lib/services/scheduler.ts`, `src/routes/api/finance/` | Monthly money summary, savings goals, fixed subscriptions, and installments. |
+
+## Active decisions
+
+- `docs/decisions/2026-12-12-finance-commitments-as-item-metadata.md`: subscriptions and installments are finance Item metadata, not Prisma tables.

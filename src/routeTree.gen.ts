@@ -71,6 +71,7 @@ import { Route as ApiIntegrationsGoogleSyncRouteImport } from './routes/api/inte
 import { Route as ApiItemsIdIndexRouteImport } from './routes/api/items/$id/index'
 import { Route as ApiItemsIdHabitLogsRouteImport } from './routes/api/items/$id/habit-logs'
 import { Route as ApiItemsIdLinksRouteImport } from './routes/api/items/$id/links'
+import { Route as ApiFinanceInstallmentsIdPayRouteImport } from './routes/api/finance/installments/$id/pay'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -389,6 +390,12 @@ const ApiItemsIdLinksRoute = ApiItemsIdLinksRouteImport.update({
   path: '/api/items/$id/links',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFinanceInstallmentsIdPayRoute =
+  ApiFinanceInstallmentsIdPayRouteImport.update({
+    id: '/api/finance/installments/$id/pay',
+    path: '/api/finance/installments/$id/pay',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -453,6 +460,7 @@ export interface FileRoutesByFullPath {
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
   '/api/finance/transactions/': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id/': typeof ApiItemsIdIndexRoute
+  '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -517,6 +525,7 @@ export interface FileRoutesByTo {
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
   '/api/finance/transactions': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id': typeof ApiItemsIdIndexRoute
+  '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -582,6 +591,7 @@ export interface FileRoutesById {
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
   '/api/finance/transactions/': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id/': typeof ApiItemsIdIndexRoute
+  '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -648,6 +658,7 @@ export interface FileRouteTypes {
     | '/api/items/$id/links'
     | '/api/finance/transactions/'
     | '/api/items/$id/'
+    | '/api/finance/installments/$id/pay'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -712,6 +723,7 @@ export interface FileRouteTypes {
     | '/api/items/$id/links'
     | '/api/finance/transactions'
     | '/api/items/$id'
+    | '/api/finance/installments/$id/pay'
   id:
     | '__root__'
     | '/'
@@ -776,6 +788,7 @@ export interface FileRouteTypes {
     | '/api/items/$id/links'
     | '/api/finance/transactions/'
     | '/api/items/$id/'
+    | '/api/finance/installments/$id/pay'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -841,6 +854,7 @@ export interface RootRouteChildren {
   ApiItemsIdLinksRoute: typeof ApiItemsIdLinksRoute
   ApiFinanceTransactionsIndexRoute: typeof ApiFinanceTransactionsIndexRoute
   ApiItemsIdIndexRoute: typeof ApiItemsIdIndexRoute
+  ApiFinanceInstallmentsIdPayRoute: typeof ApiFinanceInstallmentsIdPayRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1279,6 +1293,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiItemsIdLinksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/finance/installments/$id/pay': {
+      id: '/api/finance/installments/$id/pay'
+      path: '/api/finance/installments/$id/pay'
+      fullPath: '/api/finance/installments/$id/pay'
+      preLoaderRoute: typeof ApiFinanceInstallmentsIdPayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1345,6 +1366,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiItemsIdLinksRoute: ApiItemsIdLinksRoute,
   ApiFinanceTransactionsIndexRoute: ApiFinanceTransactionsIndexRoute,
   ApiItemsIdIndexRoute: ApiItemsIdIndexRoute,
+  ApiFinanceInstallmentsIdPayRoute: ApiFinanceInstallmentsIdPayRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

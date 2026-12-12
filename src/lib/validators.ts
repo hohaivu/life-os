@@ -67,6 +67,10 @@ export const itemMetadataSchema = z.object({
   recurring: z.string().optional(),
   subscription: z.boolean().optional(),
   current: z.number().optional(),
+  total: z.number().optional(),
+  months: z.number().optional(),
+  paidCount: z.number().optional(),
+  provider: z.string().nullable().optional(),
   author: z.string().optional(),
   medium: z.string().optional(),
   status: z.string().optional(),
@@ -291,6 +295,12 @@ export const createFinanceAccountSchema = z.object({
   currency: z.enum(["VND", "USD"]).default("VND"),
 });
 
+export const payInstallmentSchema = z.object({
+  logTransaction: z.boolean().optional(),
+  occurredAt: z.string().optional(),
+  expectedPaidCount: z.number().int().min(0).optional(),
+});
+
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;
@@ -305,6 +315,7 @@ export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransact
 export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionSchema>;
 export type UpsertFinanceBudgetInput = z.infer<typeof upsertFinanceBudgetSchema>;
 export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountSchema>;
+export type PayInstallmentInput = z.infer<typeof payInstallmentSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
 

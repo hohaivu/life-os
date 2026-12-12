@@ -1,0 +1,355 @@
+import type { FinanceMetadata } from "@/types/life-os";
+
+/** Maximum absolute amount supported by Prisma `@db.Decimal(14, 2)` finance columns. */
+export const MAX_FINANCE_DECIMAL_AMOUNT = 999_999_999_999.99;
+
+export const INSTALLMENT_AMOUNT_PRECISION_ERROR =
+  "Installment 'amount' must have at most 2 decimal places.";
+
+/** Whether a numeric amount fits the two-decimal scale of Prisma `@db.Decimal(14, 2)`. */
+export function hasLedgerDecimalPrecision(value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  if (Number.isInteger(value)) return true;
+  const str = Math.abs(value).toString();
+  if (str.includes("e") || str.includes("E")) return false;
+  const dot = str.indexOf(".");
+  return dot === -1 || str.length - dot - 1 <= 2;
+}
+
+export interface FinanceAmountInputConstraints {
+  min: string;
+  step: string;
+  inputMode: "numeric" | "decimal";
+}
+
+export function financeAmountInputConstraints(currency: string): FinanceAmountInputConstraints {
+  return currency.trim().toUpperCase() === "VND"
+    ? { min: "1", step: "1", inputMode: "numeric" }
+    : { min: "0.01", step: "0.01", inputMode: "decimal" };
+}
+
+export function addUtcMonths(date: Date, months: number): Date {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const totalMonths = year * 12 + month + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTargetMonth);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+      date.getUTCMilliseconds(),
+    ),
+  );
+}
+
+export type FinanceNumericInput = number | string | { toNumber(): number } | null | undefined;
+
+export function toFinanceNumber(value: FinanceNumericInput): number {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : 0;
+  }
+  if (typeof value === "string") {
+    const parsed = Number(value.trim());
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    "toNumber" in value &&
+    typeof value.toNumber === "function"
+  ) {
+    const parsed = value.toNumber();
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const coerced = Number(value);
+  return Number.isFinite(coerced) ? coerced : 0;
+}
+
+export function roundCurrency(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function resolveFinanceCurrency(
+  meta: FinanceMetadata | null | undefined,
+  fallback = "VND",
+): string {
+  return typeof meta?.currency === "string" && meta.currency.trim()
+    ? meta.currency.trim()
+    : fallback;
+}
+
+export function normalizeMonthlyEquivalent(amount: number, recurringRule?: string | null): number {
+  const safeAmount = toFinanceNumber(amount);
+  if (safeAmount <= 0 || !recurringRule) return 0;
+
+  switch (recurringRule.trim().toLowerCase()) {
+    case "daily":
+      return roundCurrency(safeAmount * 30);
+    case "weekly":
+      return roundCurrency(safeAmount * 4.33);
+    case "monthly":
+      return roundCurrency(safeAmount);
+    case "yearly":
+      return roundCurrency(safeAmount / 12);
+    default:
+      return 0;
+  }
+}
+
+export function isSubscriptionMeta(meta: FinanceMetadata | null | undefined): boolean {
+  if (!meta) return false;
+  if (meta.kind === "subscription") return true;
+  if (meta.subscription === true && typeof meta.recurring === "string") {
+    const normalized = meta.recurring.trim().toLowerCase();
+    return normalized.length > 0 && normalized !== "one-time";
+  }
+  return false;
+}
+
+export function isInstallmentMeta(meta: FinanceMetadata | null | undefined): boolean {
+  return Boolean(meta && meta.kind === "installment");
+}
+
+export function defaultInstallmentAmount(total: number, months: number, currency = "VND"): number {
+  const safeTotal = toFinanceNumber(total);
+  const safeMonths = toFinanceNumber(months);
+  if (safeTotal <= 0 || safeMonths <= 0) return 0;
+  const raw = safeTotal / safeMonths;
+  return currency.trim().toUpperCase() === "VND" ? Math.round(raw) : roundCurrency(raw);
+}
+
+function parseDateOrNull(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export interface InstallmentState {
+  total: number;
+  months: number;
+  paidCount: number;
+  remainingCount: number;
+  monthlyAmount: number;
+  remainingAmount: number;
+  nextDueDate: Date | null;
+  finished: boolean;
+}
+
+export function installmentState(
+  meta: FinanceMetadata | null | undefined,
+  startDate?: Date | string | null,
+): InstallmentState {
+  const total = Math.max(0, toFinanceNumber(meta?.total));
+  const months = Math.max(0, Math.floor(toFinanceNumber(meta?.months)));
+  const rawPaidCount = Math.floor(toFinanceNumber(meta?.paidCount));
+  const paidCount = Math.min(months, Math.max(0, rawPaidCount));
+  const remainingCount = months - paidCount;
+  const finished = months === 0 || paidCount >= months;
+
+  const currency = resolveFinanceCurrency(meta);
+  const explicitAmount = toFinanceNumber(meta?.amount);
+  const monthlyAmount =
+    explicitAmount > 0 ? explicitAmount : defaultInstallmentAmount(total, months, currency);
+  const remainingAmount = roundCurrency(remainingCount * monthlyAmount);
+
+  const parsedStart = parseDateOrNull(startDate);
+  const nextDueDate = finished || !parsedStart ? null : addUtcMonths(parsedStart, paidCount);
+
+  return {
+    total,
+    months,
+    paidCount,
+    remainingCount,
+    monthlyAmount,
+    remainingAmount,
+    nextDueDate,
+    finished,
+  };
+}
+
+export interface InstallmentItemFields {
+  metadata: FinanceMetadata;
+  dueDate: Date | null;
+  status: "active" | "done";
+}
+
+export function buildInstallmentFields(opts: {
+  total: number;
+  months: number;
+  amount?: number;
+  currency?: string;
+  paidCount?: number;
+  provider?: string | null;
+  startDate?: Date | string | null;
+  existing?: FinanceMetadata | null;
+}): InstallmentItemFields {
+  const total = Math.max(0, toFinanceNumber(opts.total));
+  const months = Math.max(0, Math.floor(toFinanceNumber(opts.months)));
+  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(opts.paidCount ?? 0))));
+  const explicitCurrency = typeof opts.currency === "string" ? opts.currency.trim() : "";
+  const effectiveCurrency = explicitCurrency || resolveFinanceCurrency(opts.existing);
+  const explicitAmount = opts.amount !== undefined ? toFinanceNumber(opts.amount) : 0;
+  const amount =
+    explicitAmount > 0
+      ? explicitAmount
+      : defaultInstallmentAmount(total, months, effectiveCurrency);
+  const trimmedProvider = typeof opts.provider === "string" ? opts.provider.trim() : "";
+
+  const metadata: FinanceMetadata = {
+    ...opts.existing,
+    kind: "installment",
+    total,
+    months,
+    amount,
+    paidCount,
+  };
+  if (explicitCurrency) {
+    metadata.currency = explicitCurrency;
+  } else if (opts.currency !== undefined) {
+    delete metadata.currency;
+  }
+  if (trimmedProvider) {
+    metadata.provider = trimmedProvider;
+  } else {
+    delete metadata.provider;
+  }
+  delete metadata.recurring;
+
+  const state = installmentState(metadata, opts.startDate);
+  return {
+    metadata,
+    dueDate: state.nextDueDate,
+    status: state.finished ? "done" : "active",
+  };
+}
+
+export function payInstallment(
+  meta: FinanceMetadata | null | undefined,
+  startDate?: Date | string | null,
+): InstallmentItemFields {
+  const current = installmentState(meta, startDate);
+  if (current.finished) {
+    throw new Error("Installment already fully paid.");
+  }
+
+  return buildInstallmentFields({
+    total: current.total,
+    months: current.months,
+    amount: current.monthlyAmount,
+    currency: meta?.currency,
+    paidCount: current.paidCount + 1,
+    provider: meta?.provider,
+    startDate,
+    existing: meta,
+  });
+}
+
+/** Parse a YYYY-MM-DD date input (at UTC noon) or ISO timestamp into an ISO string. */
+export function parseDateInputToIso(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date.toISOString();
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/** Compute the prefilled monthly installment input unless the user already edited it. */
+export function nextPrefilledInstallmentAmount(params: {
+  total: number;
+  months: number;
+  currency?: string;
+  currentAmountInput: string;
+  userEditedAmount: boolean;
+}): string {
+  if (params.userEditedAmount) return params.currentAmountInput;
+  const prefill = defaultInstallmentAmount(params.total, params.months, params.currency);
+  return prefill > 0 ? String(prefill) : "";
+}
+
+export interface InstallmentFormDraft {
+  title: string;
+  provider: string;
+  total: string;
+  months: string;
+  amount: string;
+  startDate: string;
+  paidCount: string;
+}
+
+export interface ParsedInstallmentForm {
+  title: string;
+  provider: string;
+  total: number;
+  months: number;
+  amount: number;
+  paidCount: number;
+  startDate: string;
+}
+
+export function parseFinanceInputNumber(raw: string): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return Number.NaN;
+  return Number(trimmed.replace(/[,\s]/g, ""));
+}
+
+/** Validate and normalize create/edit form inputs for an installment commitment. */
+export function parseInstallmentForm(
+  draft: InstallmentFormDraft,
+  currency = "VND",
+  allowDefaultAmount = false,
+): { ok: true; value: ParsedInstallmentForm } | { ok: false; error: string } {
+  const title = draft.title.trim();
+  const provider = draft.provider.trim();
+  const total = parseFinanceInputNumber(draft.total);
+  const months = parseFinanceInputNumber(draft.months);
+  const amount =
+    allowDefaultAmount && !draft.amount.trim()
+      ? defaultInstallmentAmount(total, months, currency)
+      : parseFinanceInputNumber(draft.amount);
+  const paidCount = draft.paidCount.trim() ? parseFinanceInputNumber(draft.paidCount) : 0;
+  const startDate = parseDateInputToIso(draft.startDate);
+
+  if (!title) return { ok: false, error: "Nhập tên khoản trả góp" };
+  if (!Number.isFinite(total) || total <= 0) return { ok: false, error: "Nhập tổng tiền hợp lệ" };
+  if (!Number.isInteger(months) || months < 1) {
+    return { ok: false, error: "Số tháng phải là số nguyên từ 1 trở lên" };
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: "Nhập số tiền mỗi tháng hợp lệ" };
+  }
+  if (!hasLedgerDecimalPrecision(amount)) {
+    return { ok: false, error: "Số tiền mỗi tháng tối đa 2 chữ số thập phân" };
+  }
+  if (!Number.isInteger(paidCount) || paidCount < 0 || paidCount > months) {
+    return { ok: false, error: `Số kỳ đã trả phải từ 0 đến ${months}` };
+  }
+  if (!startDate) return { ok: false, error: "Chọn ngày bắt đầu hợp lệ" };
+
+  return {
+    ok: true,
+    value: { title, provider, total, months, amount, paidCount, startDate },
+  };
+}

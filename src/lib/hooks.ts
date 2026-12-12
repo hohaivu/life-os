@@ -17,6 +17,7 @@ import type {
   DomainDTO,
   FinanceBudgetDTO,
   FinanceBudgetItem,
+  FinanceInstallmentItem,
   FinanceSavingsGoal,
   FinanceSubscriptionItem,
   FinanceSummaryDTO,
@@ -54,6 +55,7 @@ export type {
   AgentMessageItem,
   SlackStatus,
   FinanceBudgetItem,
+  FinanceInstallmentItem,
   FinanceSubscriptionItem,
   FinanceSavingsGoal,
   GoogleCalendarStatus,
@@ -587,6 +589,39 @@ export function useDeleteFinanceBudget() {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function usePayInstallment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      logTransaction?: boolean;
+      occurredAt?: string;
+      expectedPaidCount?: number;
+    }) =>
+      jfetch<{ installment: FinanceInstallmentItem; transactionId: string | null }>(
+        `/api/finance/installments/${encodeURIComponent(id)}/pay`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      ),
+    onSuccess: (_d, vars) => {
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: qk.item(vars.id) });
+      void qc.invalidateQueries({ queryKey: qk.stats });
+      void qc.invalidateQueries({ queryKey: ["calendar"] });
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
     },
   });
 }

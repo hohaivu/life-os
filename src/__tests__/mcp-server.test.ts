@@ -17,6 +17,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     project: {
       findMany: vi.fn(),
@@ -50,6 +51,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    $transaction: vi.fn(),
   };
 
   const mockRequireAuth = vi.fn();
@@ -184,13 +186,13 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 23 tools via tools/list", async () => {
+  it("lists all 24 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
-    expect(toolNames).toHaveLength(23);
+    expect(toolNames).toHaveLength(24);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
@@ -199,6 +201,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "logFinanceTransaction",
         "manageSavingsGoal",
         "manageRecurringExpense",
+        "manageInstallment",
         "completeTask",
         "toggleHabit",
         "manageHabit",
@@ -461,275 +464,1036 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     );
   });
 
-  it("executes manageSavingsGoal (create and contribute with transaction)", async () => {
-    mockDb.domain.findUnique.mockResolvedValueOnce({ id: "dom-fin" });
-    mockDb.item.create.mockResolvedValueOnce({
-      id: "goal-new-1",
-      title: "Quỹ khẩn cấp",
-      type: "finance",
-      status: "active",
-      metadata: JSON.stringify({
-        kind: "goal",
-        target: 50_000_000,
-        amount: 50_000_000,
-        current: 10_000_000,
-        currency: "VND",
-      }),
-    });
+  describe("Finance MCP tools with stateful persistence & invariants", () => {
+    interface StoredFinanceItem {
+      id: string;
+      type: string;
+      title: string;
+      status: string;
+      domainId: string | null;
+      startDate: Date | null;
+      dueDate: Date | null;
+      metadata: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }
 
-    const createRes = await POST(
-      makeJsonRpcPost({
-        id: 9,
-        method: "tools/call",
-        params: {
-          name: "manageSavingsGoal",
-          arguments: {
-            action: "create",
-            title: "Quỹ khẩn cấp",
-            target: 50_000_000,
-            current: 10_000_000,
-          },
+    interface StoredFinanceTx {
+      id: string;
+      kind: string;
+      amount: number;
+      currency: string;
+      category: string;
+      note: string | null;
+      recurringRule: string | null;
+      occurredAt: Date;
+    }
+
+    function installStatefulFinanceDb() {
+      const items = new Map<string, StoredFinanceItem>();
+      const transactions: StoredFinanceTx[] = [];
+      let itemSeq = 0;
+      let txSeq = 0;
+      let clockMs = Date.UTC(2026, 9, 1, 0, 0, 0);
+
+      function nextTimestamp() {
+        clockMs += 1000;
+        return new Date(clockMs);
+      }
+
+      function cloneItem(item: StoredFinanceItem): StoredFinanceItem {
+        return {
+          ...item,
+          startDate: item.startDate ? new Date(item.startDate.getTime()) : null,
+          dueDate: item.dueDate ? new Date(item.dueDate.getTime()) : null,
+          createdAt: new Date(item.createdAt.getTime()),
+          updatedAt: new Date(item.updatedAt.getTime()),
+        };
+      }
+
+      function projectItem(item: StoredFinanceItem, select?: Record<string, boolean>) {
+        const cloned = cloneItem(item);
+        if (!select) return cloned;
+        const selected: Record<string, unknown> = {};
+        for (const [key, enabled] of Object.entries(select)) {
+          if (enabled && key in cloned) {
+            selected[key] = cloned[key as keyof StoredFinanceItem];
+          }
+        }
+        return selected;
+      }
+
+      mockDb.domain.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) =>
+        where.key === "finance" ? { id: "dom-fin" } : null,
+      );
+
+      mockDb.item.create.mockImplementation(
+        async ({ data }: { data: Partial<StoredFinanceItem> }) => {
+          const now = nextTimestamp();
+          const created: StoredFinanceItem = {
+            id: data.id ?? `fin-item-${++itemSeq}`,
+            type: data.type ?? "finance",
+            title: data.title ?? "",
+            status: data.status ?? "active",
+            domainId: data.domainId ?? null,
+            startDate: data.startDate ?? null,
+            dueDate: data.dueDate ?? null,
+            metadata: data.metadata ?? null,
+            createdAt: data.createdAt ?? now,
+            updatedAt: data.updatedAt ?? now,
+          };
+          items.set(created.id, created);
+          return cloneItem(created);
         },
-      }),
-    );
-    const createJson = await createRes.json();
-    expect(createRes.status).toBe(200);
-    expect(createJson.result.isError).not.toBe(true);
-    expect(mockDb.item.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+      );
+
+      mockDb.item.findUnique.mockImplementation(
+        async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+          const found = items.get(where.id);
+          return found ? projectItem(found, select) : null;
+        },
+      );
+
+      mockDb.item.findMany.mockImplementation(
+        async ({
+          where,
+          orderBy,
+          select,
+        }: {
+          where?: { type?: string; status?: string | { not?: string } };
+          orderBy?: { createdAt?: "asc" | "desc" };
+          select?: Record<string, boolean>;
+        } = {}) => {
+          const filtered = Array.from(items.values()).filter((item) => {
+            if (where?.type && item.type !== where.type) return false;
+            if (typeof where?.status === "string" && item.status !== where.status) return false;
+            if (
+              where?.status &&
+              typeof where.status === "object" &&
+              where.status.not &&
+              item.status === where.status.not
+            ) {
+              return false;
+            }
+            return true;
+          });
+          if (orderBy?.createdAt === "asc") {
+            filtered.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+          } else if (orderBy?.createdAt === "desc") {
+            filtered.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+          }
+          return filtered.map((row) => projectItem(row, select));
+        },
+      );
+
+      mockDb.item.update.mockImplementation(
+        async ({
+          where,
+          data,
+          select,
+        }: {
+          where: { id: string };
+          data: Partial<StoredFinanceItem>;
+          select?: Record<string, boolean>;
+        }) => {
+          const existing = items.get(where.id);
+          if (!existing) throw new Error(`Item not found: ${where.id}`);
+          const updated: StoredFinanceItem = {
+            ...existing,
+            ...(data.title !== undefined ? { title: data.title } : {}),
+            ...(data.status !== undefined ? { status: data.status } : {}),
+            ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
+            ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
+            ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+            updatedAt: nextTimestamp(),
+          };
+          items.set(updated.id, updated);
+          return projectItem(updated, select);
+        },
+      );
+
+      mockDb.item.updateMany.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            id?: string;
+            type?: string;
+            status?: string;
+            metadata?: string | null;
+            dueDate?: Date | null;
+          };
+          data: Partial<StoredFinanceItem>;
+        }) => {
+          let count = 0;
+          for (const [id, existing] of items.entries()) {
+            if (where.id !== undefined && existing.id !== where.id) continue;
+            if (where.type !== undefined && existing.type !== where.type) continue;
+            if (where.status !== undefined && existing.status !== where.status) continue;
+            if (where.metadata !== undefined && existing.metadata !== where.metadata) continue;
+            if (where.dueDate !== undefined) {
+              const existingMs = existing.dueDate ? existing.dueDate.getTime() : null;
+              const expectedMs = where.dueDate ? where.dueDate.getTime() : null;
+              if (existingMs !== expectedMs) continue;
+            }
+            items.set(id, {
+              ...existing,
+              ...(data.status !== undefined ? { status: data.status } : {}),
+              ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
+              ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+              updatedAt: nextTimestamp(),
+            });
+            count++;
+          }
+          return { count };
+        },
+      );
+
+      mockDb.financeTransaction.create.mockImplementation(
+        async ({ data }: { data: Omit<StoredFinanceTx, "id"> }) => {
+          if (Number(data.amount) > 999_999_999_999.99) {
+            throw new Error("Numeric field overflow for Decimal(14,2)");
+          }
+          const created: StoredFinanceTx = {
+            id: `tx-fin-${++txSeq}`,
+            kind: data.kind,
+            amount: data.amount,
+            currency: data.currency,
+            category: data.category,
+            note: data.note ?? null,
+            recurringRule: data.recurringRule ?? null,
+            occurredAt: data.occurredAt,
+          };
+          transactions.push(created);
+          return { ...created };
+        },
+      );
+
+      mockDb.$transaction.mockImplementation(async <T>(fn: (tx: typeof mockDb) => Promise<T>) => {
+        const undoStack: Array<() => void> = [];
+        const txClient = {
+          ...mockDb,
+          item: {
+            ...mockDb.item,
+            create: async (args: Parameters<typeof mockDb.item.create>[0]) => {
+              const created = (await mockDb.item.create(args)) as StoredFinanceItem;
+              undoStack.push(() => {
+                items.delete(created.id);
+              });
+              return created;
+            },
+            update: async (args: Parameters<typeof mockDb.item.update>[0]) => {
+              const id = (args as { where: { id: string } }).where.id;
+              const prev = items.get(id);
+              const prevClone = prev ? cloneItem(prev) : undefined;
+              const updated = await mockDb.item.update(args);
+              if (prevClone) {
+                undoStack.push(() => {
+                  items.set(id, prevClone);
+                });
+              }
+              return updated;
+            },
+            updateMany: async (args: Parameters<typeof mockDb.item.updateMany>[0]) => {
+              const beforeSnapshots = new Map<string, StoredFinanceItem>();
+              for (const [id, item] of items.entries()) {
+                beforeSnapshots.set(id, cloneItem(item));
+              }
+              const res = (await mockDb.item.updateMany(args)) as { count: number };
+              if (res.count > 0) {
+                const targetId = (args as { where?: { id?: string } }).where?.id;
+                if (targetId && beforeSnapshots.has(targetId)) {
+                  const prevClone = beforeSnapshots.get(targetId)!;
+                  undoStack.push(() => {
+                    items.set(targetId, prevClone);
+                  });
+                }
+              }
+              return res;
+            },
+          },
+          financeTransaction: {
+            ...mockDb.financeTransaction,
+            create: async (args: Parameters<typeof mockDb.financeTransaction.create>[0]) => {
+              const created = (await mockDb.financeTransaction.create(args)) as StoredFinanceTx;
+              undoStack.push(() => {
+                const idx = transactions.findIndex((t) => t.id === created.id);
+                if (idx >= 0) transactions.splice(idx, 1);
+              });
+              return created;
+            },
+          },
+        } as unknown as typeof mockDb;
+
+        try {
+          return await fn(txClient);
+        } catch (err) {
+          for (let i = undoStack.length - 1; i >= 0; i--) {
+            undoStack[i]();
+          }
+          throw err;
+        }
+      });
+
+      return { items, transactions };
+    }
+
+    it("executes manageSavingsGoal (create, contribute, oldest duplicate-title selection, and archived ID lookup)", async () => {
+      const store = installStatefulFinanceDb();
+
+      const createRes = await POST(
+        makeJsonRpcPost({
+          id: 9,
+          method: "tools/call",
+          params: {
+            name: "manageSavingsGoal",
+            arguments: {
+              action: "create",
+              title: "Quỹ khẩn cấp",
+              target: 50_000_000,
+              current: 10_000_000,
+            },
+          },
+        }),
+      );
+      const createJson = await createRes.json();
+      expect(createRes.status).toBe(200);
+      expect(createJson.result.isError).not.toBe(true);
+      const createdBody = JSON.parse(createJson.result.content[0].text);
+      const goalId = createdBody.goal.id as string;
+      expect(createdBody).toMatchObject({
+        action: "create",
+        goal: { id: goalId, target: 50_000_000, current: 10_000_000, percent: 20 },
+      });
+      const storedAfterCreate = store.items.get(goalId)!;
+      expect(storedAfterCreate).toMatchObject({
         title: "Quỹ khẩn cấp",
         type: "finance",
         status: "active",
         domainId: "dom-fin",
-        metadata: JSON.stringify({
-          kind: "goal",
-          target: 50_000_000,
-          amount: 50_000_000,
-          current: 10_000_000,
-          currency: "VND",
-        }),
-      }),
-    });
-    expect(JSON.parse(createJson.result.content[0].text)).toMatchObject({
-      action: "create",
-      goal: { id: "goal-new-1", target: 50_000_000, current: 10_000_000, percent: 20 },
-    });
-
-    mockDb.item.findUnique.mockResolvedValueOnce({
-      id: "goal-new-1",
-      title: "Quỹ khẩn cấp",
-      type: "finance",
-      status: "active",
-      metadata: JSON.stringify({
+      });
+      expect(JSON.parse(storedAfterCreate.metadata!)).toEqual({
         kind: "goal",
         target: 50_000_000,
         amount: 50_000_000,
         current: 10_000_000,
         currency: "VND",
-      }),
-    });
-    mockDb.item.update.mockResolvedValueOnce({ id: "goal-new-1" });
-    mockDb.financeTransaction.create.mockResolvedValueOnce({ id: "tx-save-1" });
+      });
 
-    const contribRes = await POST(
-      makeJsonRpcPost({
-        id: 10,
-        method: "tools/call",
-        params: {
-          name: "manageSavingsGoal",
-          arguments: {
-            action: "contribute",
-            goalId: "goal-new-1",
-            contributeAmount: 5_000_000,
-            recordTransaction: true,
+      const contribRes = await POST(
+        makeJsonRpcPost({
+          id: 10,
+          method: "tools/call",
+          params: {
+            name: "manageSavingsGoal",
+            arguments: {
+              action: "contribute",
+              goalId,
+              contributeAmount: 5_000_000,
+              recordTransaction: true,
+            },
           },
-        },
-      }),
-    );
-    const contribJson = await contribRes.json();
-    expect(contribRes.status).toBe(200);
-    expect(contribJson.result.isError).not.toBe(true);
-    expect(mockDb.item.update).toHaveBeenCalledWith({
-      where: { id: "goal-new-1" },
-      data: {
-        metadata: JSON.stringify({
-          kind: "goal",
-          target: 50_000_000,
-          amount: 50_000_000,
-          current: 15_000_000,
-          currency: "VND",
         }),
-      },
-    });
-    expect(mockDb.financeTransaction.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+      );
+      const contribJson = await contribRes.json();
+      expect(contribRes.status).toBe(200);
+      expect(contribJson.result.isError).not.toBe(true);
+      expect(JSON.parse(store.items.get(goalId)!.metadata!)).toMatchObject({
+        current: 15_000_000,
+        target: 50_000_000,
+      });
+      expect(store.transactions).toHaveLength(1);
+      expect(store.transactions[0]).toMatchObject({
         kind: "saving",
         amount: 5_000_000,
         currency: "VND",
         category: "Tiết kiệm",
         note: "Nạp mục tiêu: Quỹ khẩn cấp",
-      }),
-    });
-    expect(JSON.parse(contribJson.result.content[0].text)).toMatchObject({
-      action: "contribute",
-      goal: { id: "goal-new-1", current: 15_000_000, percent: 30 },
-      transactionId: "tx-save-1",
-    });
-  });
+      });
+      expect(JSON.parse(contribJson.result.content[0].text)).toMatchObject({
+        action: "contribute",
+        goal: { id: goalId, current: 15_000_000, percent: 30 },
+        transactionId: store.transactions[0].id,
+      });
 
-  it("executes manageRecurringExpense (create, update, delete) and logFinanceTransaction recurringRule", async () => {
-    mockDb.financeTransaction.create.mockResolvedValueOnce({
-      id: "sub-1",
-      kind: "expense",
-      amount: 1_200_000,
-      currency: "VND",
-      category: "Hóa đơn",
-      note: "iCloud",
-      recurringRule: "yearly",
-    });
-
-    const createSubRes = await POST(
-      makeJsonRpcPost({
-        id: 11,
-        method: "tools/call",
-        params: {
-          name: "manageRecurringExpense",
-          arguments: {
-            action: "create",
-            title: "iCloud",
-            category: "Hóa đơn",
-            amount: 1_200_000,
-            recurringRule: "yearly",
-          },
+      // Duplicate goal titles remain legal and title lookup selects the oldest match
+      const dupOld = await mockDb.item.create({
+        data: {
+          id: "goal-dup-old",
+          type: "finance",
+          title: "Emergency fund",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 20_000_000, current: 1_000_000 }),
+          createdAt: new Date("2026-01-01T00:00:00.000Z"),
         },
-      }),
-    );
-    const createSubJson = await createSubRes.json();
-    expect(createSubRes.status).toBe(200);
-    expect(JSON.parse(createSubJson.result.content[0].text)).toMatchObject({
-      action: "create",
-      subscription: {
-        id: "sub-1",
-        title: "iCloud",
-        amount: 1_200_000,
-        recurringRule: "yearly",
-        monthlyEquivalent: 100_000,
-      },
-    });
-
-    mockDb.financeTransaction.findUnique.mockResolvedValueOnce({
-      id: "sub-1",
-      kind: "expense",
-      amount: 1_200_000,
-      currency: "VND",
-      category: "Hóa đơn",
-      note: "iCloud",
-      recurringRule: "yearly",
-    });
-    mockDb.financeTransaction.update.mockResolvedValueOnce({
-      id: "sub-1",
-      kind: "expense",
-      amount: 260_000,
-      currency: "VND",
-      category: "Giải trí",
-      note: "Netflix",
-      recurringRule: "monthly",
-    });
-
-    const updateSubRes = await POST(
-      makeJsonRpcPost({
-        id: 12,
-        method: "tools/call",
-        params: {
-          name: "manageRecurringExpense",
-          arguments: {
-            action: "update",
-            transactionId: "sub-1",
-            title: "Netflix",
-            category: "Giải trí",
-            amount: 260_000,
-            recurringRule: "monthly",
-          },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "goal-dup-new",
+          type: "finance",
+          title: "Emergency fund",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 40_000_000, current: 2_000_000 }),
+          createdAt: new Date("2026-02-01T00:00:00.000Z"),
         },
-      }),
-    );
-    const updateSubJson = await updateSubRes.json();
-    expect(updateSubRes.status).toBe(200);
-    expect(JSON.parse(updateSubJson.result.content[0].text)).toMatchObject({
-      action: "update",
-      subscription: {
-        id: "sub-1",
-        title: "Netflix",
+      });
+      const dupUpdateRes = await POST(
+        makeJsonRpcPost({
+          id: 101,
+          method: "tools/call",
+          params: {
+            name: "manageSavingsGoal",
+            arguments: { action: "update", title: "Emergency fund", target: 25_000_000 },
+          },
+        }),
+      );
+      const dupUpdateJson = await dupUpdateRes.json();
+      expect(dupUpdateJson.result.isError).not.toBe(true);
+      expect(JSON.parse(dupUpdateJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        goal: { id: dupOld.id, target: 25_000_000 },
+      });
+      expect(JSON.parse(store.items.get("goal-dup-old")!.metadata!).target).toBe(25_000_000);
+      expect(JSON.parse(store.items.get("goal-dup-new")!.metadata!).target).toBe(40_000_000);
+
+      // Direct goalId lookup continues to resolve archived goals
+      await mockDb.item.create({
+        data: {
+          id: "goal-arch-1",
+          type: "finance",
+          title: "Archived Goal",
+          status: "archived",
+          metadata: JSON.stringify({ kind: "goal", target: 10_000_000, current: 3_000_000 }),
+        },
+      });
+      const archivedLookupRes = await POST(
+        makeJsonRpcPost({
+          id: 102,
+          method: "tools/call",
+          params: {
+            name: "manageSavingsGoal",
+            arguments: { action: "update", goalId: "goal-arch-1", current: 4_000_000 },
+          },
+        }),
+      );
+      const archivedLookupJson = await archivedLookupRes.json();
+      expect(archivedLookupJson.result.isError).not.toBe(true);
+      expect(JSON.parse(store.items.get("goal-arch-1")!.metadata!).current).toBe(4_000_000);
+    });
+
+    it("executes item-based manageRecurringExpense (create, update, delete, title errors) and logFinanceTransaction recurringRule", async () => {
+      const store = installStatefulFinanceDb();
+
+      const createSubRes = await POST(
+        makeJsonRpcPost({
+          id: 11,
+          method: "tools/call",
+          params: {
+            name: "manageRecurringExpense",
+            arguments: {
+              action: "create",
+              title: "iCloud",
+              amount: 1_200_000,
+              recurringRule: "yearly",
+              nextDueDate: "2026-12-20T00:00:00.000Z",
+            },
+          },
+        }),
+      );
+      const createSubJson = await createSubRes.json();
+      expect(createSubRes.status).toBe(200);
+      expect(createSubJson.result.isError).not.toBe(true);
+      const createdSubBody = JSON.parse(createSubJson.result.content[0].text);
+      const subId = createdSubBody.subscription.id as string;
+      expect(createdSubBody).toMatchObject({
+        action: "create",
+        subscription: {
+          id: subId,
+          title: "iCloud",
+          category: "Hóa đơn",
+          amount: 1_200_000,
+          currency: "VND",
+          recurringRule: "yearly",
+          monthlyEquivalent: 100_000,
+          dueDate: "2026-12-20T00:00:00.000Z",
+        },
+      });
+
+      const updateSubRes = await POST(
+        makeJsonRpcPost({
+          id: 12,
+          method: "tools/call",
+          params: {
+            name: "manageRecurringExpense",
+            arguments: {
+              action: "update",
+              title: " icloud ",
+              newTitle: "Netflix",
+              category: "Giải trí",
+              amount: 260_000,
+              recurringRule: "monthly",
+              nextDueDate: "2027-01-05T00:00:00.000Z",
+            },
+          },
+        }),
+      );
+      const updateSubJson = await updateSubRes.json();
+      expect(updateSubRes.status).toBe(200);
+      expect(updateSubJson.result.isError).not.toBe(true);
+      const persistedSub = store.items.get(subId)!;
+      expect(persistedSub.title).toBe("Netflix");
+      expect(persistedSub.dueDate?.toISOString()).toBe("2027-01-05T00:00:00.000Z");
+      expect(JSON.parse(persistedSub.metadata!)).toEqual({
+        kind: "subscription",
         amount: 260_000,
-        recurringRule: "monthly",
-        monthlyEquivalent: 260_000,
-      },
-    });
-
-    mockDb.financeTransaction.findUnique.mockResolvedValueOnce({
-      id: "sub-1",
-      category: "Giải trí",
-      note: "Netflix",
-    });
-    mockDb.financeTransaction.delete.mockResolvedValueOnce({ id: "sub-1" });
-
-    const deleteSubRes = await POST(
-      makeJsonRpcPost({
-        id: 13,
-        method: "tools/call",
-        params: {
-          name: "manageRecurringExpense",
-          arguments: { action: "delete", transactionId: "sub-1" },
+        currency: "VND",
+        recurring: "monthly",
+        category: "Giải trí",
+      });
+      expect(JSON.parse(updateSubJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        subscription: {
+          id: subId,
+          title: "Netflix",
+          category: "Giải trí",
+          amount: 260_000,
+          recurringRule: "monthly",
+          monthlyEquivalent: 260_000,
+          dueDate: "2027-01-05T00:00:00.000Z",
         },
-      }),
-    );
-    const deleteSubJson = await deleteSubRes.json();
-    expect(deleteSubRes.status).toBe(200);
-    expect(JSON.parse(deleteSubJson.result.content[0].text)).toMatchObject({
-      action: "delete",
-      deleted: true,
-      id: "sub-1",
-    });
+      });
 
-    mockDb.financeTransaction.create.mockResolvedValueOnce({
-      id: "tx-rec-1",
-      kind: "expense",
-      amount: 500_000,
-      currency: "VND",
-      category: "Gym",
-      note: "Thẻ tập tháng",
-      recurringRule: "monthly",
-      occurredAt: new Date("2026-12-11T02:00:00.000Z"),
-    });
-    mockDb.financeBudget.findUnique.mockResolvedValueOnce(null);
-    mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 500_000 } });
-
-    const logRes = await POST(
-      makeJsonRpcPost({
-        id: 14,
-        method: "tools/call",
-        params: {
-          name: "logFinanceTransaction",
-          arguments: {
-            kind: "expense",
-            amount: 500_000,
-            category: "Gym",
-            note: "Thẻ tập tháng",
-            recurringRule: "monthly",
+      const deleteSubRes = await POST(
+        makeJsonRpcPost({
+          id: 13,
+          method: "tools/call",
+          params: {
+            name: "manageRecurringExpense",
+            arguments: { action: "delete", subscriptionId: subId },
           },
+        }),
+      );
+      const deleteSubJson = await deleteSubRes.json();
+      expect(deleteSubRes.status).toBe(200);
+      expect(store.items.get(subId)?.status).toBe("archived");
+      expect(JSON.parse(deleteSubJson.result.content[0].text)).toMatchObject({
+        action: "delete",
+        deleted: true,
+        id: subId,
+        title: "Netflix",
+      });
+
+      // Missing and duplicate title lookups throw descriptive errors
+      const missingSubRes = await POST(
+        makeJsonRpcPost({
+          id: 131,
+          method: "tools/call",
+          params: {
+            name: "manageRecurringExpense",
+            arguments: { action: "delete", title: "Missing Sub" },
+          },
+        }),
+      );
+      const missingSubJson = await missingSubRes.json();
+      expect(missingSubJson.result.isError).toBe(true);
+      expect(missingSubJson.result.content[0].text).toContain("Subscription not found.");
+
+      await mockDb.item.create({
+        data: {
+          id: "sub-dup-1",
+          type: "finance",
+          title: "Spotify",
+          status: "active",
+          metadata: JSON.stringify({ kind: "subscription", amount: 59_000, recurring: "monthly" }),
         },
-      }),
-    );
-    const logJson = await logRes.json();
-    expect(logRes.status).toBe(200);
-    expect(mockDb.financeTransaction.create).toHaveBeenLastCalledWith({
-      data: expect.objectContaining({
+      });
+      await mockDb.item.create({
+        data: {
+          id: "sub-dup-2",
+          type: "finance",
+          title: "spotify",
+          status: "active",
+          metadata: JSON.stringify({ kind: "subscription", amount: 59_000, recurring: "monthly" }),
+        },
+      });
+      const dupSubRes = await POST(
+        makeJsonRpcPost({
+          id: 132,
+          method: "tools/call",
+          params: {
+            name: "manageRecurringExpense",
+            arguments: { action: "update", title: "Spotify", amount: 65_000 },
+          },
+        }),
+      );
+      const dupSubJson = await dupSubRes.json();
+      expect(dupSubJson.result.isError).toBe(true);
+      expect(dupSubJson.result.content[0].text).toContain("Multiple subscriptions match title");
+
+      mockDb.financeBudget.findUnique.mockResolvedValueOnce(null);
+      mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 500_000 } });
+
+      const logRes = await POST(
+        makeJsonRpcPost({
+          id: 14,
+          method: "tools/call",
+          params: {
+            name: "logFinanceTransaction",
+            arguments: {
+              kind: "expense",
+              amount: 500_000,
+              category: "Gym",
+              note: "Thẻ tập tháng",
+              recurringRule: "monthly",
+            },
+          },
+        }),
+      );
+      const logJson = await logRes.json();
+      expect(logRes.status).toBe(200);
+      expect(store.transactions).toHaveLength(1);
+      expect(store.transactions[0]).toMatchObject({
+        kind: "expense",
+        amount: 500_000,
+        category: "Gym",
         recurringRule: "monthly",
-      }),
+      });
+      expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
+        logged: true,
+        transaction: { id: store.transactions[0].id, recurringRule: "monthly" },
+      });
     });
-    expect(JSON.parse(logJson.result.content[0].text)).toMatchObject({
-      logged: true,
-      transaction: { id: "tx-rec-1", recurringRule: "monthly" },
+
+    it("executes manageInstallment (create, list, pay, done guard, update, archive, overflow validation, and concurrent pay protection)", async () => {
+      const store = installStatefulFinanceDb();
+
+      const createRes = await POST(
+        makeJsonRpcPost({
+          id: 15,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "iPhone 17",
+              provider: "Home Credit",
+              total: 12_000_000,
+              months: 3,
+              startDate: "2026-10-15T00:00:00.000Z",
+              paidCount: 1,
+            },
+          },
+        }),
+      );
+      const createJson = await createRes.json();
+      expect(createRes.status).toBe(200);
+      expect(createJson.result.isError).not.toBe(true);
+      const createBody = JSON.parse(createJson.result.content[0].text);
+      const instId = createBody.installment.id as string;
+      const persistedAfterCreate = store.items.get(instId)!;
+      expect("recurring" in JSON.parse(persistedAfterCreate.metadata!)).toBe(false);
+      expect(persistedAfterCreate.status).toBe("active");
+      expect(persistedAfterCreate.dueDate?.toISOString()).toBe("2026-11-15T00:00:00.000Z");
+      expect(createBody).toMatchObject({
+        action: "create",
+        installment: {
+          id: instId,
+          title: "iPhone 17",
+          provider: "Home Credit",
+          total: 12_000_000,
+          months: 3,
+          paidCount: 1,
+          remainingCount: 2,
+          monthlyAmount: 4_000_000,
+          remainingAmount: 8_000_000,
+          dueDate: "2026-11-15T00:00:00.000Z",
+        },
+      });
+
+      const listRes = await POST(
+        makeJsonRpcPost({
+          id: 16,
+          method: "tools/call",
+          params: { name: "manageInstallment", arguments: { action: "list" } },
+        }),
+      );
+      const listJson = await listRes.json();
+      expect(listJson.result.isError).not.toBe(true);
+      expect(JSON.parse(listJson.result.content[0].text)).toMatchObject({
+        action: "list",
+        count: 1,
+        installments: [{ id: instId, paidCount: 1, remainingCount: 2 }],
+      });
+
+      // Pay period 2 -> persists paidCount=2, dueDate=2026-12-15, and logs 1 expense
+      const payRes = await POST(
+        makeJsonRpcPost({
+          id: 17,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "pay", installmentId: instId },
+          },
+        }),
+      );
+      const payJson = await payRes.json();
+      expect(payJson.result.isError).not.toBe(true);
+      const persistedAfterPay2 = store.items.get(instId)!;
+      expect(persistedAfterPay2.status).toBe("active");
+      expect(persistedAfterPay2.dueDate?.toISOString()).toBe("2026-12-15T00:00:00.000Z");
+      expect(JSON.parse(persistedAfterPay2.metadata!)).toMatchObject({ paidCount: 2 });
+      expect(store.transactions).toHaveLength(1);
+      expect(store.transactions[0]).toMatchObject({
+        kind: "expense",
+        amount: 4_000_000,
+        currency: "VND",
+        category: "Trả góp",
+        note: "iPhone 17",
+      });
+      expect(JSON.parse(payJson.result.content[0].text)).toMatchObject({
+        action: "pay",
+        transactionId: store.transactions[0].id,
+        installment: {
+          id: instId,
+          paidCount: 2,
+          remainingCount: 1,
+          dueDate: "2026-12-15T00:00:00.000Z",
+        },
+      });
+
+      // Final pay with logTransaction: false -> sets status "done", dueDate null, creates NO transaction
+      const finalPayRes = await POST(
+        makeJsonRpcPost({
+          id: 18,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "pay", installmentId: instId, logTransaction: false },
+          },
+        }),
+      );
+      const finalPayJson = await finalPayRes.json();
+      expect(finalPayJson.result.isError).not.toBe(true);
+      expect(store.transactions).toHaveLength(1);
+      const persistedAfterPay3 = store.items.get(instId)!;
+      expect(persistedAfterPay3.status).toBe("done");
+      expect(persistedAfterPay3.dueDate).toBeNull();
+      expect(JSON.parse(persistedAfterPay3.metadata!)).toMatchObject({ paidCount: 3 });
+      expect(JSON.parse(finalPayJson.result.content[0].text)).toMatchObject({
+        action: "pay",
+        transactionId: null,
+        installment: {
+          id: instId,
+          paidCount: 3,
+          remainingCount: 0,
+          remainingAmount: 0,
+          dueDate: null,
+        },
+      });
+
+      // Paying again once done throws and mutates nothing
+      const overpayRes = await POST(
+        makeJsonRpcPost({
+          id: 19,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "pay", installmentId: instId },
+          },
+        }),
+      );
+      const overpayJson = await overpayRes.json();
+      expect(overpayJson.result.isError).toBe(true);
+      expect(overpayJson.result.content[0].text).toContain("Installment already fully paid.");
+      expect(JSON.parse(store.items.get(instId)!.metadata!).paidCount).toBe(3);
+      expect(store.transactions).toHaveLength(1);
+
+      // Update clamps persisted paidCount <= months and keeps status/dueDate consistent
+      const updateInstRes = await POST(
+        makeJsonRpcPost({
+          id: 20,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "update",
+              installmentId: instId,
+              newTitle: "iPhone 17 Pro",
+              months: 2,
+            },
+          },
+        }),
+      );
+      const updateInstJson = await updateInstRes.json();
+      expect(updateInstJson.result.isError).not.toBe(true);
+      const persistedAfterUpdate = store.items.get(instId)!;
+      expect(persistedAfterUpdate.title).toBe("iPhone 17 Pro");
+      expect(persistedAfterUpdate.status).toBe("done");
+      expect(persistedAfterUpdate.dueDate).toBeNull();
+      expect(JSON.parse(persistedAfterUpdate.metadata!)).toMatchObject({
+        months: 2,
+        paidCount: 2,
+      });
+      expect(JSON.parse(updateInstJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        installment: {
+          id: instId,
+          title: "iPhone 17 Pro",
+          months: 2,
+          paidCount: 2,
+          remainingCount: 0,
+        },
+      });
+
+      const archiveInstRes = await POST(
+        makeJsonRpcPost({
+          id: 21,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "archive", installmentId: instId },
+          },
+        }),
+      );
+      const archiveInstJson = await archiveInstRes.json();
+      expect(archiveInstJson.result.isError).not.toBe(true);
+      expect(store.items.get(instId)?.status).toBe("archived");
+      expect(JSON.parse(archiveInstJson.result.content[0].text)).toMatchObject({
+        action: "archive",
+        archived: true,
+        installment: { id: instId },
+      });
+
+      // Excessive Decimal(14,2) amount refuses default pay before marking installment paid
+      const hugeCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 22,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Mega Loan",
+              total: 2_000_000_000_000,
+              months: 2,
+              amount: 1_000_000_000_000,
+              startDate: "2026-03-01",
+            },
+          },
+        }),
+      );
+      const hugeId = JSON.parse((await hugeCreateRes.json()).result.content[0].text).installment
+        .id as string;
+      const hugePayFail = await POST(
+        makeJsonRpcPost({
+          id: 23,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "pay", installmentId: hugeId },
+          },
+        }),
+      );
+      const hugePayFailJson = await hugePayFail.json();
+      expect(hugePayFailJson.result.isError).toBe(true);
+      expect(JSON.parse(store.items.get(hugeId)!.metadata!).paidCount).toBe(0);
+      expect(store.items.get(hugeId)?.dueDate?.toISOString()).toBe("2026-03-01T12:00:00.000Z");
+      expect(store.transactions).toHaveLength(1);
+
+      const hugePayUnlogged = await POST(
+        makeJsonRpcPost({
+          id: 24,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: { action: "pay", installmentId: hugeId, logTransaction: false },
+          },
+        }),
+      );
+      const hugePayUnloggedJson = await hugePayUnlogged.json();
+      expect(hugePayUnloggedJson.result.isError).not.toBe(true);
+      expect(JSON.parse(store.items.get(hugeId)!.metadata!).paidCount).toBe(1);
+      expect(store.items.get(hugeId)?.dueDate?.toISOString()).toBe("2026-04-01T12:00:00.000Z");
+
+      // Overlapping concurrent pays at paidCount=2 of 3 commit only once and log strictly one expense
+      const raceCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 25,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Concurrent Loan",
+              total: 3_000_000,
+              months: 3,
+              amount: 1_000_000,
+              startDate: "2026-03-01",
+              paidCount: 2,
+            },
+          },
+        }),
+      );
+      const raceId = JSON.parse((await raceCreateRes.json()).result.content[0].text).installment
+        .id as string;
+
+      let arrivedAtRead = 0;
+      let releaseReads!: () => void;
+      const bothReadSameState = new Promise<void>((resolve) => {
+        releaseReads = resolve;
+      });
+      const baseFindUnique = mockDb.item.findUnique.getMockImplementation()!;
+      mockDb.item.findUnique.mockImplementation(
+        async (args: Parameters<typeof baseFindUnique>[0]) => {
+          const result = await baseFindUnique(args);
+          if ((args as { where?: { id?: string } }).where?.id === raceId && arrivedAtRead < 2) {
+            arrivedAtRead++;
+            if (arrivedAtRead === 2) releaseReads();
+            await bothReadSameState;
+          }
+          return result;
+        },
+      );
+
+      const [raceRes1, raceRes2] = await Promise.all([
+        POST(
+          makeJsonRpcPost({
+            id: 26,
+            method: "tools/call",
+            params: {
+              name: "manageInstallment",
+              arguments: { action: "pay", installmentId: raceId },
+            },
+          }),
+        ),
+        POST(
+          makeJsonRpcPost({
+            id: 27,
+            method: "tools/call",
+            params: {
+              name: "manageInstallment",
+              arguments: { action: "pay", installmentId: raceId },
+            },
+          }),
+        ),
+      ]);
+      const raceBodies = await Promise.all([raceRes1.json(), raceRes2.json()]);
+      const succeeded = raceBodies.filter((body) => body.result?.isError !== true);
+      const failed = raceBodies.filter((body) => body.result?.isError === true);
+      expect(succeeded).toHaveLength(1);
+      expect(failed).toHaveLength(1);
+      expect(store.items.get(raceId)?.status).toBe("done");
+      expect(store.items.get(raceId)?.dueDate).toBeNull();
+      expect(JSON.parse(store.items.get(raceId)!.metadata!).paidCount).toBe(3);
+      const raceTxs = store.transactions.filter((t) => t.note === "Concurrent Loan");
+      expect(raceTxs).toHaveLength(1);
+    });
+
+    it("enforces Decimal(14,2) fractional precision across manageInstallment create, update, and stored pay", async () => {
+      const store = installStatefulFinanceDb();
+
+      const badCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 28,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Three Decimal Create",
+              total: 30,
+              months: 3,
+              amount: 10.125,
+              currency: "USD",
+              startDate: "2026-03-01",
+            },
+          },
+        }),
+      );
+      const badCreateJson = await badCreateRes.json();
+      expect(badCreateJson.result.isError).toBe(true);
+      expect(store.items.size).toBe(0);
+
+      const goodCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 29,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Two Decimal Loan",
+              total: 30.36,
+              months: 3,
+              amount: 10.12,
+              currency: "USD",
+              startDate: "2026-03-01",
+            },
+          },
+        }),
+      );
+      const goodCreateJson = await goodCreateRes.json();
+      expect(goodCreateJson.result.isError).not.toBe(true);
+      const loanId = JSON.parse(goodCreateJson.result.content[0].text).installment.id as string;
+
+      const badUpdateRes = await POST(
+        makeJsonRpcPost({
+          id: 30,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "update",
+              installmentId: loanId,
+              amount: 10.125,
+            },
+          },
+        }),
+      );
+      const badUpdateJson = await badUpdateRes.json();
+      expect(badUpdateJson.result.isError).toBe(true);
+      expect(JSON.parse(store.items.get(loanId)!.metadata!).amount).toBe(10.12);
+
+      await mockDb.item.create({
+        data: {
+          id: "mcp-legacy-3dec",
+          type: "finance",
+          title: "Stored 3-Decimal Loan",
+          status: "active",
+          startDate: new Date("2026-03-01T12:00:00.000Z"),
+          dueDate: new Date("2026-03-01T12:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "installment",
+            total: 30.375,
+            months: 3,
+            amount: 10.125,
+            currency: "USD",
+            paidCount: 0,
+          }),
+        },
+      });
+
+      const blockedPayRes = await POST(
+        makeJsonRpcPost({
+          id: 31,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "pay",
+              installmentId: "mcp-legacy-3dec",
+            },
+          },
+        }),
+      );
+      const blockedPayJson = await blockedPayRes.json();
+      expect(blockedPayJson.result.isError).toBe(true);
+      expect(JSON.parse(store.items.get("mcp-legacy-3dec")!.metadata!).paidCount).toBe(0);
+      expect(store.items.get("mcp-legacy-3dec")?.dueDate?.toISOString()).toBe(
+        "2026-03-01T12:00:00.000Z",
+      );
+      expect(store.transactions).toHaveLength(0);
     });
   });
 

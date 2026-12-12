@@ -69,3 +69,21 @@ export function toDateInput(d: string | null | undefined): string {
   if (isNaN(date.getTime())) return "";
   return format(date, "yyyy-MM-dd'T'HH:mm");
 }
+
+export function todayDateInput(now: Date = new Date()): string {
+  return format(now, "yyyy-MM-dd");
+}
+
+export function toUtcDateInput(d: string | Date | null | undefined): string {
+  if (!d) return "";
+  const date = typeof d === "string" ? new Date(d) : d;
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+export function fmtUtcDayMonth(d: string | Date | null | undefined): string {
+  const dateKey = toUtcDateInput(d);
+  if (!dateKey) return "";
+  const [, month, day] = dateKey.split("-");
+  return `${day}/${month}`;
+}

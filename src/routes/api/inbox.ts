@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { ok, bad, parseValidatedBody, parseMeta, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { quickCaptureSchema } from "@/lib/validators";
 
 export const Route = createFileRoute("/api/inbox")({
@@ -36,22 +37,33 @@ export const Route = createFileRoute("/api/inbox")({
 
         const { title: rawTitle, text, type, content, domainId, projectId, metadata } = parsed.data;
         const title = (rawTitle || text || "").trim();
-        const serializedMetadata =
-          metadata === undefined || metadata === null
-            ? undefined
-            : typeof metadata === "string"
-              ? metadata
-              : JSON.stringify(metadata);
+        const itemType = type || "note";
+        const norm = normalizeInstallmentItemWrite({
+          type: itemType,
+          status: "inbox",
+          metadata,
+        });
+        if (!norm.ok) {
+          return bad(norm.error, 400);
+        }
 
         const item = await db.item.create({
           data: {
             title,
-            type: type || "note",
-            status: "inbox",
+            type: itemType,
+            status: norm.isInstallment ? norm.status : "inbox",
             content: content ?? null,
             domainId: domainId ?? null,
             projectId: projectId ?? null,
-            ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+            ...(norm.isInstallment
+              ? {
+                  dueDate: norm.dueDate,
+                  recurrenceRule: norm.recurrenceRule,
+                  metadata: norm.metadata,
+                }
+              : norm.metadata !== undefined
+                ? { metadata: norm.metadata }
+                : {}),
           },
           include: { domain: true, project: { select: { id: true, name: true, color: true } } },
         });

@@ -104,4 +104,77 @@ describe("Zod allowlist validators", () => {
     expect(prefs.currency).toBe("VND");
     expect((prefs as Record<string, unknown>).role).toBeUndefined();
   });
+
+  it("createItemSchema and updateItemSchema preserve subscription and installment metadata while stripping unknown keys", () => {
+    const installmentParsed = createItemSchema.parse({
+      type: "finance",
+      title: "MacBook Pro",
+      status: "active",
+      startDate: "2026-12-12T12:00:00.000Z",
+      dueDate: "2026-12-12T12:00:00.000Z",
+      metadata: {
+        kind: "installment",
+        total: 12_000_000,
+        months: 12,
+        amount: 1_000_000,
+        paidCount: 0,
+        provider: "FE Credit",
+        currency: "VND",
+        evilMetaKey: "drop",
+      },
+    });
+    expect(installmentParsed.metadata).toEqual({
+      kind: "installment",
+      total: 12_000_000,
+      months: 12,
+      amount: 1_000_000,
+      paidCount: 0,
+      provider: "FE Credit",
+      currency: "VND",
+    });
+
+    const subParsed = createItemSchema.parse({
+      type: "finance",
+      title: "Netflix",
+      metadata: {
+        kind: "subscription",
+        amount: 260_000,
+        currency: "VND",
+        recurring: "monthly",
+        category: "Giải trí",
+      },
+    });
+    expect(subParsed.metadata).toEqual({
+      kind: "subscription",
+      amount: 260_000,
+      currency: "VND",
+      recurring: "monthly",
+      category: "Giải trí",
+    });
+
+    const updated = updateItemSchema.parse({
+      status: "done",
+      dueDate: null,
+      metadata: {
+        kind: "installment",
+        total: 12_000_000,
+        months: 12,
+        amount: 1_000_000,
+        paidCount: 12,
+        provider: null,
+        currency: "VND",
+      },
+    });
+    expect(updated.status).toBe("done");
+    expect(updated.dueDate).toBeNull();
+    expect(updated.metadata).toEqual({
+      kind: "installment",
+      total: 12_000_000,
+      months: 12,
+      amount: 1_000_000,
+      paidCount: 12,
+      provider: null,
+      currency: "VND",
+    });
+  });
 });

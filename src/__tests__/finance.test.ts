@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  computeMonthlySummary,
-  getMonthRange,
-  normalizeMonthlyEquivalent,
-} from "@/lib/services/finance";
+import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
+import { computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
 
 describe("monthly VND finance service", () => {
   it("normalizes recurring rules to monthly equivalents", () => {
@@ -81,7 +78,7 @@ describe("monthly VND finance service", () => {
         },
       ],
       budgets: [],
-      savingsGoalItems: [],
+      financeItems: [],
       accounts: [],
     });
 
@@ -92,74 +89,250 @@ describe("monthly VND finance service", () => {
       expense: 3_500_000,
       saving: 5_000_000,
       net: 21_500_000,
+      fixedMonthly: 0,
     });
   });
 
-  it("includes only recurring expenses (never income or one-time) in subscriptions", () => {
+  it("builds persistent subscriptions from active finance Items across every month and keeps recurring transactions in transactions only", () => {
+    const transactions = [
+      {
+        id: "tx-recurring-nov",
+        kind: "expense",
+        amount: 150_000,
+        currency: "VND",
+        category: "Coffee",
+        note: "Recurring coffee",
+        occurredAt: "2026-12-06T00:00:00.000Z",
+        recurringRule: "monthly",
+      },
+      {
+        id: "tx-income",
+        kind: "income",
+        amount: 30_000_000,
+        category: "Salary",
+        note: "Monthly salary",
+        occurredAt: "2026-12-05T00:00:00.000Z",
+        recurringRule: "monthly",
+      },
+    ];
+    const financeItems = [
+      {
+        id: "sub-netflix",
+        type: "finance",
+        title: "Netflix",
+        status: "active",
+        dueDate: new Date("2026-12-15T00:00:00.000Z"),
+        metadata: JSON.stringify({
+          kind: "subscription",
+          amount: 260_000,
+          currency: "VND",
+          recurring: "monthly",
+          category: "Giải trí",
+        }),
+      },
+      {
+        id: "sub-legacy-spotify",
+        type: "finance",
+        title: "Spotify",
+        status: "active",
+        dueDate: new Date("2026-12-20T00:00:00.000Z"),
+        metadata: JSON.stringify({
+          kind: "expense",
+          amount: 1_200_000,
+          recurring: "yearly",
+          subscription: true,
+        }),
+      },
+      {
+        id: "sub-archived",
+        type: "finance",
+        title: "Old Gym",
+        status: "archived",
+        dueDate: new Date("2026-12-01T00:00:00.000Z"),
+        metadata: JSON.stringify({
+          kind: "subscription",
+          amount: 500_000,
+          recurring: "monthly",
+          category: "Sức khỏe",
+        }),
+      },
+      {
+        id: "sub-done",
+        type: "finance",
+        title: "Cancelled SaaS",
+        status: "done",
+        dueDate: null,
+        metadata: JSON.stringify({
+          kind: "subscription",
+          amount: 300_000,
+          recurring: "monthly",
+        }),
+      },
+      {
+        id: "one-time-legacy",
+        type: "finance",
+        title: "One-time purchase",
+        status: "active",
+        metadata: JSON.stringify({
+          kind: "expense",
+          amount: 400_000,
+          recurring: "one-time",
+          subscription: true,
+        }),
+      },
+    ];
+
+    const decSummary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions,
+      budgets: [],
+      financeItems,
+      accounts: [],
+    });
+    const novSummary = computeMonthlySummary({
+      month: "2026-11",
+      currency: "VND",
+      transactions,
+      budgets: [],
+      financeItems,
+      accounts: [],
+    });
+
+    const expectedSubscriptions = [
+      {
+        id: "sub-netflix",
+        title: "Netflix",
+        category: "Giải trí",
+        amount: 260_000,
+        currency: "VND",
+        recurringRule: "monthly",
+        monthlyEquivalent: 260_000,
+        dueDate: "2026-12-15T00:00:00.000Z",
+      },
+      {
+        id: "sub-legacy-spotify",
+        title: "Spotify",
+        category: "Hóa đơn",
+        amount: 1_200_000,
+        currency: "VND",
+        recurringRule: "yearly",
+        monthlyEquivalent: 100_000,
+        dueDate: "2026-12-20T00:00:00.000Z",
+      },
+    ];
+
+    expect(decSummary.subscriptions).toEqual(expectedSubscriptions);
+    expect(novSummary.subscriptions).toEqual(expectedSubscriptions);
+    expect(decSummary.transactions.map((t) => t.id)).toEqual(["tx-recurring-nov", "tx-income"]);
+    expect(decSummary.totals.fixedMonthly).toBe(360_000);
+  });
+
+  it("includes active installments, excludes archived/done items, and computes totals.fixedMonthly", () => {
     const summary = computeMonthlySummary({
       month: "2026-12",
       currency: "VND",
       transactions: [
         {
-          id: "sub-income",
-          kind: "income",
-          amount: 30_000_000,
-          category: "Salary",
-          note: "Monthly salary",
-          occurredAt: "2026-12-05T00:00:00.000Z",
-          recurringRule: "monthly",
-        },
-        {
-          id: "sub-onetime",
+          id: "tx-exp",
           kind: "expense",
-          amount: 150_000,
-          category: "Coffee",
-          note: "Cafe",
-          occurredAt: "2026-12-06T00:00:00.000Z",
-          recurringRule: "one-time",
-        },
-        {
-          id: "sub-netflix",
-          kind: "expense",
-          amount: 260_000,
-          category: "Entertainment",
-          note: "Netflix",
-          occurredAt: "2026-12-08T00:00:00.000Z",
-          recurringRule: "monthly",
-        },
-        {
-          id: "sub-icloud",
-          kind: "expense",
-          amount: 1_200_000,
-          category: "Cloud",
-          note: "Annual cloud plan",
-          occurredAt: "2026-12-09T00:00:00.000Z",
-          recurringRule: "yearly",
+          amount: 1_000_000,
+          category: "Food",
+          occurredAt: "2026-12-03T10:00:00.000Z",
         },
       ],
       budgets: [],
-      savingsGoalItems: [],
       accounts: [],
+      financeItems: [
+        {
+          id: "sub-icloud",
+          type: "finance",
+          title: "iCloud",
+          status: "active",
+          dueDate: new Date("2026-12-25T00:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "subscription",
+            amount: 19_000,
+            currency: "VND",
+            recurring: "monthly",
+            category: "Cloud",
+          }),
+        },
+        {
+          id: "inst-macbook",
+          type: "finance",
+          title: "MacBook Pro",
+          status: "active",
+          startDate: new Date("2026-09-10T00:00:00.000Z"),
+          dueDate: new Date("2026-12-10T00:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "installment",
+            total: 36_000_000,
+            months: 12,
+            amount: 3_000_000,
+            currency: "VND",
+            provider: "Techcombank",
+            paidCount: 3,
+          }),
+        },
+        {
+          id: "inst-done",
+          type: "finance",
+          title: "Old Phone",
+          status: "done",
+          startDate: new Date("2026-01-01T00:00:00.000Z"),
+          dueDate: null,
+          metadata: JSON.stringify({
+            kind: "installment",
+            total: 12_000_000,
+            months: 6,
+            amount: 2_000_000,
+            currency: "VND",
+            paidCount: 6,
+          }),
+        },
+        {
+          id: "inst-archived",
+          type: "finance",
+          title: "Cancelled Bike",
+          status: "archived",
+          startDate: new Date("2026-06-01T00:00:00.000Z"),
+          dueDate: new Date("2026-07-01T00:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "installment",
+            total: 10_000_000,
+            months: 10,
+            amount: 1_000_000,
+            currency: "VND",
+            paidCount: 1,
+          }),
+        },
+      ],
     });
 
-    expect(summary.subscriptions).toEqual([
+    expect(summary.installments).toEqual([
       {
-        id: "sub-netflix",
-        title: "Netflix",
-        category: "Entertainment",
-        amount: 260_000,
-        recurringRule: "monthly",
-        monthlyEquivalent: 260_000,
-      },
-      {
-        id: "sub-icloud",
-        title: "Annual cloud plan",
-        category: "Cloud",
-        amount: 1_200_000,
-        recurringRule: "yearly",
-        monthlyEquivalent: 100_000,
+        id: "inst-macbook",
+        title: "MacBook Pro",
+        provider: "Techcombank",
+        total: 36_000_000,
+        months: 12,
+        paidCount: 3,
+        remainingCount: 9,
+        monthlyAmount: 3_000_000,
+        remainingAmount: 27_000_000,
+        currency: "VND",
+        startDate: "2026-09-10T00:00:00.000Z",
+        dueDate: "2026-12-10T00:00:00.000Z",
       },
     ]);
+    expect(summary.totals).toEqual({
+      income: 0,
+      expense: 1_000_000,
+      saving: 0,
+      net: -1_000_000,
+      fixedMonthly: 3_019_000,
+    });
   });
 
   it("computes budget spent, remaining, and percent for the matching month", () => {
@@ -202,7 +375,7 @@ describe("monthly VND finance service", () => {
         { id: "b-3", month: "2026-12", category: "ZeroCap", limitAmount: 0 },
         { id: "b-old", month: "2026-11", category: "Food", limitAmount: 3_000_000 },
       ],
-      savingsGoalItems: [],
+      financeItems: [],
       accounts: [],
     });
 
@@ -241,7 +414,7 @@ describe("monthly VND finance service", () => {
       transactions: [],
       budgets: [],
       accounts: [{ id: "acc-1", name: "VCB", type: "bank", balance: "12500000", currency: "VND" }],
-      savingsGoalItems: [
+      financeItems: [
         {
           id: "goal-1",
           type: "finance",
@@ -290,5 +463,124 @@ describe("monthly VND finance service", () => {
       },
     ]);
     expect(summary.accounts[0]?.balance).toBe(12_500_000);
+  });
+
+  it("preserves base savings-goal currency strings verbatim while normalizing commitment currencies", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      accounts: [],
+      financeItems: [
+        {
+          id: "goal-spaced",
+          type: "finance",
+          title: "Travel",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 1_000,
+            current: 200,
+            currency: " USD ",
+          }),
+        },
+        {
+          id: "goal-whitespace-only",
+          type: "finance",
+          title: "Buffer",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 500_000,
+            current: 100_000,
+            currency: "   ",
+          }),
+        },
+        {
+          id: "goal-empty",
+          type: "finance",
+          title: "Fallback",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 500_000, current: 0, currency: "" }),
+        },
+        {
+          id: "sub-spaced",
+          type: "finance",
+          title: "Cloud",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "subscription",
+            amount: 10,
+            recurring: "monthly",
+            currency: " USD ",
+          }),
+        },
+      ],
+    });
+
+    expect(summary.savingsGoals).toEqual([
+      { id: "goal-spaced", title: "Travel", target: 1_000, current: 200, currency: " USD " },
+      {
+        id: "goal-whitespace-only",
+        title: "Buffer",
+        target: 500_000,
+        current: 100_000,
+        currency: "   ",
+      },
+      { id: "goal-empty", title: "Fallback", target: 500_000, current: 0, currency: "VND" },
+    ]);
+    expect(summary.subscriptions[0]?.currency).toBe("USD");
+  });
+
+  it("keeps active savings goals with legacy subscription flags in savingsGoals as on main", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      accounts: [],
+      financeItems: [
+        {
+          id: "goal-legacy-sub",
+          type: "finance",
+          title: "Vacation",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 300,
+            current: 50,
+            subscription: true,
+            recurring: "monthly",
+          }),
+        },
+        {
+          id: "goal-regular",
+          type: "finance",
+          title: "Reserve",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 1_000, current: 200 }),
+        },
+        {
+          id: "goal-archived-sub",
+          type: "finance",
+          title: "Old Vacation",
+          status: "archived",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 500,
+            current: 100,
+            subscription: true,
+            recurring: "monthly",
+          }),
+        },
+      ],
+    });
+
+    expect(summary.savingsGoals).toEqual([
+      { id: "goal-legacy-sub", title: "Vacation", target: 300, current: 50, currency: "VND" },
+      { id: "goal-regular", title: "Reserve", target: 1_000, current: 200, currency: "VND" },
+    ]);
+    expect(summary.subscriptions.map((s) => s.id)).toEqual(["goal-legacy-sub"]);
   });
 });
