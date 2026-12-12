@@ -241,8 +241,8 @@ export function DashboardView() {
             <div className="skeleton h-4 w-44 rounded" />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, i) => (
             <div
               key={i}
               className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5"
@@ -275,9 +275,7 @@ export function DashboardView() {
             <h1 className="mt-1 text-3xl font-semibold tracking-tight">
               {tasksToday.length > 0
                 ? `You have ${tasksToday.length} task${tasksToday.length > 1 ? "s" : ""} due today.`
-                : needsReplan.length > 0
-                  ? `${needsReplan.length} item${needsReplan.length > 1 ? "s" : ""} ready to re-plan.`
-                  : "Your day is open. What matters most?"}
+                : "Your day is open. What matters most?"}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               {today.toLocaleDateString(undefined, {
@@ -306,7 +304,7 @@ export function DashboardView() {
 
       {/* Calm Needs Re-planning Banner */}
       {needsReplan.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4">
+        <div className="rounded-2xl border border-border/40 bg-muted/30 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -314,12 +312,12 @@ export function DashboardView() {
               className="flex items-center gap-2.5 text-left"
               aria-expanded={replanOpen}
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                 <Icon name="CalendarClock" className="h-4 w-4" />
               </span>
               <div>
                 <p className="flex items-center gap-1.5 text-sm font-semibold">
-                  Cần xếp lại lịch ({needsReplan.length})
+                  Có thể xếp lại
                   <Icon
                     name="ChevronDown"
                     className={cn(
@@ -329,7 +327,7 @@ export function DashboardView() {
                   />
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Những việc chưa kịp hoàn thành trước hôm nay — dời nhẹ nhàng hoặc để AI xếp lại.
+                  Những việc này đang chờ ngày mới — dời nhẹ hoặc để AI đề xuất.
                 </p>
               </div>
             </button>
@@ -339,7 +337,7 @@ export function DashboardView() {
               variant="outline"
               disabled={triggerProposal.isPending}
               onClick={handleAiReflow}
-              className="gap-1.5 border-amber-500/40 bg-background/80 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+              className="gap-1.5"
             >
               <Icon
                 name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
@@ -355,7 +353,7 @@ export function DashboardView() {
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
-                className="mt-3 space-y-2 overflow-hidden border-t border-amber-500/20 pt-3"
+                className="mt-3 space-y-2 overflow-hidden border-t border-border/40 pt-3"
               >
                 {needsReplan.map((task) => (
                   <div
@@ -378,7 +376,7 @@ export function DashboardView() {
                       variant="ghost"
                       disabled={updateItem.isPending}
                       onClick={() => handleSnoozeTomorrow(task)}
-                      className="h-7 shrink-0 gap-1 text-xs text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                      className="h-7 shrink-0 gap-1 text-xs text-muted-foreground hover:text-foreground"
                     >
                       <Icon name="ArrowRight" className="h-3 w-3" />
                       Tomorrow
@@ -392,7 +390,7 @@ export function DashboardView() {
       )}
 
       {/* Stat pills */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <button onClick={() => setView("inbox")} className="text-left">
           <StatPill
             label="In inbox"
@@ -407,14 +405,6 @@ export function DashboardView() {
             value={stats?.tasksToday ?? "—"}
             color="#10b981"
             icon="CalendarClock"
-          />
-        </button>
-        <button onClick={() => setReplanOpen((v) => !v)} className="text-left">
-          <StatPill
-            label="Needs re-plan"
-            value={needsReplan.length}
-            color="#f59e0b"
-            icon="RefreshCw"
           />
         </button>
         <button onClick={() => setView("projects")} className="text-left">

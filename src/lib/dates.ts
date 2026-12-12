@@ -33,7 +33,6 @@ export function smartDate(d: string | Date | null | undefined) {
   if (isThisWeek(date)) return format(date, "EEEE");
   const diff = differenceInCalendarDays(date, new Date());
   if (diff > 0 && diff < 30) return `In ${diff} days`;
-  if (diff < 0 && diff > -30) return `${Math.abs(diff)} days ago`;
   return format(date, "MMM d");
 }
 
@@ -46,9 +45,7 @@ export function dateColor(d: string | Date | null | undefined): string {
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
   const diff = differenceInCalendarDays(target, today);
-  if (diff < 0) return "text-rose-500";
-  if (diff === 0) return "text-amber-500";
-  if (diff <= 2) return "text-orange-500";
+  if (diff === 0) return "text-foreground font-medium";
   return "text-muted-foreground";
 }
 
