@@ -10,4 +10,4 @@ Store each subscription and each installment as a finance `Item`. Set `metadata.
 
 ## Consequence
 
-No Prisma schema or migration change is needed. The scheduler and the Item CRUD handle the rows. The database does not check the metadata fields. The finance tools validate input before a write. The Item routes write metadata as given.
+No Prisma schema or migration change is needed. The scheduler and the Item CRUD handle the rows. The database does not check the metadata fields. The finance tools validate input before a write. The generic Item routes validate installment metadata on write.
