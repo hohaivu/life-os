@@ -440,4 +440,108 @@ describe("GET /api/export", () => {
       ].join("\n"),
     );
   });
+
+  it("quotes bare carriage returns, neutralizes formula-like text cells, and keeps numeric Decimals numeric on new exports", async () => {
+    mockDb.financeTransaction.findMany.mockResolvedValueOnce([
+      {
+        id: "tx-cr",
+        kind: "expense",
+        amount: decimalLike("1500000.5"),
+        currency: "VND",
+        category: "=SUM(A1:A2)",
+        note: "Receipt\rStore A",
+        occurredAt: new Date("2026-06-14T00:00:00.000Z"),
+        accountId: null,
+        account: { name: "+1+1" },
+        projectId: null,
+        recurringRule: "-1+1",
+      },
+      {
+        id: "tx-formula",
+        kind: "income",
+        amount: decimalLike("250000"),
+        currency: "VND",
+        category: "@SUM(1,2)",
+        note: "\t=1+1",
+        occurredAt: new Date("2026-06-13T00:00:00.000Z"),
+        accountId: null,
+        account: { name: "\r=1+1" },
+        projectId: null,
+        recurringRule: " =1+1",
+      },
+    ]);
+    const txRes = await GET({
+      request: new Request("http://localhost/api/export?type=transactions"),
+    });
+    expect(txRes.status).toBe(200);
+    expect(await txRes.text()).toBe(
+      [
+        "Date,Kind,Amount,Currency,Category,Note,Account,RecurringRule",
+        "2026-06-14,expense,1500000.5,VND,'=SUM(A1:A2),\"Receipt\rStore A\",'+1+1,'-1+1",
+        "2026-06-13,income,250000,VND,\"'@SUM(1,2)\",'\t=1+1,\"'\r=1+1\",' =1+1",
+      ].join("\n"),
+    );
+
+    mockDb.financeAccount.findMany.mockResolvedValueOnce([
+      {
+        id: "acc-neg",
+        name: '=HYPERLINK("http://evil")',
+        type: "credit",
+        balance: decimalLike("-250000.50"),
+        currency: "VND",
+      },
+    ]);
+    const accRes = await GET({
+      request: new Request("http://localhost/api/export?type=accounts"),
+    });
+    expect(accRes.status).toBe(200);
+    expect(await accRes.text()).toBe(
+      ["Name,Type,Balance,Currency", '"\'=HYPERLINK(""http://evil"")",credit,-250000.50,VND'].join(
+        "\n",
+      ),
+    );
+
+    mockDb.userMemory.findMany.mockResolvedValueOnce([
+      {
+        id: "mem-f",
+        category: "note",
+        key: "formula",
+        value: "=cmd|'/C calc'!A0",
+        confidence: 1,
+        updatedAt: new Date("2026-06-14T00:00:00.000Z"),
+      },
+    ]);
+    const memRes = await GET({
+      request: new Request("http://localhost/api/export?type=memories"),
+    });
+    expect(memRes.status).toBe(200);
+    expect(await memRes.text()).toBe(
+      [
+        "Category,Key,Value,Confidence,UpdatedAt",
+        "note,formula,'=cmd|'/C calc'!A0,1,2026-06-14T00:00:00.000Z",
+      ].join("\n"),
+    );
+
+    // Legacy export preserves pre-existing byte behavior
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        title: "=SUM(1,2)",
+        metadata: JSON.stringify({ kind: "expense", amount: -100, recurring: "one-time" }),
+        dueDate: null,
+        status: "active",
+        domain: null,
+        project: null,
+      },
+    ]);
+    const legacyRes = await GET({
+      request: new Request("http://localhost/api/export?type=finance"),
+    });
+    expect(legacyRes.status).toBe(200);
+    expect(await legacyRes.text()).toBe(
+      [
+        "Title,Kind,Amount,Recurrence,Date,Status,Domain,Project",
+        '"=SUM(1,2)",expense,-100,one-time,,active,,',
+      ].join("\n"),
+    );
+  });
 });

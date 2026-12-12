@@ -2,32 +2,74 @@ import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { bad, getSearchParams, parseJsonObject, parseStringArray } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import { toUtcDateInput } from "@/lib/dates";
+import { toIsoOrNull, toUtcDateInput } from "@/lib/dates";
 import type { CsvExportType, FinanceMetadata } from "@/types/life-os";
 
-function csvEscape(v: string | number | boolean | null | undefined): string {
+interface NumericCsvCell {
+  readonly kind: "numeric";
+  readonly value: string;
+}
+
+type CsvCell = string | number | boolean | null | undefined | NumericCsvCell;
+
+interface CsvOptions {
+  readonly spreadsheetSafe?: boolean;
+}
+
+const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+const FORMULA_TRIGGER_RE = /^[\t\r\n ]*[=+\-@]|^[\t\r]/;
+const SPREADSHEET_SAFE_CSV: CsvOptions = { spreadsheetSafe: true };
+
+function numericCell(value: { toString(): string }): NumericCsvCell {
+  return { kind: "numeric", value: value.toString() };
+}
+
+function isNumericCsvCell(v: CsvCell): v is NumericCsvCell {
+  return typeof v === "object" && v !== null && v.kind === "numeric";
+}
+
+function csvEscape(v: CsvCell, options?: CsvOptions): string {
   if (v == null) return "";
-  const s = String(v);
+  if (isNumericCsvCell(v)) {
+    if (STRICT_DECIMAL_RE.test(v.value)) {
+      return v.value;
+    }
+    return csvEscape(v.value, options);
+  }
+  if (typeof v === "number") {
+    return String(v);
+  }
+
+  let s = String(v);
+  if (options?.spreadsheetSafe) {
+    if (FORMULA_TRIGGER_RE.test(s)) {
+      s = `'${s}`;
+    }
+    if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
   if (s.includes(",") || s.includes('"') || s.includes("\n")) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
 }
 
-function toCSV(rows: (string | number)[][], headers: string[]): string {
-  const lines = [headers.map(csvEscape).join(",")];
-  for (const row of rows) lines.push(row.map(csvEscape).join(","));
+function toCSV(rows: CsvCell[][], headers: string[], options?: CsvOptions): string {
+  const lines = [headers.map((h) => csvEscape(h, options)).join(",")];
+  for (const row of rows) lines.push(row.map((cell) => csvEscape(cell, options)).join(","));
   return lines.join("\n");
 }
 
-function toIsoTimestamp(d: Date | string | null | undefined): string {
-  if (!d) return "";
-  const date = typeof d === "string" ? new Date(d) : d;
-  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
-}
-
-function csvResponse(name: string, headers: string[], rows: (string | number)[][]): Response {
-  const csv = toCSV(rows, headers);
+function csvResponse(
+  name: string,
+  headers: string[],
+  rows: CsvCell[][],
+  options?: CsvOptions,
+): Response {
+  const csv = toCSV(rows, headers, options);
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv",
@@ -137,7 +179,7 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
     const rows = transactions.map((tx) => [
       toUtcDateInput(tx.occurredAt),
       tx.kind,
-      tx.amount.toString(),
+      numericCell(tx.amount),
       tx.currency,
       tx.category,
       tx.note ?? "",
@@ -148,6 +190,7 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
       "transactions",
       ["Date", "Kind", "Amount", "Currency", "Category", "Note", "Account", "RecurringRule"],
       rows,
+      SPREADSHEET_SAFE_CSV,
     );
   },
 
@@ -155,16 +198,31 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
     const accounts = await db.financeAccount.findMany({
       orderBy: { name: "asc" },
     });
-    const rows = accounts.map((acc) => [acc.name, acc.type, acc.balance.toString(), acc.currency]);
-    return csvResponse("accounts", ["Name", "Type", "Balance", "Currency"], rows);
+    const rows = accounts.map((acc) => [
+      acc.name,
+      acc.type,
+      numericCell(acc.balance),
+      acc.currency,
+    ]);
+    return csvResponse(
+      "accounts",
+      ["Name", "Type", "Balance", "Currency"],
+      rows,
+      SPREADSHEET_SAFE_CSV,
+    );
   },
 
   budgets: async () => {
     const budgets = await db.financeBudget.findMany({
       orderBy: [{ month: "desc" }, { category: "asc" }],
     });
-    const rows = budgets.map((b) => [b.month, b.category, b.limitAmount.toString(), b.currency]);
-    return csvResponse("budgets", ["Month", "Category", "Limit", "Currency"], rows);
+    const rows = budgets.map((b) => [b.month, b.category, numericCell(b.limitAmount), b.currency]);
+    return csvResponse(
+      "budgets",
+      ["Month", "Category", "Limit", "Currency"],
+      rows,
+      SPREADSHEET_SAFE_CSV,
+    );
   },
 
   memories: async () => {
@@ -176,9 +234,14 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
       m.key,
       m.value,
       m.confidence,
-      toIsoTimestamp(m.updatedAt),
+      toIsoOrNull(m.updatedAt) ?? "",
     ]);
-    return csvResponse("memories", ["Category", "Key", "Value", "Confidence", "UpdatedAt"], rows);
+    return csvResponse(
+      "memories",
+      ["Category", "Key", "Value", "Confidence", "UpdatedAt"],
+      rows,
+      SPREADSHEET_SAFE_CSV,
+    );
   },
 
   actions: async () => {
@@ -186,13 +249,13 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
       orderBy: { createdAt: "desc" },
     });
     const rows = actions.map((a) => [
-      toIsoTimestamp(a.createdAt),
+      toIsoOrNull(a.createdAt) ?? "",
       a.source,
       a.actionType,
       a.summary,
       a.status,
-      toIsoTimestamp(a.expiresAt),
-      toIsoTimestamp(a.resolvedAt),
+      toIsoOrNull(a.expiresAt) ?? "",
+      toIsoOrNull(a.resolvedAt) ?? "",
       a.resolvedBy ?? "",
       a.error ?? "",
     ]);
@@ -210,6 +273,7 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
         "Error",
       ],
       rows,
+      SPREADSHEET_SAFE_CSV,
     );
   },
 };

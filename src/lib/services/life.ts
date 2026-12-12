@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { parseItemMetadata } from "@/lib/api";
+import { toIsoOrNull } from "@/lib/dates";
 import { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
@@ -80,13 +81,7 @@ export interface LifeProjectLike {
   _count?: { items?: number } | null;
 }
 
-export function toIsoOrNull(value: Date | string | null | undefined): string | null {
-  if (!value) return null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  }
-  return value;
-}
+export { toIsoOrNull };
 
 function toTimestampMs(value: Date | string | null | undefined): number {
   if (!value) return 0;

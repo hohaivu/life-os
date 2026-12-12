@@ -94,7 +94,7 @@ export function InsightsView() {
         icon="TrendingUp"
         color="#10b981"
         actions={
-          <div className="flex gap-1.5">
+          <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <Button
               variant="outline"
               size="sm"
@@ -110,9 +110,7 @@ export function InsightsView() {
                 name={runScheduler.isPending ? "Loader2" : "RefreshCw"}
                 className={`h-3.5 w-3.5 ${runScheduler.isPending ? "animate-spin" : ""}`}
               />
-              <span className="hidden sm:inline">
-                {runScheduler.isPending ? "Running…" : "Sync"}
-              </span>
+              <span>{runScheduler.isPending ? "Running…" : "Sync"}</span>
             </Button>
             {CSV_EXPORTS.map(({ type, label }) => (
               <Button
@@ -120,10 +118,11 @@ export function InsightsView() {
                 variant="outline"
                 size="sm"
                 onClick={() => downloadCSV(type)}
+                aria-label={`Export ${label} CSV`}
                 className="gap-1.5"
               >
-                <Icon name="Download" className="h-3.5 w-3.5" />{" "}
-                <span className="hidden sm:inline">{label}</span>
+                <Icon name="Download" className="h-3.5 w-3.5" />
+                <span>{label}</span>
               </Button>
             ))}
           </div>
