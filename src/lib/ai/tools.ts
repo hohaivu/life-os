@@ -3,12 +3,9 @@ import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
+import { toFinanceNumber } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
-import {
-  buildSavingsGoalMetadata,
-  normalizeMonthlyEquivalent,
-  toFinanceNumber,
-} from "@/lib/services/finance";
+import { buildSavingsGoalMetadata } from "@/lib/services/finance";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
   DOMAIN_ONLY_INCLUDE,
@@ -18,6 +15,7 @@ import {
   requireCanonicalDomainId,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
+import { buildFinanceTools } from "./finance-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
@@ -55,33 +53,6 @@ async function findSavingsGoal(goalId?: string, title?: string) {
         return { item, meta };
       }
     }
-  }
-
-  return null;
-}
-
-async function findRecurringExpense(transactionId?: string, title?: string) {
-  if (transactionId) {
-    return db.financeTransaction.findUnique({ where: { id: transactionId } });
-  }
-
-  if (title) {
-    const normalized = title.trim().toLowerCase();
-    const candidates = await db.financeTransaction.findMany({
-      where: {
-        kind: "expense",
-        recurringRule: { in: ["daily", "weekly", "monthly", "yearly"] },
-      },
-      orderBy: { occurredAt: "desc" },
-      take: 100,
-    });
-    return (
-      candidates.find(
-        (tx) =>
-          (tx.note && tx.note.trim().toLowerCase() === normalized) ||
-          tx.category.trim().toLowerCase() === normalized,
-      ) ?? null
-    );
   }
 
   return null;
@@ -652,125 +623,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       },
     }),
 
-    manageRecurringExpense: tool({
-      description:
-        "Create, update, or delete a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
-      inputSchema: z.object({
-        action: z.enum(["create", "update", "delete"]),
-        transactionId: z
-          .string()
-          .min(1)
-          .optional()
-          .describe("Existing recurring expense transaction ID (optional if title matches)"),
-        title: z
-          .string()
-          .trim()
-          .min(1)
-          .max(200)
-          .optional()
-          .describe(
-            "Subscription/expense name stored in note (required for create; fallback lookup or rename)",
-          ),
-        category: z
-          .string()
-          .trim()
-          .min(1)
-          .max(80)
-          .optional()
-          .describe("Category e.g. Hóa đơn, Giải trí, Nhà cửa (required for create)"),
-        amount: z
-          .number()
-          .positive()
-          .optional()
-          .describe("Recurring amount per cycle (required for create)"),
-        recurringRule: z
-          .enum(["daily", "weekly", "monthly", "yearly"])
-          .optional()
-          .describe("Billing cycle (required for create)"),
-        currency: z.enum(["VND", "USD"]).optional(),
-        occurredAt: z.string().optional().describe("Optional ISO date (defaults to now)"),
-      }),
-      execute: async (args) => {
-        if (args.action === "create") {
-          if (!args.title || !args.category || !args.amount || !args.recurringRule) {
-            throw new Error(
-              "Creating a recurring expense requires 'title', 'category', 'amount', and 'recurringRule'.",
-            );
-          }
-          const currency = args.currency ?? defaultCurrency;
-          const parsedDate = args.occurredAt ? new Date(args.occurredAt) : new Date();
-          const safeDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-
-          const tx = await db.financeTransaction.create({
-            data: {
-              kind: "expense",
-              amount: args.amount,
-              currency,
-              category: args.category,
-              note: args.title,
-              recurringRule: args.recurringRule,
-              occurredAt: safeDate,
-            },
-          });
-          const amount = Number(tx.amount);
-          const rule = tx.recurringRule ?? args.recurringRule;
-          return {
-            action: "create",
-            subscription: {
-              id: tx.id,
-              title: tx.note?.trim() || tx.category,
-              category: tx.category,
-              amount,
-              currency: tx.currency,
-              recurringRule: rule,
-              monthlyEquivalent: normalizeMonthlyEquivalent(amount, rule),
-            },
-          };
-        }
-
-        const existing = await findRecurringExpense(args.transactionId, args.title);
-        if (!existing) {
-          throw new Error("Recurring expense transaction not found.");
-        }
-
-        if (args.action === "delete") {
-          await db.financeTransaction.delete({ where: { id: existing.id } });
-          return {
-            action: "delete",
-            deleted: true,
-            id: existing.id,
-            title: existing.note || existing.category,
-          };
-        }
-
-        // action === "update"
-        const updateData: Prisma.FinanceTransactionUncheckedUpdateInput = {};
-        if (args.title !== undefined) updateData.note = args.title;
-        if (args.category !== undefined) updateData.category = args.category;
-        if (args.amount !== undefined) updateData.amount = args.amount;
-        if (args.recurringRule !== undefined) updateData.recurringRule = args.recurringRule;
-        if (args.currency !== undefined) updateData.currency = args.currency;
-
-        const updated = await db.financeTransaction.update({
-          where: { id: existing.id },
-          data: updateData,
-        });
-        const amount = Number(updated.amount);
-        const rule = updated.recurringRule ?? "monthly";
-        return {
-          action: "update",
-          subscription: {
-            id: updated.id,
-            title: updated.note?.trim() || updated.category,
-            category: updated.category,
-            amount,
-            currency: updated.currency,
-            recurringRule: rule,
-            monthlyEquivalent: normalizeMonthlyEquivalent(amount, rule),
-          },
-        };
-      },
-    }),
+    ...buildFinanceTools({ defaultCurrency }),
 
     completeTask: tool({
       description: "Mark a task item as done right away.",

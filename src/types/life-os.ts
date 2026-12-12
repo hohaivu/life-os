@@ -70,6 +70,11 @@ export interface FinanceMetadata {
   recurring?: string;
   subscription?: boolean;
   current?: number;
+  total?: number;
+  months?: number;
+  paidCount?: number;
+  provider?: string | null;
+  category?: string;
 }
 
 export interface BookmarkMetadata {
@@ -433,8 +438,25 @@ export interface FinanceSubscriptionItem {
   title: string;
   category: string;
   amount: number;
+  currency: string;
   recurringRule: string;
   monthlyEquivalent: number;
+  dueDate: string | null;
+}
+
+export interface FinanceInstallmentItem {
+  id: string;
+  title: string;
+  provider: string | null;
+  total: number;
+  months: number;
+  paidCount: number;
+  remainingCount: number;
+  monthlyAmount: number;
+  remainingAmount: number;
+  currency: string;
+  startDate: string | null;
+  dueDate: string | null;
 }
 
 export interface FinanceSavingsGoal {
@@ -453,9 +475,11 @@ export interface FinanceSummaryDTO {
     expense: number;
     saving: number;
     net: number;
+    fixedMonthly: number;
   };
   budgets: FinanceBudgetItem[];
   subscriptions: FinanceSubscriptionItem[];
+  installments: FinanceInstallmentItem[];
   transactions: FinanceTransactionDTO[];
   savingsGoals: FinanceSavingsGoal[];
   accounts: FinanceAccountDTO[];

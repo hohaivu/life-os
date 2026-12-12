@@ -1,5 +1,14 @@
 import { db } from "@/lib/db";
 import { parseItemMetadata, parseJsonObject } from "@/lib/api";
+import {
+  installmentState,
+  isInstallmentMeta,
+  isSubscriptionMeta,
+  normalizeMonthlyEquivalent,
+  roundCurrency,
+  toFinanceNumber,
+} from "@/lib/finance-commitments";
+import { toIsoOrNull } from "@/lib/services/life";
 import type { ItemMetadata } from "@/types/life-os";
 
 export type FinanceTransactionLike = {
@@ -43,11 +52,13 @@ export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike>
   [K in keyof T]: K extends "balance" ? number : T[K];
 };
 
-export type SavingsGoalItemLike = {
+export type FinanceItemLike = {
   id: string;
   type: string;
   title: string;
   status?: string;
+  startDate?: Date | string | null;
+  dueDate?: Date | string | null;
   metadata?: string | ItemMetadata | null;
 };
 
@@ -65,8 +76,25 @@ export interface MonthlySubscriptionSummary {
   title: string;
   category: string;
   amount: number;
+  currency: string;
   recurringRule: string;
   monthlyEquivalent: number;
+  dueDate: string | null;
+}
+
+export interface MonthlyInstallmentSummary {
+  id: string;
+  title: string;
+  provider: string | null;
+  total: number;
+  months: number;
+  paidCount: number;
+  remainingCount: number;
+  monthlyAmount: number;
+  remainingAmount: number;
+  currency: string;
+  startDate: string | null;
+  dueDate: string | null;
 }
 
 export interface SavingsGoalSummary {
@@ -85,42 +113,17 @@ export interface MonthlyFinanceSummary {
     expense: number;
     saving: number;
     net: number;
+    fixedMonthly: number;
   };
   budgets: MonthlyFinanceBudgetSummary[];
   subscriptions: MonthlySubscriptionSummary[];
+  installments: MonthlyInstallmentSummary[];
   transactions: SerializedTransaction[];
   savingsGoals: SavingsGoalSummary[];
   accounts: SerializedAccount[];
 }
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
-
-export type FinanceNumericInput = number | string | { toNumber(): number } | null | undefined;
-
-export function toFinanceNumber(value: FinanceNumericInput): number {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : 0;
-  }
-  if (typeof value === "string") {
-    const parsed = Number(value.trim());
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  if (
-    value &&
-    typeof value === "object" &&
-    "toNumber" in value &&
-    typeof value.toNumber === "function"
-  ) {
-    const parsed = value.toNumber();
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  const coerced = Number(value);
-  return Number.isFinite(coerced) ? coerced : 0;
-}
-
-function roundCurrency(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 function getCurrentMonthString(): string {
   const timeZone = process.env.USER_TIMEZONE || "UTC";
@@ -142,24 +145,6 @@ function getCurrentMonthString(): string {
   const utcYear = now.getUTCFullYear();
   const utcMonth = String(now.getUTCMonth() + 1).padStart(2, "0");
   return `${utcYear}-${utcMonth}`;
-}
-
-export function normalizeMonthlyEquivalent(amount: number, recurringRule?: string | null): number {
-  const safeAmount = toFinanceNumber(amount);
-  if (safeAmount <= 0 || !recurringRule) return 0;
-
-  switch (recurringRule.trim().toLowerCase()) {
-    case "daily":
-      return roundCurrency(safeAmount * 30);
-    case "weekly":
-      return roundCurrency(safeAmount * 4.33);
-    case "monthly":
-      return roundCurrency(safeAmount);
-    case "yearly":
-      return roundCurrency(safeAmount / 12);
-    default:
-      return 0;
-  }
 }
 
 export function getMonthRange(month?: string): { start: Date; end: Date; month: string } {
@@ -218,7 +203,7 @@ export function computeMonthlySummary(params: {
   month?: string;
   transactions: FinanceTransactionLike[];
   budgets: FinanceBudgetLike[];
-  savingsGoalItems: SavingsGoalItemLike[];
+  financeItems: FinanceItemLike[];
   accounts: FinanceAccountLike[];
   currency?: string;
 }): MonthlyFinanceSummary {
@@ -275,43 +260,87 @@ export function computeMonthlySummary(params: {
       };
     });
 
-  const subscriptions: MonthlySubscriptionSummary[] = monthTransactions
-    .filter(
-      (tx) => tx.kind === "expense" && Boolean(tx.recurringRule) && tx.recurringRule !== "one-time",
-    )
-    .map((tx) => ({
-      id: tx.id,
-      title: tx.note?.trim() || tx.category,
-      category: tx.category,
-      amount: tx.amount,
-      recurringRule: tx.recurringRule!,
-      monthlyEquivalent: normalizeMonthlyEquivalent(tx.amount, tx.recurringRule),
-    }));
-
+  const subscriptions: MonthlySubscriptionSummary[] = [];
+  const installments: MonthlyInstallmentSummary[] = [];
   const savingsGoals: SavingsGoalSummary[] = [];
-  for (const item of params.savingsGoalItems) {
-    if (item.type !== "finance" || item.status === "archived") continue;
+
+  for (const item of params.financeItems) {
+    if (item.type !== "finance") continue;
     const meta = parseItemMetadata(item.metadata);
-    if (!meta || meta.kind !== "goal") continue;
-    const target = toFinanceNumber(meta.target ?? meta.amount);
-    const current = toFinanceNumber(meta.current);
-    const goalCurrency =
-      typeof meta.currency === "string" && meta.currency ? meta.currency : currency;
-    savingsGoals.push({
-      id: item.id,
-      title: item.title,
-      target,
-      current,
-      currency: goalCurrency,
-    });
+    if (!meta) continue;
+
+    const isActive = (item.status ?? "active") === "active";
+    const itemCurrency =
+      typeof meta.currency === "string" && meta.currency.trim() ? meta.currency.trim() : currency;
+
+    if (isActive && isSubscriptionMeta(meta)) {
+      const amount = toFinanceNumber(meta.amount);
+      const category =
+        typeof meta.category === "string" && meta.category.trim()
+          ? meta.category.trim()
+          : "Hóa đơn";
+      const recurringRule =
+        typeof meta.recurring === "string" && meta.recurring.trim() ? meta.recurring.trim() : "";
+      subscriptions.push({
+        id: item.id,
+        title: item.title,
+        category,
+        amount,
+        currency: itemCurrency,
+        recurringRule,
+        monthlyEquivalent: normalizeMonthlyEquivalent(amount, recurringRule),
+        dueDate: toIsoOrNull(item.dueDate),
+      });
+      continue;
+    }
+
+    if (isActive && isInstallmentMeta(meta)) {
+      const state = installmentState(meta, item.startDate);
+      const provider =
+        typeof meta.provider === "string" && meta.provider.trim() ? meta.provider.trim() : null;
+      installments.push({
+        id: item.id,
+        title: item.title,
+        provider,
+        total: state.total,
+        months: state.months,
+        paidCount: state.paidCount,
+        remainingCount: state.remainingCount,
+        monthlyAmount: state.monthlyAmount,
+        remainingAmount: state.remainingAmount,
+        currency: itemCurrency,
+        startDate: toIsoOrNull(item.startDate),
+        dueDate: state.finished ? null : toIsoOrNull(state.nextDueDate ?? item.dueDate),
+      });
+      continue;
+    }
+
+    if (item.status !== "archived" && meta.kind === "goal") {
+      const target = toFinanceNumber(meta.target ?? meta.amount);
+      const current = toFinanceNumber(meta.current);
+      savingsGoals.push({
+        id: item.id,
+        title: item.title,
+        target,
+        current,
+        currency: itemCurrency,
+      });
+    }
   }
+
+  // shortcut: sums mixed currencies like the other totals; convert when multi-currency matters
+  const fixedMonthly = roundCurrency(
+    subscriptions.reduce((sum, sub) => sum + sub.monthlyEquivalent, 0) +
+      installments.reduce((sum, inst) => sum + inst.monthlyAmount, 0),
+  );
 
   return {
     month,
     currency,
-    totals: { income, expense, saving, net },
+    totals: { income, expense, saving, net, fixedMonthly },
     budgets,
     subscriptions,
+    installments,
     transactions: monthTransactions,
     savingsGoals,
     accounts: params.accounts.map(serializeAccount),
@@ -343,7 +372,7 @@ export async function getMonthlyFinanceSummary(
 ): Promise<MonthlyFinanceSummary> {
   const { start, end, month: resolvedMonth } = getMonthRange(month);
 
-  const [currency, transactions, budgets, savingsGoalItems, accounts] = await Promise.all([
+  const [currency, transactions, budgets, financeItems, accounts] = await Promise.all([
     resolveUserCurrency(userId),
     db.financeTransaction.findMany({
       where: { occurredAt: { gte: start, lte: end } },
@@ -361,7 +390,15 @@ export async function getMonthlyFinanceSummary(
     db.item.findMany({
       where: { type: "finance", status: { not: "archived" } },
       orderBy: { createdAt: "asc" },
-      select: { id: true, type: true, title: true, status: true, metadata: true },
+      select: {
+        id: true,
+        type: true,
+        title: true,
+        status: true,
+        startDate: true,
+        dueDate: true,
+        metadata: true,
+      },
     }),
     db.financeAccount.findMany({
       orderBy: { createdAt: "asc" },
@@ -372,7 +409,7 @@ export async function getMonthlyFinanceSummary(
     month: resolvedMonth,
     transactions,
     budgets,
-    savingsGoalItems,
+    financeItems,
     accounts,
     currency,
   });
