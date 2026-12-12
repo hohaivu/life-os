@@ -593,6 +593,39 @@ export function useDeleteFinanceBudget() {
   });
 }
 
+export function usePayInstallment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      ...body
+    }: {
+      id: string;
+      logTransaction?: boolean;
+      occurredAt?: string;
+      expectedPaidCount?: number;
+    }) =>
+      jfetch<{ installment: FinanceInstallmentItem; transactionId: string | null }>(
+        `/api/finance/installments/${encodeURIComponent(id)}/pay`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      ),
+    onSuccess: (_d, vars) => {
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: qk.item(vars.id) });
+      void qc.invalidateQueries({ queryKey: qk.stats });
+      void qc.invalidateQueries({ queryKey: ["calendar"] });
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+    },
+  });
+}
+
 // ── Google Calendar Integration ──
 export function useGoogleCalendarStatus() {
   return useQuery({

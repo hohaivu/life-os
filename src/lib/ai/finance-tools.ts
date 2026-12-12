@@ -5,35 +5,34 @@ import { db } from "@/lib/db";
 import {
   buildInstallmentFields,
   installmentState,
-  isInstallmentMeta,
-  payInstallment,
+  parseDateInputToIso,
   resolveFinanceCurrency,
-  toFinanceNumber,
 } from "@/lib/finance-commitments";
 import {
-  FINANCE_ITEM_SELECT,
   buildSavingsGoalMetadata,
+  listActiveInstallments,
   requireFinanceItem,
   serializeInstallmentItem,
   serializeSavingsGoalItem,
   serializeSubscriptionItem,
   type FinanceItemLike,
 } from "@/lib/services/finance";
+import { payInstallmentItem } from "@/lib/services/finance-installments";
 import { findCanonicalDomainId, parseIsoDateInput } from "@/lib/services/life";
-import type { FinanceInstallmentItem, FinanceMetadata } from "@/types/life-os";
+import type { FinanceMetadata } from "@/types/life-os";
 
 const CURRENCY_ENUM = z.enum(["VND", "USD"]);
 const optionalId = (desc: string) => z.string().min(1).optional().describe(desc);
 const optionalTitle = (desc: string) => z.string().trim().min(1).max(200).optional().describe(desc);
 const optionalPositive = (desc: string) => z.number().positive().optional().describe(desc);
 
-type SavedFinanceRow = {
-  id: string;
-  title?: string | null;
-  startDate?: Date | null;
-  dueDate?: Date | null;
-  metadata?: string | null;
-};
+function requireSavedMetadata(metadata: string | null): FinanceMetadata {
+  const parsed = parseItemMetadata(metadata);
+  if (!parsed) {
+    throw new Error("Saved finance item metadata is invalid.");
+  }
+  return parsed;
+}
 
 function formatGoalResponse(
   item: Pick<FinanceItemLike, "id" | "title">,
@@ -47,32 +46,6 @@ function formatGoalResponse(
 
 export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
   const { defaultCurrency } = opts;
-
-  function serializeSavedRow<T>(
-    row: SavedFinanceRow,
-    fallback: {
-      title: string;
-      startDate?: Date | string | null;
-      dueDate?: Date | string | null;
-      metadata: FinanceMetadata;
-    },
-    serialize: (
-      item: Pick<FinanceItemLike, "id" | "title" | "startDate" | "dueDate">,
-      meta: FinanceMetadata,
-      currency: "VND" | "USD",
-    ) => T,
-  ): T {
-    return serialize(
-      {
-        id: row.id,
-        title: row.title ?? fallback.title,
-        startDate: row.startDate !== undefined ? row.startDate : fallback.startDate,
-        dueDate: row.dueDate !== undefined ? row.dueDate : fallback.dueDate,
-      },
-      parseItemMetadata(row.metadata) ?? fallback.metadata,
-      defaultCurrency,
-    );
-  }
 
   return {
     manageSavingsGoal: tool({
@@ -121,7 +94,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            goal: serializeSavedRow(item, { title: args.title, metadata }, formatGoalResponse),
+            goal: formatGoalResponse(item, requireSavedMetadata(item.metadata), defaultCurrency),
           };
         }
 
@@ -158,7 +131,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             currency: goalCurrency,
             existing: meta,
           });
-          await db.item.update({
+          const updated = await db.item.update({
             where: { id: goal.id },
             data: { metadata: JSON.stringify(nextMetadata) },
           });
@@ -180,7 +153,11 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
 
           return {
             action: "contribute",
-            goal: formatGoalResponse(goal, nextMetadata, defaultCurrency),
+            goal: formatGoalResponse(
+              updated,
+              requireSavedMetadata(updated.metadata),
+              defaultCurrency,
+            ),
             transactionId,
           };
         }
@@ -203,10 +180,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          goal: serializeSavedRow(
+          goal: formatGoalResponse(
             updated,
-            { title: nextTitle, metadata: nextMetadata },
-            formatGoalResponse,
+            requireSavedMetadata(updated.metadata),
+            defaultCurrency,
           ),
         };
       },
@@ -270,10 +247,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            subscription: serializeSavedRow(
+            subscription: serializeSubscriptionItem(
               created,
-              { title: args.title, dueDate, metadata },
-              serializeSubscriptionItem,
+              requireSavedMetadata(created.metadata),
+              defaultCurrency,
             ),
           };
         }
@@ -322,14 +299,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          subscription: serializeSavedRow(
+          subscription: serializeSubscriptionItem(
             updated,
-            {
-              title: nextTitle,
-              dueDate: nextDueDate !== undefined ? nextDueDate : existing.dueDate,
-              metadata: nextMetadata,
-            },
-            serializeSubscriptionItem,
+            requireSavedMetadata(updated.metadata),
+            defaultCurrency,
           ),
         };
       },
@@ -381,17 +354,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
       }),
       execute: async (args) => {
         if (args.action === "list") {
-          const items = await db.item.findMany({
-            where: { type: "finance", status: "active" },
-            orderBy: { createdAt: "asc" },
-            select: FINANCE_ITEM_SELECT,
-          });
-          const installments: FinanceInstallmentItem[] = [];
-          for (const item of items) {
-            const meta = parseItemMetadata(item.metadata);
-            if (!meta || !isInstallmentMeta(meta)) continue;
-            installments.push(serializeInstallmentItem(item, meta, defaultCurrency));
-          }
+          const installments = await listActiveInstallments(defaultCurrency);
           return { action: "list", count: installments.length, installments };
         }
 
@@ -406,10 +369,11 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
               "Creating an installment requires 'title', 'total', 'months', and 'startDate'.",
             );
           }
-          const parsedStart = parseIsoDateInput(args.startDate, "startDate");
-          if (!parsedStart) {
+          const parsedStartIso = parseDateInputToIso(args.startDate);
+          if (!parsedStartIso) {
             throw new Error("Creating an installment requires a valid 'startDate'.");
           }
+          const parsedStart = new Date(parsedStartIso);
           const fields = buildInstallmentFields({
             total: args.total,
             months: args.months,
@@ -433,16 +397,25 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           });
           return {
             action: "create",
-            installment: serializeSavedRow(
+            installment: serializeInstallmentItem(
               created,
-              {
-                title: args.title,
-                startDate: parsedStart,
-                dueDate: fields.dueDate,
-                metadata: fields.metadata,
-              },
-              serializeInstallmentItem,
+              requireSavedMetadata(created.metadata),
+              defaultCurrency,
             ),
+          };
+        }
+
+        if (args.action === "pay") {
+          const result = await payInstallmentItem({
+            id: args.installmentId,
+            title: args.title,
+            logTransaction: args.logTransaction,
+            defaultCurrency,
+          });
+          return {
+            action: "pay",
+            installment: result.installment,
+            transactionId: result.transactionId,
           };
         }
 
@@ -463,55 +436,14 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           };
         }
 
-        if (args.action === "pay") {
-          const payment = payInstallment(existingMeta, existing.startDate);
-          const updated = await db.item.update({
-            where: { id: existing.id },
-            data: {
-              metadata: JSON.stringify(payment.metadata),
-              dueDate: payment.dueDate,
-              status: payment.status,
-            },
-          });
-
-          let transactionId: string | null = null;
-          if (args.logTransaction !== false) {
-            const tx = await db.financeTransaction.create({
-              data: {
-                kind: "expense",
-                amount: toFinanceNumber(payment.metadata.amount),
-                currency: resolveFinanceCurrency(payment.metadata, defaultCurrency),
-                category: "Trả góp",
-                note: existing.title,
-                occurredAt: new Date(),
-              },
-            });
-            transactionId = tx.id;
-          }
-
-          return {
-            action: "pay",
-            installment: serializeSavedRow(
-              updated,
-              {
-                title: existing.title,
-                startDate: existing.startDate,
-                dueDate: payment.dueDate,
-                metadata: payment.metadata,
-              },
-              serializeInstallmentItem,
-            ),
-            transactionId,
-          };
-        }
-
         const currentState = installmentState(existingMeta, existing.startDate);
-        const nextStartDate =
-          args.startDate !== undefined
-            ? parseIsoDateInput(args.startDate, "startDate")
-            : existing.startDate;
-        if (args.startDate !== undefined && !nextStartDate) {
-          throw new Error("Invalid date for 'startDate'.");
+        let nextStartDate = existing.startDate;
+        if (args.startDate !== undefined) {
+          const parsedStartIso = parseDateInputToIso(args.startDate);
+          if (!parsedStartIso) {
+            throw new Error("Invalid date for 'startDate'.");
+          }
+          nextStartDate = new Date(parsedStartIso);
         }
 
         const fields = buildInstallmentFields({
@@ -541,15 +473,10 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         });
         return {
           action: "update",
-          installment: serializeSavedRow(
+          installment: serializeInstallmentItem(
             updated,
-            {
-              title: nextTitle,
-              startDate: nextStartDate ?? null,
-              dueDate: fields.dueDate,
-              metadata: fields.metadata,
-            },
-            serializeInstallmentItem,
+            requireSavedMetadata(updated.metadata),
+            defaultCurrency,
           ),
         };
       },

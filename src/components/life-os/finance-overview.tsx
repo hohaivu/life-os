@@ -15,6 +15,11 @@ import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
+import {
+  FinanceCommitmentListState,
+  FinanceKpiTile,
+  type FinanceQueryState,
+} from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -66,7 +71,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       ? new Date().toISOString()
       : new Date(activeDate.getFullYear(), activeDate.getMonth(), 15, 12, 0, 0).toISOString();
 
-  const { data: summary, isLoading } = useFinanceSummary(monthKey);
+  const {
+    data: summary,
+    isLoading,
+    isError: isSummaryError,
+    refetch: refetchSummary,
+  } = useFinanceSummary(monthKey);
   const { data: financeItemsData } = useItems({
     type: "finance",
     status: "active,done",
@@ -93,6 +103,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const [budgetLimit, setBudgetLimit] = useState("");
 
   const displayCurrency = (summary?.currency || storeCurrency || "VND") as "VND" | "USD";
+  const summaryStatus: FinanceQueryState =
+    isLoading && !summary ? "loading" : isSummaryError && !summary ? "error" : "ready";
   const totals = summary?.totals || { income: 0, expense: 0, saving: 0, net: 0, fixedMonthly: 0 };
   const budgets = summary?.budgets || [];
   const subscriptions = summary?.subscriptions || [];
@@ -310,47 +322,60 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         </form>
       </SectionCard>
 
+      {isSummaryError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+        >
+          <span>Không thể tải dữ liệu tài chính tháng {monthLabel}.</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            onClick={() => void refetchSummary()}
+          >
+            Thử lại
+          </Button>
+        </div>
+      )}
+
       {/* Income / Expense / Saving / Net / Fixed Monthly KPI strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div className="rounded-xl border border-border/60 bg-card/50 p-3">
-          <p className="text-[11px] font-medium text-muted-foreground">Thu nhập</p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-            {isLoading ? "—" : formatCurrency(totals.income, displayCurrency)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border/60 bg-card/50 p-3">
-          <p className="text-[11px] font-medium text-muted-foreground">Chi tiêu</p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-amber-600 dark:text-amber-400">
-            {isLoading ? "—" : formatCurrency(totals.expense, displayCurrency)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border/60 bg-card/50 p-3">
-          <p className="text-[11px] font-medium text-muted-foreground">Tiết kiệm</p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-blue-600 dark:text-blue-400">
-            {isLoading ? "—" : formatCurrency(totals.saving, displayCurrency)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border/60 bg-card/50 p-3">
-          <p className="text-[11px] font-medium text-muted-foreground">Còn lại (Net)</p>
-          <p
-            className={cn(
-              "mt-1 text-lg font-bold tabular-nums",
-              totals.net >= 0
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-orange-600 dark:text-orange-400",
-            )}
-          >
-            {isLoading
-              ? "—"
-              : `${totals.net >= 0 ? "+" : "−"}${formatCurrency(Math.abs(totals.net), displayCurrency)}`}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border/60 bg-card/50 p-3">
-          <p className="text-[11px] font-medium text-muted-foreground">Cố định/tháng</p>
-          <p className="mt-1 text-lg font-bold tabular-nums text-violet-600 dark:text-violet-400">
-            {isLoading ? "—" : formatCurrency(totals.fixedMonthly, displayCurrency)}
-          </p>
-        </div>
+        <FinanceKpiTile
+          label="Thu nhập"
+          state={summaryStatus}
+          value={formatCurrency(totals.income, displayCurrency)}
+          valueClassName="text-emerald-600 dark:text-emerald-400"
+        />
+        <FinanceKpiTile
+          label="Chi tiêu"
+          state={summaryStatus}
+          value={formatCurrency(totals.expense, displayCurrency)}
+          valueClassName="text-amber-600 dark:text-amber-400"
+        />
+        <FinanceKpiTile
+          label="Tiết kiệm"
+          state={summaryStatus}
+          value={formatCurrency(totals.saving, displayCurrency)}
+          valueClassName="text-blue-600 dark:text-blue-400"
+        />
+        <FinanceKpiTile
+          label="Còn lại (Net)"
+          state={summaryStatus}
+          value={`${totals.net >= 0 ? "+" : "−"}${formatCurrency(Math.abs(totals.net), displayCurrency)}`}
+          valueClassName={
+            totals.net >= 0
+              ? "text-emerald-600 dark:text-emerald-400"
+              : "text-orange-600 dark:text-orange-400"
+          }
+        />
+        <FinanceKpiTile
+          label="Cố định/tháng"
+          state={summaryStatus}
+          value={formatCurrency(totals.fixedMonthly, displayCurrency)}
+          valueClassName="text-violet-600 dark:text-violet-400"
+        />
       </div>
 
       {/* Category Budgets + Savings Goals */}
@@ -408,11 +433,14 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
             </form>
           )}
 
-          {budgets.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">
-              Chưa đặt hạn mức nào cho tháng {monthLabel}. Nhấn &ldquo;+ Đặt hạn mức tháng&rdquo; để
-              bắt đầu.
-            </p>
+          {summaryStatus !== "ready" || budgets.length === 0 ? (
+            <FinanceCommitmentListState
+              state={summaryStatus}
+              loadingLabel="Đang tải hạn mức tháng..."
+              errorLabel="Không thể tải hạn mức chi tiêu."
+              emptyLabel={`Chưa đặt hạn mức nào cho tháng ${monthLabel}. Nhấn "+ Đặt hạn mức tháng" để bắt đầu.`}
+              onRetry={() => void refetchSummary()}
+            />
           ) : (
             <div className="space-y-3">
               {budgets.map((b) => {
@@ -475,6 +503,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           domainId={domainId}
           displayCurrency={displayCurrency}
           defaultOccurredAt={defaultOccurredAt}
+          status={summaryStatus}
+          onRetry={() => void refetchSummary()}
           onOpenDetail={openItemDetail}
         />
       </div>
@@ -487,6 +517,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           financeItems={financeItems}
           displayCurrency={displayCurrency}
           domainId={domainId}
+          status={summaryStatus}
+          onRetry={() => void refetchSummary()}
         />
 
         {/* Installments */}
@@ -496,16 +528,29 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           domainId={domainId}
           displayCurrency={displayCurrency}
           defaultOccurredAt={defaultOccurredAt}
+          status={summaryStatus}
+          onRetry={() => void refetchSummary()}
           onOpenDetail={openItemDetail}
         />
       </div>
 
       {/* Monthly Transactions List */}
-      <SectionCard title={`Giao dịch tháng ${monthLabel} (${transactions.length})`} icon="Receipt">
-        {transactions.length === 0 ? (
-          <p className="py-6 text-center text-xs text-muted-foreground">
-            Chưa có giao dịch nào trong tháng {monthLabel}.
-          </p>
+      <SectionCard
+        title={
+          summaryStatus === "ready"
+            ? `Giao dịch tháng ${monthLabel} (${transactions.length})`
+            : `Giao dịch tháng ${monthLabel}`
+        }
+        icon="Receipt"
+      >
+        {summaryStatus !== "ready" || transactions.length === 0 ? (
+          <FinanceCommitmentListState
+            state={summaryStatus}
+            loadingLabel="Đang tải giao dịch..."
+            errorLabel="Không thể tải danh sách giao dịch."
+            emptyLabel={`Chưa có giao dịch nào trong tháng ${monthLabel}.`}
+            onRetry={() => void refetchSummary()}
+          />
         ) : (
           <div className="space-y-1.5">
             {transactions.map((tx) => {

@@ -1,8 +1,9 @@
-import { addMonths } from "date-fns";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  addUtcMonths,
   buildInstallmentFields,
   defaultInstallmentAmount,
+  financeAmountInputConstraints,
   installmentState,
   isInstallmentMeta,
   isSubscriptionMeta,
@@ -109,7 +110,7 @@ describe("finance commitments domain helpers", () => {
     expect(mid.remainingCount).toBe(6);
     expect(mid.monthlyAmount).toBe(1_000_000);
     expect(mid.remainingAmount).toBe(6_000_000);
-    expect(mid.nextDueDate?.toISOString()).toBe(addMonths(start, 4).toISOString());
+    expect(mid.nextDueDate?.toISOString()).toBe("2026-05-15T00:00:00.000Z");
     expect(mid.finished).toBe(false);
 
     const finished = installmentState(
@@ -141,7 +142,7 @@ describe("finance commitments domain helpers", () => {
   it("advances payInstallment step-by-step until done with null dueDate, omits recurring, and throws once finished", () => {
     const startDate = new Date("2026-03-10T00:00:00.000Z");
     const months = 3;
-    let meta: FinanceMetadata = {
+    const initialMeta: FinanceMetadata = {
       kind: "installment",
       total: 9_000_000,
       months,
@@ -152,25 +153,83 @@ describe("finance commitments domain helpers", () => {
       recurring: "monthly",
     };
 
-    const originalSnapshot = { ...meta };
+    const initialSnapshot = structuredClone(initialMeta);
+    const expectedDueDates = ["2026-04-10T00:00:00.000Z", "2026-05-10T00:00:00.000Z"];
+    let currentMeta: FinanceMetadata = initialMeta;
 
     for (let k = 1; k <= months; k++) {
-      const payment = payInstallment(meta, startDate);
+      const beforeStep = structuredClone(currentMeta);
+      const payment = payInstallment(currentMeta, startDate);
+      expect(currentMeta).toEqual(beforeStep);
       expect(payment.metadata.paidCount).toBe(k);
       expect("recurring" in payment.metadata).toBe(false);
 
       if (k < months) {
         expect(payment.status).toBe("active");
-        expect(payment.dueDate?.toISOString()).toBe(addMonths(startDate, k).toISOString());
+        expect(payment.dueDate?.toISOString()).toBe(expectedDueDates[k - 1]);
       } else {
         expect(payment.status).toBe("done");
         expect(payment.dueDate).toBeNull();
       }
-      meta = payment.metadata;
+      currentMeta = payment.metadata;
     }
 
-    expect(originalSnapshot.paidCount).toBe(0);
-    expect(() => payInstallment(meta, startDate)).toThrow("Installment already fully paid.");
+    expect(initialMeta).toEqual(initialSnapshot);
+    const finishedBeforeOverpay = structuredClone(currentMeta);
+    expect(() => payInstallment(currentMeta, startDate)).toThrow("Installment already fully paid.");
+    expect(currentMeta).toEqual(finishedBeforeOverpay);
+  });
+
+  it("uses explicit UTC calendar month arithmetic across month-end clamping, leap years, and offset timestamps", () => {
+    const jan31 = new Date("2026-01-31T00:00:00.000Z");
+    expect(addUtcMonths(jan31, 0).toISOString()).toBe("2026-01-31T00:00:00.000Z");
+    expect(addUtcMonths(jan31, 1).toISOString()).toBe("2026-02-28T00:00:00.000Z");
+    expect(addUtcMonths(jan31, 2).toISOString()).toBe("2026-03-31T00:00:00.000Z");
+
+    const leapJan31 = new Date("2024-01-31T12:00:00.000Z");
+    expect(addUtcMonths(leapJan31, 1).toISOString()).toBe("2024-02-29T12:00:00.000Z");
+    expect(addUtcMonths(leapJan31, 2).toISOString()).toBe("2024-03-31T12:00:00.000Z");
+
+    const hcmStart = "2026-03-01T00:00:00+07:00";
+    const paid = payInstallment(
+      {
+        kind: "installment",
+        total: 6_000_000,
+        months: 6,
+        amount: 1_000_000,
+        paidCount: 0,
+      },
+      hcmStart,
+    );
+    expect(paid.dueDate?.toISOString()).toBe("2026-03-28T17:00:00.000Z");
+    expect(installmentState(paid.metadata, hcmStart).nextDueDate?.toISOString()).toBe(
+      "2026-03-28T17:00:00.000Z",
+    );
+  });
+
+  it("provides currency-accurate amount input constraints that permit standard VND and fractional USD values", () => {
+    const passesNativeStep = (value: number, min: string, step: string) => {
+      const scale = 100;
+      const vInt = Math.round(value * scale);
+      const minInt = Math.round(Number(min) * scale);
+      const stepInt = Math.round(Number(step) * scale);
+      return vInt >= minInt && (vInt - minInt) % stepInt === 0;
+    };
+
+    const vnd = financeAmountInputConstraints("VND");
+    expect(vnd).toEqual({ min: "1", step: "1", inputMode: "numeric" });
+    for (const validVnd of [1, 260_000, 833_333, 1_000_000, 12_000_000]) {
+      expect(passesNativeStep(validVnd, vnd.min, vnd.step)).toBe(true);
+    }
+    expect(passesNativeStep(0, vnd.min, vnd.step)).toBe(false);
+    expect(passesNativeStep(1.5, vnd.min, vnd.step)).toBe(false);
+
+    const usd = financeAmountInputConstraints("USD");
+    expect(usd).toEqual({ min: "0.01", step: "0.01", inputMode: "decimal" });
+    for (const validUsd of [0.01, 0.5, 15.99, 333.33, 1000]) {
+      expect(passesNativeStep(validUsd, usd.min, usd.step)).toBe(true);
+    }
+    expect(passesNativeStep(0, usd.min, usd.step)).toBe(false);
   });
 
   it("parses YYYY-MM-DD date inputs at UTC noon and rejects invalid or empty dates", () => {
@@ -344,7 +403,7 @@ describe("finance commitments domain helpers", () => {
       existing: fresh.metadata,
     });
     expect(clearedEmpty.status).toBe("active");
-    expect(clearedEmpty.dueDate?.toISOString()).toBe(addMonths(startDate, 2).toISOString());
+    expect(clearedEmpty.dueDate?.toISOString()).toBe("2026-03-15T00:00:00.000Z");
     expect("provider" in clearedEmpty.metadata).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, getSearchParams, ok, parseListMeta, parseMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsCreate } from "@/lib/services/life";
 import { createItemSchema } from "@/lib/validators";
 
@@ -113,20 +114,38 @@ export const Route = createFileRoute("/api/items/")({
         }
 
         const { metadata, tagNames, ...data } = parsed.data;
+        const norm = normalizeInstallmentItemWrite({
+          type: data.type,
+          status: data.status,
+          startDate: data.startDate,
+          dueDate: data.dueDate,
+          recurrenceRule: data.recurrenceRule,
+          metadata,
+        });
+        if (!norm.ok) {
+          return bad(norm.error, 400);
+        }
+
         const tagsCreate = buildItemTagsCreate(tagNames);
-        const serializedMetadata =
-          metadata === undefined
-            ? undefined
-            : metadata === null
-              ? null
-              : typeof metadata === "string"
-                ? metadata
-                : JSON.stringify(metadata);
+        const createData = norm.isInstallment
+          ? {
+              ...data,
+              status: norm.status,
+              dueDate: norm.dueDate,
+              recurrenceRule: norm.recurrenceRule,
+              metadata: norm.metadata,
+              ...(norm.status === "done" && data.completedAt === undefined
+                ? { completedAt: new Date() }
+                : {}),
+            }
+          : {
+              ...data,
+              ...(norm.metadata !== undefined ? { metadata: norm.metadata } : {}),
+            };
 
         const item = await db.item.create({
           data: {
-            ...data,
-            ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+            ...createData,
             ...(tagsCreate ? { tags: tagsCreate } : {}),
           },
           include: {

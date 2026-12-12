@@ -12,6 +12,7 @@ import { notify } from "@/lib/toast";
 import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
+import { FinanceCommitmentListState, type FinanceQueryState } from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,8 @@ interface FinanceSavingsGoalsCardProps {
   domainId?: string;
   displayCurrency: "VND" | "USD";
   defaultOccurredAt: string;
+  status?: FinanceQueryState;
+  onRetry?: () => void;
   onOpenDetail: (id: string) => void;
 }
 
@@ -44,6 +47,8 @@ export function FinanceSavingsGoalsCard({
   domainId,
   displayCurrency,
   defaultOccurredAt,
+  status = "ready",
+  onRetry,
   onOpenDetail,
 }: FinanceSavingsGoalsCardProps) {
   const createItem = useCreateItem();
@@ -274,10 +279,14 @@ export function FinanceSavingsGoalsCard({
         </form>
       )}
 
-      {savingsGoals.length === 0 ? (
-        <p className="py-6 text-center text-xs text-muted-foreground">
-          Chưa có mục tiêu tiết kiệm nào. Nhấn &ldquo;+ Thêm mục tiêu&rdquo; để bắt đầu tích lũy.
-        </p>
+      {status !== "ready" || savingsGoals.length === 0 ? (
+        <FinanceCommitmentListState
+          state={status}
+          loadingLabel="Đang tải mục tiêu tiết kiệm..."
+          errorLabel="Không thể tải mục tiêu tiết kiệm."
+          emptyLabel='Chưa có mục tiêu tiết kiệm nào. Nhấn "+ Thêm mục tiêu" để bắt đầu tích lũy.'
+          onRetry={onRetry}
+        />
       ) : (
         <div className="space-y-3">
           {savingsGoals.map((goal) => {

@@ -1,47 +1,39 @@
 "use client";
 
-import { useState } from "react";
-import { format } from "date-fns";
+import { useEffect, useRef, useState } from "react";
 import {
-  useCreateFinanceTransaction,
   useCreateItem,
+  usePayInstallment,
   useUpdateItem,
   type FinanceInstallmentItem,
 } from "@/lib/hooks";
 import { getErrorMessage } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
-import { fmtDate } from "@/lib/dates";
+import { fmtUtcDayMonth, todayDateInput, toUtcDateInput } from "@/lib/dates";
 import {
   buildInstallmentFields,
   nextPrefilledInstallmentAmount,
   parseFinanceInputNumber,
   parseInstallmentForm,
-  payInstallment,
   type InstallmentFormDraft,
 } from "@/lib/finance-commitments";
 import { notify } from "@/lib/toast";
-import type { ItemDTO, ItemMetadata } from "@/types/life-os";
+import type { ItemDTO } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
+import {
+  FinanceAmountInput,
+  FinanceArchiveDialog,
+  FinanceCommitmentHeaderTotal,
+  FinanceCommitmentListState,
+  type FinanceQueryState,
+} from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 
 type InstallmentActionMode = { id: string; type: "pay" } | { id: string; type: "edit" } | null;
-
-const todayInput = () => format(new Date(), "yyyy-MM-dd");
 
 function emptyInstallmentDraft(): InstallmentFormDraft {
   return {
@@ -50,7 +42,7 @@ function emptyInstallmentDraft(): InstallmentFormDraft {
     total: "",
     months: "",
     amount: "",
-    startDate: todayInput(),
+    startDate: todayDateInput(),
     paidCount: "0",
   };
 }
@@ -62,7 +54,7 @@ function draftFromInstallment(inst: FinanceInstallmentItem): InstallmentFormDraf
     total: String(inst.total || 0),
     months: String(inst.months || 1),
     amount: String(inst.monthlyAmount || 0),
-    startDate: inst.startDate ? fmtDate(inst.startDate, "yyyy-MM-dd") : todayInput(),
+    startDate: toUtcDateInput(inst.startDate) || todayDateInput(),
     paidCount: String(inst.paidCount || 0),
   };
 }
@@ -82,7 +74,6 @@ function InstallmentFormFields({
 }: InstallmentFormFieldsProps) {
   const h = compact ? "h-7 text-xs" : "h-8 text-xs";
   const labelSpace = compact ? "space-y-0.5" : "space-y-1";
-  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   return (
     <>
@@ -101,10 +92,8 @@ function InstallmentFormFields({
         />
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        <Input
-          type="number"
-          min="1"
-          step={amountStep}
+        <FinanceAmountInput
+          currency={displayCurrency}
           value={draft.total}
           onChange={(e) => onFieldChange("total", e.target.value)}
           placeholder={compact ? "Tổng tiền" : `Tổng tiền (${displayCurrency})`}
@@ -119,10 +108,8 @@ function InstallmentFormFields({
           placeholder="Số tháng"
           className={h}
         />
-        <Input
-          type="number"
-          min="1"
-          step={amountStep}
+        <FinanceAmountInput
+          currency={displayCurrency}
           value={draft.amount}
           onChange={(e) => onFieldChange("amount", e.target.value)}
           placeholder="Tiền mỗi tháng"
@@ -164,6 +151,8 @@ interface FinanceInstallmentsCardProps {
   domainId?: string;
   displayCurrency: "VND" | "USD";
   defaultOccurredAt: string;
+  status?: FinanceQueryState;
+  onRetry?: () => void;
   onOpenDetail: (id: string) => void;
 }
 
@@ -173,11 +162,13 @@ export function FinanceInstallmentsCard({
   domainId,
   displayCurrency,
   defaultOccurredAt,
+  status = "ready",
+  onRetry,
   onOpenDetail,
 }: FinanceInstallmentsCardProps) {
   const createItem = useCreateItem();
   const updateItem = useUpdateItem();
-  const createTx = useCreateFinanceTransaction();
+  const payInstallmentMutation = usePayInstallment();
 
   const [createOpen, setCreateOpen] = useState(false);
   const [createDraft, setCreateDraft] = useState<InstallmentFormDraft>(emptyInstallmentDraft);
@@ -185,6 +176,37 @@ export function FinanceInstallmentsCard({
   const [actionMode, setActionMode] = useState<InstallmentActionMode>(null);
   const [recordExpense, setRecordExpense] = useState(true);
   const [editDraft, setEditDraft] = useState<InstallmentFormDraft>(emptyInstallmentDraft);
+
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  const payTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
+  const payCancelRef = useRef<HTMLButtonElement | null>(null);
+  const pendingFocusRef = useRef<
+    { kind: "pay-trigger"; id: string } | { kind: "add-button" } | null
+  >(null);
+
+  useEffect(() => {
+    if (actionMode?.type === "pay") {
+      payCancelRef.current?.focus();
+      return;
+    }
+    if (actionMode !== null) return;
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    pendingFocusRef.current = null;
+    if (pending.kind === "pay-trigger") {
+      const target = payTriggerRefs.current.get(pending.id) ?? addButtonRef.current;
+      target?.focus();
+    } else {
+      addButtonRef.current?.focus();
+    }
+  }, [actionMode]);
+
+  useEffect(() => {
+    if (actionMode && !installments.some((item) => item.id === actionMode.id)) {
+      pendingFocusRef.current = { kind: "add-button" };
+      setActionMode(null);
+    }
+  }, [actionMode, installments]);
 
   const totalMonthlyInstallments = installments.reduce((sum, i) => sum + (i.monthlyAmount || 0), 0);
   const getExistingItem = (id: string) => financeItems.find((item) => item.id === id);
@@ -247,39 +269,26 @@ export function FinanceInstallmentsCard({
     }
   }
 
-  async function handlePayInstallment(inst: FinanceInstallmentItem) {
-    const existingItem = getExistingItem(inst.id);
-    const itemCurrency = (inst.currency || displayCurrency) as "VND" | "USD";
-    const startDate = existingItem?.startDate ?? inst.startDate;
-    const baseMeta: ItemMetadata = {
-      ...existingItem?.metadata,
-      kind: "installment",
-      total: inst.total,
-      months: inst.months,
-      amount: inst.monthlyAmount,
-      currency: itemCurrency,
-      paidCount: inst.paidCount,
-      provider: inst.provider,
-    };
+  function cancelPay(id: string) {
+    pendingFocusRef.current = { kind: "pay-trigger", id };
+    setActionMode(null);
+  }
 
+  async function handlePayInstallment(inst: FinanceInstallmentItem) {
     try {
-      const payment = payInstallment(baseMeta, startDate);
-      await updateItem.mutateAsync({
+      const result = await payInstallmentMutation.mutateAsync({
         id: inst.id,
-        metadata: payment.metadata,
-        dueDate: payment.dueDate ? payment.dueDate.toISOString() : null,
-        status: payment.status,
+        logTransaction: recordExpense,
+        occurredAt: defaultOccurredAt,
+        expectedPaidCount: inst.paidCount,
       });
-      if (recordExpense) {
-        await createTx.mutateAsync({
-          kind: "expense",
-          amount: inst.monthlyAmount,
-          currency: itemCurrency,
-          category: "Trả góp",
-          note: inst.title,
-          occurredAt: defaultOccurredAt,
-        });
-      }
+      const fallbackRow =
+        result.installment.remainingCount === 0
+          ? installments.find((other) => other.id !== inst.id)
+          : inst;
+      pendingFocusRef.current = fallbackRow
+        ? { kind: "pay-trigger", id: fallbackRow.id }
+        : { kind: "add-button" };
       setActionMode(null);
       notify.success("Đã ghi nhận kỳ trả góp", inst.title);
     } catch (err) {
@@ -325,7 +334,10 @@ export function FinanceInstallmentsCard({
   async function handleArchiveInstallment(inst: FinanceInstallmentItem) {
     try {
       await updateItem.mutateAsync({ id: inst.id, status: "archived" });
-      if (actionMode?.id === inst.id) setActionMode(null);
+      if (actionMode?.id === inst.id) {
+        pendingFocusRef.current = { kind: "add-button" };
+        setActionMode(null);
+      }
       notify.success("Đã lưu trữ khoản trả góp", inst.title);
     } catch (err) {
       notify.error(getErrorMessage(err, "Không thể lưu trữ khoản trả góp"));
@@ -338,10 +350,13 @@ export function FinanceInstallmentsCard({
       icon="CreditCard"
       action={
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
-            {formatCurrency(totalMonthlyInstallments, displayCurrency)}/tháng
-          </span>
+          <FinanceCommitmentHeaderTotal
+            state={status}
+            amount={totalMonthlyInstallments}
+            currency={displayCurrency}
+          />
           <Button
+            ref={addButtonRef}
             size="sm"
             variant="outline"
             className="h-7 gap-1 px-2 text-xs"
@@ -393,17 +408,21 @@ export function FinanceInstallmentsCard({
         </form>
       )}
 
-      {installments.length === 0 ? (
-        <p className="py-6 text-center text-xs text-muted-foreground">
-          Chưa có khoản trả góp nào. Nhấn &ldquo;+ Thêm&rdquo; để bắt đầu theo dõi.
-        </p>
+      {status !== "ready" || installments.length === 0 ? (
+        <FinanceCommitmentListState
+          state={status}
+          loadingLabel="Đang tải khoản trả góp..."
+          errorLabel="Không thể tải danh sách trả góp."
+          emptyLabel='Chưa có khoản trả góp nào. Nhấn "+ Thêm" để bắt đầu theo dõi.'
+          onRetry={onRetry}
+        />
       ) : (
         <div className="space-y-3">
           {installments.map((inst) => {
             const pct =
               inst.months > 0 ? Math.min(100, Math.round((inst.paidCount / inst.months) * 100)) : 0;
             const itemCurrency = inst.currency || displayCurrency;
-            const nextDueLabel = inst.dueDate ? fmtDate(inst.dueDate, "dd/MM") : "";
+            const nextDueLabel = fmtUtcDayMonth(inst.dueDate);
             const isPaying = actionMode?.id === inst.id && actionMode.type === "pay";
             const isEditing = actionMode?.id === inst.id && actionMode.type === "edit";
 
@@ -448,6 +467,13 @@ export function FinanceInstallmentsCard({
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-3">
                       <button
+                        ref={(el) => {
+                          if (el) {
+                            payTriggerRefs.current.set(inst.id, el);
+                          } else {
+                            payTriggerRefs.current.delete(inst.id);
+                          }
+                        }}
                         type="button"
                         onClick={() => {
                           setActionMode({ id: inst.id, type: "pay" });
@@ -471,38 +497,29 @@ export function FinanceInstallmentsCard({
                       </button>
                     </div>
 
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label={`Delete installment ${inst.title}`}
-                          className="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-rose-500"
-                        >
-                          <Icon name="Trash2" className="h-3 w-3" />
-                          Xóa
-                        </button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Lưu trữ khoản trả góp?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Khoản trả góp &ldquo;{inst.title}&rdquo; sẽ được ẩn khỏi danh sách đang
-                            theo dõi (lịch sử giao dịch vẫn được giữ nguyên).
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Hủy</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => handleArchiveInstallment(inst)}>
-                            Xác nhận xóa
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    <FinanceArchiveDialog
+                      ariaLabel={`Lưu trữ khoản trả góp ${inst.title}`}
+                      triggerLabel="Lưu trữ"
+                      triggerClassName="inline-flex items-center gap-1 text-[11px] text-muted-foreground transition-colors hover:text-rose-500"
+                      title="Lưu trữ khoản trả góp?"
+                      description={`Khoản trả góp "${inst.title}" sẽ được ẩn khỏi danh sách đang theo dõi (lịch sử giao dịch vẫn được giữ nguyên).`}
+                      onConfirm={() => handleArchiveInstallment(inst)}
+                    />
                   </div>
                 )}
 
                 {isPaying && (
-                  <div className="mt-2.5 space-y-2 rounded-lg border border-border/50 bg-muted/25 p-2.5">
+                  <div
+                    role="region"
+                    aria-label={`Xác nhận trả kỳ ${inst.title}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        cancelPay(inst.id);
+                      }
+                    }}
+                    className="mt-2.5 space-y-2 rounded-lg border border-border/50 bg-muted/25 p-2.5"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span>
                         Xác nhận trả kỳ{" "}
@@ -513,16 +530,19 @@ export function FinanceInstallmentsCard({
                       </span>
                       <div className="flex items-center gap-1.5">
                         <Button
+                          ref={payCancelRef}
+                          type="button"
                           size="sm"
                           variant="ghost"
-                          onClick={() => setActionMode(null)}
+                          onClick={() => cancelPay(inst.id)}
                           className="h-7 px-2 text-xs"
                         >
                           Hủy
                         </Button>
                         <Button
+                          type="button"
                           size="sm"
-                          disabled={updateItem.isPending || createTx.isPending}
+                          disabled={payInstallmentMutation.isPending}
                           onClick={() => handlePayInstallment(inst)}
                           className="h-7 px-2.5 text-xs"
                         >

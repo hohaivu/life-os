@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsReplace } from "@/lib/services/life";
 import { updateItemSchema } from "@/lib/validators";
 
@@ -60,6 +61,45 @@ export const Route = createFileRoute("/api/items/$id/")({
 
         const { metadata, tagNames, ...data } = parsed.data;
 
+        const existing = await db.item.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            startDate: true,
+            dueDate: true,
+            recurrenceRule: true,
+            metadata: true,
+          },
+        });
+        if (!existing) return notFound();
+
+        const norm = normalizeInstallmentItemWrite(
+          {
+            type: data.type ?? existing.type,
+            status: data.status,
+            startDate: data.startDate,
+            dueDate: data.dueDate,
+            recurrenceRule: data.recurrenceRule,
+            metadata,
+          },
+          existing,
+        );
+        if (!norm.ok) {
+          return bad(norm.error, 400);
+        }
+
+        let serializedMetadata = norm.metadata;
+        if (norm.isInstallment) {
+          data.dueDate = norm.dueDate;
+          data.recurrenceRule = norm.recurrenceRule;
+          serializedMetadata = norm.metadata;
+          if (data.status !== undefined || norm.status !== existing.status) {
+            data.status = norm.status;
+          }
+        }
+
         // Handle completedAt on status change
         if (data.status === "done" && data.completedAt === undefined) {
           data.completedAt = new Date();
@@ -67,15 +107,6 @@ export const Route = createFileRoute("/api/items/$id/")({
         if (data.status && data.status !== "done" && data.completedAt === undefined) {
           data.completedAt = null;
         }
-
-        const serializedMetadata =
-          metadata === undefined
-            ? undefined
-            : metadata === null
-              ? null
-              : typeof metadata === "string"
-                ? metadata
-                : JSON.stringify(metadata);
 
         const item = await db.item.update({
           where: { id },

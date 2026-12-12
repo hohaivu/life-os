@@ -1,5 +1,41 @@
-import { addMonths } from "date-fns";
 import type { FinanceMetadata } from "@/types/life-os";
+
+/** Maximum absolute amount supported by Prisma `@db.Decimal(14, 2)` finance columns. */
+export const MAX_FINANCE_DECIMAL_AMOUNT = 999_999_999_999.99;
+
+export interface FinanceAmountInputConstraints {
+  min: string;
+  step: string;
+  inputMode: "numeric" | "decimal";
+}
+
+export function financeAmountInputConstraints(currency: string): FinanceAmountInputConstraints {
+  return currency.trim().toUpperCase() === "VND"
+    ? { min: "1", step: "1", inputMode: "numeric" }
+    : { min: "0.01", step: "0.01", inputMode: "decimal" };
+}
+
+export function addUtcMonths(date: Date, months: number): Date {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  const day = date.getUTCDate();
+  const totalMonths = year * 12 + month + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = ((totalMonths % 12) + 12) % 12;
+  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTargetMonth);
+  return new Date(
+    Date.UTC(
+      targetYear,
+      targetMonth,
+      clampedDay,
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+      date.getUTCMilliseconds(),
+    ),
+  );
+}
 
 export type FinanceNumericInput = number | string | { toNumber(): number } | null | undefined;
 
@@ -112,7 +148,7 @@ export function installmentState(
   const remainingAmount = roundCurrency(remainingCount * monthlyAmount);
 
   const parsedStart = parseDateOrNull(startDate);
-  const nextDueDate = finished || !parsedStart ? null : addMonths(parsedStart, paidCount);
+  const nextDueDate = finished || !parsedStart ? null : addUtcMonths(parsedStart, paidCount);
 
   return {
     total,

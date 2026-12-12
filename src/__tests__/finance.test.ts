@@ -464,4 +464,72 @@ describe("monthly VND finance service", () => {
     ]);
     expect(summary.accounts[0]?.balance).toBe(12_500_000);
   });
+
+  it("preserves base savings-goal currency strings verbatim while normalizing commitment currencies", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      accounts: [],
+      financeItems: [
+        {
+          id: "goal-spaced",
+          type: "finance",
+          title: "Travel",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 1_000,
+            current: 200,
+            currency: " USD ",
+          }),
+        },
+        {
+          id: "goal-whitespace-only",
+          type: "finance",
+          title: "Buffer",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 500_000,
+            current: 100_000,
+            currency: "   ",
+          }),
+        },
+        {
+          id: "goal-empty",
+          type: "finance",
+          title: "Fallback",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 500_000, current: 0, currency: "" }),
+        },
+        {
+          id: "sub-spaced",
+          type: "finance",
+          title: "Cloud",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "subscription",
+            amount: 10,
+            recurring: "monthly",
+            currency: " USD ",
+          }),
+        },
+      ],
+    });
+
+    expect(summary.savingsGoals).toEqual([
+      { id: "goal-spaced", title: "Travel", target: 1_000, current: 200, currency: " USD " },
+      {
+        id: "goal-whitespace-only",
+        title: "Buffer",
+        target: 500_000,
+        current: 100_000,
+        currency: "   ",
+      },
+      { id: "goal-empty", title: "Fallback", target: 500_000, current: 0, currency: "VND" },
+    ]);
+    expect(summary.subscriptions[0]?.currency).toBe("USD");
+  });
 });

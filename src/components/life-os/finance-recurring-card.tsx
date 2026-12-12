@@ -1,16 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { format } from "date-fns";
 import { useCreateItem, useUpdateItem, type FinanceSubscriptionItem } from "@/lib/hooks";
 import { getErrorMessage } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
-import { fmtDate } from "@/lib/dates";
+import { fmtUtcDayMonth, todayDateInput, toUtcDateInput } from "@/lib/dates";
 import { parseDateInputToIso, parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { notify } from "@/lib/toast";
 import type { ItemDTO, ItemMetadata } from "@/types/life-os";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
+import {
+  FinanceAmountInput,
+  FinanceArchiveDialog,
+  FinanceCommitmentHeaderTotal,
+  FinanceCommitmentListState,
+  type FinanceQueryState,
+} from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,17 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 
 type RecurringRule = "daily" | "weekly" | "monthly" | "yearly";
 
@@ -49,15 +44,13 @@ interface SubscriptionFormDraft {
   dueDate: string;
 }
 
-const todayInput = () => format(new Date(), "yyyy-MM-dd");
-
 function emptySubscriptionDraft(): SubscriptionFormDraft {
   return {
     title: "",
     category: "Hóa đơn",
     amount: "",
     rule: "monthly",
-    dueDate: todayInput(),
+    dueDate: todayDateInput(),
   };
 }
 
@@ -67,7 +60,7 @@ function draftFromSubscription(sub: FinanceSubscriptionItem): SubscriptionFormDr
     category: sub.category,
     amount: String(sub.amount),
     rule: (sub.recurringRule as RecurringRule) || "monthly",
-    dueDate: sub.dueDate ? fmtDate(sub.dueDate, "yyyy-MM-dd") : "",
+    dueDate: toUtcDateInput(sub.dueDate),
   };
 }
 
@@ -122,7 +115,6 @@ function SubscriptionFormFields({
   const h = compact ? "h-7 text-xs" : "h-8 text-xs";
   const gridGap = compact ? "gap-1.5" : "gap-2";
   const labelSpace = compact ? "space-y-0.5" : "space-y-1";
-  const amountStep = displayCurrency === "VND" ? "10000" : "0.01";
 
   return (
     <>
@@ -140,10 +132,8 @@ function SubscriptionFormFields({
           placeholder="Danh mục"
           className={h}
         />
-        <Input
-          type="number"
-          min="1"
-          step={amountStep}
+        <FinanceAmountInput
+          currency={displayCurrency}
           value={draft.amount}
           onChange={(e) => onFieldChange("amount", e.target.value)}
           placeholder={compact ? "Số tiền" : `Số tiền (${displayCurrency})`}
@@ -188,6 +178,8 @@ interface FinanceRecurringCardProps {
   financeItems?: ItemDTO[];
   displayCurrency: "VND" | "USD";
   domainId?: string;
+  status?: FinanceQueryState;
+  onRetry?: () => void;
 }
 
 export function FinanceRecurringCard({
@@ -195,6 +187,8 @@ export function FinanceRecurringCard({
   financeItems = [],
   displayCurrency,
   domainId,
+  status = "ready",
+  onRetry,
 }: FinanceRecurringCardProps) {
   const createItem = useCreateItem();
   const updateItem = useUpdateItem();
@@ -293,9 +287,11 @@ export function FinanceRecurringCard({
       icon="Repeat"
       action={
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold tabular-nums text-muted-foreground">
-            {formatCurrency(totalMonthlySubs, displayCurrency)}/tháng
-          </span>
+          <FinanceCommitmentHeaderTotal
+            state={status}
+            amount={totalMonthlySubs}
+            currency={displayCurrency}
+          />
           <Button
             size="sm"
             variant="outline"
@@ -350,11 +346,14 @@ export function FinanceRecurringCard({
         </form>
       )}
 
-      {subscriptions.length === 0 ? (
-        <p className="py-6 text-center text-xs text-muted-foreground">
-          Chưa có khoản chi định kỳ nào. Nhấn &ldquo;+ Thêm&rdquo; để theo dõi Netflix, tiền nhà,
-          gym...
-        </p>
+      {status !== "ready" || subscriptions.length === 0 ? (
+        <FinanceCommitmentListState
+          state={status}
+          loadingLabel="Đang tải chi phí định kỳ..."
+          errorLabel="Không thể tải danh sách chi phí định kỳ."
+          emptyLabel='Chưa có khoản chi định kỳ nào. Nhấn "+ Thêm" để theo dõi Netflix, tiền nhà, gym...'
+          onRetry={onRetry}
+        />
       ) : (
         <div className="space-y-2">
           {subscriptions.map((sub) => {
@@ -362,7 +361,7 @@ export function FinanceRecurringCard({
             const cycleLabel =
               CYCLE_LABELS[sub.recurringRule as RecurringRule] || sub.recurringRule;
             const subCurrency = sub.currency || displayCurrency;
-            const nextDueLabel = sub.dueDate ? fmtDate(sub.dueDate, "dd/MM") : "";
+            const nextDueLabel = fmtUtcDayMonth(sub.dueDate);
 
             if (isEditing) {
               return (
@@ -434,33 +433,14 @@ export function FinanceRecurringCard({
                   >
                     <Icon name="Pencil" className="h-3 w-3" />
                   </button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <button
-                        type="button"
-                        disabled={updateItem.isPending}
-                        aria-label={`Delete recurring ${sub.title}`}
-                        className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-rose-500"
-                      >
-                        <Icon name="Trash2" className="h-3 w-3" />
-                      </button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Lưu trữ chi phí định kỳ?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Khoản chi &ldquo;{sub.title}&rdquo; sẽ được ẩn khỏi danh sách chi phí định
-                          kỳ và tổng cố định hàng tháng.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Hủy</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => handleArchiveRecurring(sub)}>
-                          Xác nhận xóa
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                  <FinanceArchiveDialog
+                    ariaLabel={`Lưu trữ chi phí định kỳ ${sub.title}`}
+                    triggerClassName="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-rose-500"
+                    disabled={updateItem.isPending}
+                    title="Lưu trữ chi phí định kỳ?"
+                    description={`Khoản chi "${sub.title}" sẽ được ẩn khỏi danh sách chi phí định kỳ và tổng cố định hàng tháng.`}
+                    onConfirm={() => handleArchiveRecurring(sub)}
+                  />
                 </div>
               </div>
             );
