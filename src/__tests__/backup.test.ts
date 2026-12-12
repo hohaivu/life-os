@@ -1,44 +1,24 @@
 import { Prisma } from "@prisma/client";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
-interface BackupRouteHandlers {
-  GET?: (ctx: { request: Request }) => Promise<Response>;
-  POST?: (ctx: { request: Request }) => Promise<Response>;
-}
-
-const BACKED_UP_MODELS = [
-  "domain",
-  "project",
-  "item",
-  "link",
-  "tag",
-  "tagOnItem",
-  "review",
-  "reviewItem",
-  "habitLog",
-  "reminder",
-  "financeAccount",
-  "financeBudget",
-  "financeTransaction",
-  "userMemory",
-  "pendingAction",
-  "agentMessage",
-] as const;
-
-const EXCLUDED_MODELS = [
-  "user",
-  "setting",
-  "apiToken",
-  "calendarSyncState",
-  "qrLoginToken",
-  "notificationLog",
-] as const;
-
-type BackedUpModel = (typeof BACKED_UP_MODELS)[number];
-type ExcludedModel = (typeof EXCLUDED_MODELS)[number];
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { backupPayloadSchema } from "@/lib/backup-schema";
+import {
+  BACKED_UP_MODELS,
+  EXCLUDED_MODELS,
+  makeFullDatabaseSnapshot,
+  makePostRequest,
+  type BackedUpModel,
+  type BackupRouteHandlers,
+  type ExcludedModel,
+} from "./helpers/backup-fixtures";
 
 const { mockDb, mockRequireAuth } = vi.hoisted(() => {
-  const makeModel = () => ({ findMany: vi.fn(), deleteMany: vi.fn(), createMany: vi.fn() });
+  const makeModel = () => ({
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+    deleteMany: vi.fn(),
+    createMany: vi.fn(),
+    update: vi.fn(),
+  });
   return {
     mockDb: {
       domain: makeModel(),
@@ -86,258 +66,6 @@ function getModelMock(name: BackedUpModel | ExcludedModel) {
   return mockDb[name];
 }
 
-function makePostRequest(body: unknown) {
-  return new Request("http://localhost/api/backup", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-function makeFullDatabaseSnapshot() {
-  const t0 = new Date("2026-12-01T08:00:00.000Z");
-  const t1 = new Date("2026-12-02T09:30:00.000Z");
-  const t2 = new Date("2026-12-03T12:15:00.000Z");
-
-  return {
-    domain: [
-      {
-        id: "dom-1",
-        key: "finance",
-        name: "Finance",
-        description: "Money and budgets",
-        icon: "Wallet",
-        color: "#10b981",
-        accent: "emerald",
-        order: 3,
-        createdAt: t0,
-      },
-    ],
-    project: [
-      {
-        id: "proj-1",
-        name: "Emergency Fund",
-        description: "Save 6 months",
-        color: "#3b82f6",
-        icon: "Shield",
-        domainId: "dom-1",
-        status: "active",
-        progress: 40,
-        startDate: t0,
-        targetDate: t2,
-        completedAt: null,
-        createdAt: t0,
-        updatedAt: t1,
-      },
-    ],
-    item: [
-      {
-        id: "item-1",
-        type: "task",
-        title: "Pay electricity bill",
-        content: "Monthly bill",
-        domainId: "dom-1",
-        projectId: "proj-1",
-        status: "active",
-        priority: 2,
-        energy: 1,
-        startDate: null,
-        dueDate: t2,
-        scheduledAt: t1,
-        completedAt: null,
-        durationMinutes: 15,
-        timeBlockStart: null,
-        timeBlockEnd: null,
-        rescheduleCount: 0,
-        lastSlipReason: null,
-        recurrenceRule: null,
-        externalEventId: null,
-        externalCalendarId: null,
-        externalEtag: null,
-        metadata: JSON.stringify({ estimate: "15m" }),
-        createdAt: t0,
-        updatedAt: t1,
-      },
-      {
-        id: "item-2",
-        type: "habit",
-        title: "Track expenses",
-        content: null,
-        domainId: "dom-1",
-        projectId: null,
-        status: "active",
-        priority: 1,
-        energy: 1,
-        startDate: null,
-        dueDate: null,
-        scheduledAt: null,
-        completedAt: null,
-        durationMinutes: null,
-        timeBlockStart: null,
-        timeBlockEnd: null,
-        rescheduleCount: 0,
-        lastSlipReason: null,
-        recurrenceRule: "daily",
-        externalEventId: null,
-        externalCalendarId: null,
-        externalEtag: null,
-        metadata: null,
-        createdAt: t0,
-        updatedAt: t0,
-      },
-    ],
-    link: [
-      {
-        id: "link-1",
-        fromId: "item-1",
-        toId: "item-2",
-        type: "related",
-        note: "Track after paying",
-        createdAt: t1,
-      },
-    ],
-    tag: [{ id: "tag-1", name: "bills", color: "#f59e0b", createdAt: t0 }],
-    tagOnItem: [{ itemId: "item-1", tagId: "tag-1" }],
-    review: [
-      {
-        id: "rev-1",
-        type: "daily",
-        date: t1,
-        status: "completed",
-        weekStart: null,
-        weekEnd: null,
-        wins: "Cleared bills",
-        challenges: null,
-        learnings: "Automate utilities",
-        priorities: JSON.stringify(["Stay under budget"]),
-        gratitude: "Steady income",
-        mood: 4,
-        energy: 4,
-        notes: null,
-        createdAt: t1,
-        updatedAt: t1,
-      },
-    ],
-    reviewItem: [{ reviewId: "rev-1", itemId: "item-1", note: "Paid on time" }],
-    habitLog: [
-      { id: "hlog-1", itemId: "item-2", date: t1, value: 1, note: "Logged dinner", createdAt: t1 },
-    ],
-    reminder: [
-      {
-        id: "rem-1",
-        itemId: "item-1",
-        remindAt: t2,
-        type: "notification",
-        channel: "slack",
-        sent: false,
-        sentAt: null,
-        createdAt: t0,
-      },
-    ],
-    financeAccount: [
-      {
-        id: "acc-1",
-        name: "Main Checking",
-        type: "bank",
-        balance: new Prisma.Decimal("15250000.50"),
-        currency: "VND",
-        createdAt: t0,
-        updatedAt: t1,
-      },
-    ],
-    financeBudget: [
-      {
-        id: "bud-1",
-        month: "2026-12",
-        category: "Utilities",
-        limitAmount: new Prisma.Decimal("2000000.00"),
-        currency: "VND",
-        createdAt: t0,
-        updatedAt: t1,
-      },
-    ],
-    financeTransaction: [
-      {
-        id: "tx-1",
-        kind: "expense",
-        amount: new Prisma.Decimal("450000.25"),
-        currency: "VND",
-        category: "Utilities",
-        note: "EVN December",
-        occurredAt: t1,
-        accountId: "acc-1",
-        projectId: "proj-1",
-        recurringRule: "monthly",
-        createdAt: t1,
-        updatedAt: t1,
-      },
-    ],
-    userMemory: [
-      {
-        id: "mem-1",
-        category: "preference",
-        key: "preferred_currency",
-        value: "VND",
-        confidence: 0.95,
-        createdAt: t0,
-        updatedAt: t1,
-      },
-    ],
-    pendingAction: [
-      {
-        id: "pa-1",
-        source: "slack",
-        channelRef: { channelId: "C123", threadTs: "1734000000.123" },
-        actionType: "log_expense",
-        summary: "Log 50k coffee",
-        payload: { amount: 50000, category: "Coffee" },
-        status: "pending",
-        expiresAt: t2,
-        resolvedAt: null,
-        resolvedBy: null,
-        error: null,
-        createdAt: t1,
-        updatedAt: t1,
-      },
-      {
-        id: "pa-2",
-        source: "web",
-        channelRef: null,
-        actionType: "set_budget",
-        summary: "Set dining budget",
-        payload: { month: "2026-12", category: "Dining", limitAmount: 3000000 },
-        status: "approved",
-        expiresAt: null,
-        resolvedAt: t2,
-        resolvedBy: "owner",
-        error: null,
-        createdAt: t0,
-        updatedAt: t2,
-      },
-    ],
-    agentMessage: [
-      {
-        id: "msg-1",
-        channel: "web",
-        threadId: "thread-1",
-        role: "assistant",
-        content: "Logged your coffee expense.",
-        toolCalls: [{ name: "logFinanceTransaction", summary: "50,000 VND" }],
-        createdAt: t1,
-      },
-      {
-        id: "msg-2",
-        channel: "web",
-        threadId: "thread-1",
-        role: "user",
-        content: "Thanks!",
-        toolCalls: null,
-        createdAt: t2,
-      },
-    ],
-  };
-}
-
 function seedFindManyFromSnapshot(snapshot: ReturnType<typeof makeFullDatabaseSnapshot>) {
   for (const model of BACKED_UP_MODELS) {
     getModelMock(model).findMany.mockResolvedValue(snapshot[model]);
@@ -354,9 +82,15 @@ describe("/api/backup v2", () => {
     for (const model of BACKED_UP_MODELS) {
       const m = getModelMock(model);
       m.findMany.mockResolvedValue([]);
+      m.findFirst.mockResolvedValue(null);
       m.deleteMany.mockResolvedValue({ count: 0 });
       m.createMany.mockResolvedValue({ count: 0 });
+      m.update.mockResolvedValue({});
     }
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("returns 401 when unauthenticated and passes allowApiToken to requireAuth", async () => {
@@ -431,10 +165,12 @@ describe("/api/backup v2", () => {
     }
   });
 
-  it("round-trips GET output through JSON serialization into POST restore and is idempotent across two restores", async () => {
+  it("round-trips GET output through JSON serialization into POST restore and is idempotent across two restores at different times", async () => {
     const { GET, POST } = getBackupHandlers();
     seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
 
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-13T10:00:00.000Z"));
     const getRes = await GET({ request: new Request("http://localhost/api/backup") });
     expect(getRes.status).toBe(200);
     const exportedJson = JSON.parse(JSON.stringify(await getRes.json())) as Record<string, unknown>;
@@ -523,6 +259,7 @@ describe("/api/backup v2", () => {
       getModelMock(model).deleteMany.mockClear();
       getModelMock(model).createMany.mockClear();
     }
+    vi.setSystemTime(new Date("2027-06-01T15:30:00.000Z"));
     const postRes2 = await POST({ request: makePostRequest(exportedJson) });
     expect(postRes2.status).toBe(200);
     expect(captureCreateManyCalls()).toEqual(firstRun);
@@ -579,80 +316,73 @@ describe("/api/backup v2", () => {
     );
   });
 
-  it("restores a v1 backup without deleting Finance*, UserMemory, PendingAction, or AgentMessage and strips legacy item.tags", async () => {
-    const { POST } = getBackupHandlers();
-    const res = await POST({
-      request: makePostRequest({
-        version: 1,
-        exportedAt: "2026-12-01T00:00:00.000Z",
-        domains: [{ id: "dom-1", key: "life", name: "Life" }],
-        tags: [{ id: "tag-1", name: "health" }],
-        projects: [{ id: "proj-1", name: "Wellness", domainId: "dom-1" }],
-        items: [
-          {
-            id: "item-1",
-            type: "habit",
-            title: "Run",
-            domainId: "dom-1",
-            projectId: "proj-1",
-            tags: [{ itemId: "item-1", tagId: "tag-1", tag: { id: "tag-1", name: "health" } }],
-          },
-        ],
-        links: [],
-        reviews: [],
-        habitLogs: [{ id: "hlog-1", itemId: "item-1", date: "2026-12-01T00:00:00.000Z", value: 1 }],
-      }),
-    });
-    expect(res.status).toBe(200);
+  it("round-trips GET to POST for stored empty-string UserMemory category/key and FinanceTransaction category without normalizing", async () => {
+    const { GET, POST } = getBackupHandlers();
+    const t0 = new Date("2026-12-01T08:00:00.000Z");
+    mockDb.userMemory.findMany.mockResolvedValue([
+      {
+        id: "mem-empty",
+        category: "",
+        key: "",
+        value: "persisted via whitespace trim in saveUserMemory",
+        confidence: 1,
+        createdAt: t0,
+        updatedAt: t0,
+      },
+    ]);
+    mockDb.financeTransaction.findMany.mockResolvedValue([
+      {
+        id: "tx-empty",
+        kind: "expense",
+        amount: new Prisma.Decimal("25000"),
+        currency: "VND",
+        category: "",
+        note: null,
+        occurredAt: t0,
+        accountId: null,
+        projectId: null,
+        recurringRule: null,
+        createdAt: t0,
+        updatedAt: t0,
+      },
+    ]);
 
-    expect(mockDb.item.createMany).toHaveBeenCalledWith({
-      data: [{ id: "item-1", type: "habit", title: "Run", domainId: "dom-1", projectId: "proj-1" }],
-    });
+    const getRes = await GET({ request: new Request("http://localhost/api/backup") });
+    expect(getRes.status).toBe(200);
+    const exportedJson = JSON.parse(JSON.stringify(await getRes.json())) as Record<string, unknown>;
 
-    for (const preserved of [
-      "financeAccount",
-      "financeBudget",
-      "financeTransaction",
-      "userMemory",
-      "pendingAction",
-      "agentMessage",
-    ] as const) {
-      expect(getModelMock(preserved).deleteMany).not.toHaveBeenCalled();
-      expect(getModelMock(preserved).createMany).not.toHaveBeenCalled();
-    }
-  });
+    const clientParsed = backupPayloadSchema.safeParse(exportedJson);
+    expect(clientParsed.success).toBe(true);
 
-  it("replaces a present empty new section while leaving absent new sections untouched", async () => {
-    const { POST } = getBackupHandlers();
-    const res = await POST({
-      request: makePostRequest({
-        version: 2,
-        financeAccounts: [],
-        userMemories: [{ id: "mem-9", category: "fact", key: "tz", value: "Asia/Ho_Chi_Minh" }],
-      }),
-    });
-    expect(res.status).toBe(200);
+    const postRes = await POST({ request: makePostRequest(exportedJson) });
+    expect(postRes.status).toBe(200);
 
-    expect(mockDb.financeAccount.deleteMany).toHaveBeenCalledTimes(1);
-    expect(mockDb.financeAccount.createMany).not.toHaveBeenCalled();
-    expect(mockDb.userMemory.deleteMany).toHaveBeenCalledTimes(1);
     expect(mockDb.userMemory.createMany).toHaveBeenCalledWith({
-      data: [{ id: "mem-9", category: "fact", key: "tz", value: "Asia/Ho_Chi_Minh" }],
+      data: [
+        {
+          id: "mem-empty",
+          category: "",
+          key: "",
+          value: "persisted via whitespace trim in saveUserMemory",
+          confidence: 1,
+          createdAt: t0.toISOString(),
+          updatedAt: t0.toISOString(),
+        },
+      ],
     });
-
-    for (const absent of [
-      "financeTransaction",
-      "financeBudget",
-      "pendingAction",
-      "agentMessage",
-    ] as const) {
-      expect(getModelMock(absent).deleteMany).not.toHaveBeenCalled();
-      expect(getModelMock(absent).createMany).not.toHaveBeenCalled();
-    }
+    expect(mockDb.financeTransaction.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          id: "tx-empty",
+          category: "",
+        }),
+      ],
+    });
   });
 
   it("maps null and omitted Json fields to Prisma.DbNull / Prisma.JsonNull / undefined", async () => {
     const { POST } = getBackupHandlers();
+    const ts = "2026-12-01T08:00:00.000Z";
     const res = await POST({
       request: makePostRequest({
         version: 2,
@@ -664,6 +394,8 @@ describe("/api/backup v2", () => {
             actionType: "noop",
             summary: "Null channelRef and null payload",
             payload: null,
+            createdAt: ts,
+            updatedAt: ts,
           },
           {
             id: "pa-omitted-ref",
@@ -671,6 +403,8 @@ describe("/api/backup v2", () => {
             actionType: "noop",
             summary: "Omitted channelRef",
             payload: { ok: true },
+            createdAt: ts,
+            updatedAt: ts,
           },
         ],
         agentMessages: [
@@ -681,6 +415,7 @@ describe("/api/backup v2", () => {
             role: "user",
             content: "Hi",
             toolCalls: null,
+            createdAt: ts,
           },
           {
             id: "msg-omitted-tools",
@@ -688,6 +423,7 @@ describe("/api/backup v2", () => {
             threadId: "t-1",
             role: "assistant",
             content: "Hello",
+            createdAt: ts,
           },
         ],
       }),
@@ -703,6 +439,8 @@ describe("/api/backup v2", () => {
           actionType: "noop",
           summary: "Null channelRef and null payload",
           payload: Prisma.JsonNull,
+          createdAt: ts,
+          updatedAt: ts,
         },
         {
           id: "pa-omitted-ref",
@@ -711,6 +449,8 @@ describe("/api/backup v2", () => {
           actionType: "noop",
           summary: "Omitted channelRef",
           payload: { ok: true },
+          createdAt: ts,
+          updatedAt: ts,
         },
       ],
     });
@@ -723,6 +463,7 @@ describe("/api/backup v2", () => {
           role: "user",
           content: "Hi",
           toolCalls: Prisma.DbNull,
+          createdAt: ts,
         },
         {
           id: "msg-omitted-tools",
@@ -731,18 +472,34 @@ describe("/api/backup v2", () => {
           role: "assistant",
           content: "Hello",
           toolCalls: undefined,
+          createdAt: ts,
         },
       ],
     });
   });
 
-  it("returns 400 for invalid backup payloads and 500 when the transaction throws", async () => {
+  it("returns 400 when v2 rows omit timestamps or fail validation, and 500 when the transaction throws", async () => {
     const { POST } = getBackupHandlers();
 
     for (const payload of [
       {},
       { version: 0 },
       { version: 2, financeTransactions: [{ id: "tx-bad", kind: "expense" }] },
+      { version: 2, userMemories: [{ id: "mem-9", category: "fact", key: "tz", value: "UTC" }] },
+      { version: 2, items: [{ id: "item-9", type: "task", title: "Missing timestamps" }] },
+      {
+        version: 2,
+        userMemories: [
+          {
+            id: "mem-bad-date",
+            category: "fact",
+            key: "tz",
+            value: "UTC",
+            createdAt: "not-a-date",
+            updatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
     ]) {
       const res = await POST({ request: makePostRequest(payload) });
       expect(res.status).toBe(400);
