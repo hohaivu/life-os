@@ -89,7 +89,10 @@ A budget applies to one category in one month. `spent` sums the month's expenses
 `runScheduler` changes the `dueDate` of finance Items. It selects Items with `type` `finance`, `status` `active`, and a `dueDate` before now.
 
 - The rule is the `recurrenceRule` column when it is set. Otherwise the rule is `metadata.recurring`.
-- The scheduler advances `dueDate` only for a recognized rule: `daily`, `weekly`, `monthly`, `yearly`, `annual`, or a `freq=` form of those. Other values are not advanced.
+- The scheduler advances `dueDate` only for a recognized rule. Matching ignores case and surrounding spaces.
+  - A literal value must equal `daily`, `weekly`, `monthly`, `yearly`, or `annual`.
+  - A value that contains `FREQ=DAILY`, `FREQ=WEEKLY`, `FREQ=MONTHLY`, or `FREQ=YEARLY` is recognized. `FREQ=ANNUAL` is not.
+  - Other values are not advanced.
 - `one-time` and `none` mean no rule. The scheduler does not advance an Item with no rule.
 - The due date moves one period at a time until it is later than now. The loop stops after 1000 steps.
 - Items with a null `dueDate` are never selected.
@@ -177,7 +180,8 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 
 - The id lookup returns a `done` installment on purpose. The pay action uses this result to refuse a payment after the last period.
 - Reason: the pay action needs the stored state to report that the installment is already fully paid.
-- Two or more title matches throw an error. The error asks for an explicit id field.
+- For subscriptions and installments, two or more title matches throw an error. The error asks for an explicit id field.
+- For savings goals, two or more title matches return the oldest match. No error is thrown.
 
 ## UI
 
