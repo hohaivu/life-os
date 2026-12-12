@@ -186,19 +186,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 24 tools via tools/list", async () => {
+  it("lists all 25 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
-    expect(toolNames).toHaveLength(24);
+    expect(toolNames).toHaveLength(25);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
         "searchItems",
         "quickCaptureItem",
         "logFinanceTransaction",
+        "manageFinanceTransaction",
         "manageSavingsGoal",
         "manageRecurringExpense",
         "manageInstallment",
@@ -760,6 +761,35 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           }
           const limited = take !== undefined ? filtered.slice(0, take) : filtered;
           return limited.map((row) => projectTx(row, select, include));
+        },
+      );
+
+      mockDb.financeTransaction.update.mockImplementation(
+        async ({ where, data }: { where: { id: string }; data: Partial<StoredFinanceTx> }) => {
+          const idx = transactions.findIndex((t) => t.id === where.id);
+          if (idx < 0) throw new Error(`Transaction not found: ${where.id}`);
+          const existing = transactions[idx]!;
+          const updated: StoredFinanceTx = {
+            ...existing,
+            ...(data.kind !== undefined ? { kind: data.kind } : {}),
+            ...(data.amount !== undefined ? { amount: Number(data.amount) } : {}),
+            ...(data.currency !== undefined ? { currency: data.currency } : {}),
+            ...(data.category !== undefined ? { category: data.category } : {}),
+            ...(data.note !== undefined ? { note: data.note } : {}),
+            ...(data.recurringRule !== undefined ? { recurringRule: data.recurringRule } : {}),
+            ...(data.occurredAt !== undefined ? { occurredAt: data.occurredAt } : {}),
+          };
+          transactions[idx] = updated;
+          return cloneTx(updated);
+        },
+      );
+
+      mockDb.financeTransaction.delete.mockImplementation(
+        async ({ where }: { where: { id: string } }) => {
+          const idx = transactions.findIndex((t) => t.id === where.id);
+          if (idx < 0) throw new Error(`Transaction not found: ${where.id}`);
+          const [removed] = transactions.splice(idx, 1);
+          return cloneTx(removed!);
         },
       );
 
@@ -1425,6 +1455,208 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       const gymBody = JSON.parse(gymJson.result.content[0].text);
       expect("warning" in gymBody).toBe(false);
       expect("duplicates" in gymBody).toBe(false);
+    });
+
+    it("updates ordinary finance transactions partially with round-trip read and hard-deletes ordinary and legacy rows without touching Item", async () => {
+      const store = installStatefulFinanceDb();
+
+      const usdTx = await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 12.5,
+          currency: "USD",
+          category: "Software",
+          note: "Initial note",
+          recurringRule: "one-time",
+          occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+        },
+      });
+      const legacyTx = await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 79_000,
+          currency: "VND",
+          category: "Cloud",
+          note: "iCloud",
+          recurringRule: "monthly",
+          occurredAt: new Date("2026-12-08T02:00:00.000Z"),
+        },
+      });
+
+      const updateJson = await callMcpTool(169, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: usdTx.id,
+        amount: 25,
+        occurredAt: "2026-12-10T15:30:00.000Z",
+        note: "Updated note",
+      });
+      expect(updateJson.result.isError).not.toBe(true);
+      expect(JSON.parse(updateJson.result.content[0].text)).toEqual({
+        action: "update",
+        transaction: {
+          id: usdTx.id,
+          kind: "expense",
+          amount: 25,
+          currency: "USD",
+          category: "Software",
+          note: "Updated note",
+          recurringRule: "one-time",
+          occurredAt: "2026-12-10T15:30:00.000Z",
+        },
+      });
+
+      const clearJson = await callMcpTool(170, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: usdTx.id,
+        note: null,
+        recurringRule: null,
+      });
+      expect(clearJson.result.isError).not.toBe(true);
+      expect(JSON.parse(clearJson.result.content[0].text)).toEqual({
+        action: "update",
+        transaction: {
+          id: usdTx.id,
+          kind: "expense",
+          amount: 25,
+          currency: "USD",
+          category: "Software",
+          note: null,
+          recurringRule: null,
+          occurredAt: "2026-12-10T15:30:00.000Z",
+        },
+      });
+
+      expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(mockDb.item.updateMany).not.toHaveBeenCalled();
+
+      const summaryAfterUpdateJson = await callMcpTool(171, "getFinanceSummary", {
+        month: "2026-12",
+      });
+      expect(summaryAfterUpdateJson.result.isError).not.toBe(true);
+      const summaryAfterUpdateBody = JSON.parse(summaryAfterUpdateJson.result.content[0].text);
+      expect(summaryAfterUpdateBody.transactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: usdTx.id,
+            kind: "expense",
+            amount: 25,
+            currency: "USD",
+            category: "Software",
+            note: null,
+            recurringRule: null,
+            occurredAt: "2026-12-10T15:30:00.000Z",
+          }),
+        ]),
+      );
+
+      mockDb.item.findUnique.mockClear();
+      mockDb.item.findMany.mockClear();
+      mockDb.item.create.mockClear();
+      mockDb.item.update.mockClear();
+      mockDb.item.updateMany.mockClear();
+
+      const deleteUsdJson = await callMcpTool(172, "manageFinanceTransaction", {
+        action: "delete",
+        transactionId: usdTx.id,
+      });
+      expect(deleteUsdJson.result.isError).not.toBe(true);
+      expect(JSON.parse(deleteUsdJson.result.content[0].text)).toEqual({
+        action: "delete",
+        deleted: true,
+        id: usdTx.id,
+        kind: "expense",
+        amount: 25,
+        category: "Software",
+        note: null,
+        occurredAt: "2026-12-10T15:30:00.000Z",
+      });
+
+      const deleteLegacyJson = await callMcpTool(173, "manageFinanceTransaction", {
+        action: "delete",
+        transactionId: legacyTx.id,
+      });
+      expect(deleteLegacyJson.result.isError).not.toBe(true);
+      expect(JSON.parse(deleteLegacyJson.result.content[0].text)).toEqual({
+        action: "delete",
+        deleted: true,
+        id: legacyTx.id,
+        kind: "expense",
+        amount: 79_000,
+        category: "Cloud",
+        note: "iCloud",
+        occurredAt: "2026-12-08T02:00:00.000Z",
+      });
+
+      expect(store.transactions).toHaveLength(0);
+      expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(mockDb.item.updateMany).not.toHaveBeenCalled();
+
+      const summaryAfterDeleteJson = await callMcpTool(174, "getFinanceSummary", {
+        month: "2026-12",
+      });
+      expect(summaryAfterDeleteJson.result.isError).not.toBe(true);
+      expect(JSON.parse(summaryAfterDeleteJson.result.content[0].text).transactions).toEqual([]);
+    });
+
+    it("returns isError for unknown transaction IDs and invalid occurredAt without mutating rows or Item", async () => {
+      const store = installStatefulFinanceDb();
+
+      const existingTx = await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 150_000,
+          currency: "VND",
+          category: "Food",
+          note: "Lunch",
+          recurringRule: null,
+          occurredAt: new Date("2026-12-11T05:00:00.000Z"),
+        },
+      });
+
+      const deleteMissingJson = await callMcpTool(175, "manageFinanceTransaction", {
+        action: "delete",
+        transactionId: "missing-tx-id",
+      });
+      expect(deleteMissingJson.result.isError).toBe(true);
+      expect(deleteMissingJson.result.content[0].text).toBe("Transaction not found.");
+      expect(deleteMissingJson.result.content[0].text).not.toContain("deleted");
+      expect(mockDb.financeTransaction.delete).not.toHaveBeenCalled();
+
+      const updateMissingJson = await callMcpTool(176, "manageFinanceTransaction", {
+        action: "update",
+        transactionId: "missing-tx-id",
+        amount: 200_000,
+      });
+      expect(updateMissingJson.result.isError).toBe(true);
+      expect(updateMissingJson.result.content[0].text).toBe("Transaction not found.");
+      expect(mockDb.financeTransaction.update).not.toHaveBeenCalled();
+
+      for (const badDate of ["not-a-date", ""]) {
+        const badDateJson = await callMcpTool(177, "manageFinanceTransaction", {
+          action: "update",
+          transactionId: existingTx.id,
+          occurredAt: badDate,
+          amount: 999_000,
+        });
+        expect(badDateJson.result.isError).toBe(true);
+        expect(badDateJson.result.content[0].text).toBe("Invalid occurredAt date");
+      }
+
+      expect(mockDb.financeTransaction.update).not.toHaveBeenCalled();
+      expect(store.transactions).toHaveLength(1);
+      expect(store.transactions[0]?.amount).toBe(150_000);
+      expect(store.transactions[0]?.occurredAt.toISOString()).toBe("2026-12-11T05:00:00.000Z");
+      expect(mockDb.item.findUnique).not.toHaveBeenCalled();
+      expect(mockDb.item.findMany).not.toHaveBeenCalled();
+      expect(mockDb.item.create).not.toHaveBeenCalled();
+      expect(mockDb.item.update).not.toHaveBeenCalled();
+      expect(mockDb.item.updateMany).not.toHaveBeenCalled();
     });
 
     it("executes manageInstallment (create, list, pay, done guard, update, archive, overflow validation, and concurrent pay protection)", async () => {
