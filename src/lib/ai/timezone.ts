@@ -85,3 +85,42 @@ function getTimezoneOffsetMs(date: Date, timeZone: string): number {
   const asUtc = Date.UTC(map.year, map.month - 1, map.day, hour, map.minute, map.second);
   return asUtc - date.getTime();
 }
+
+const MONTH_KEY_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+
+function getMonthStartInstant(monthKey: string, timeZone: string): Date {
+  const approxMidnight = new Date(`${monthKey}-01T00:00:00.000Z`);
+  const firstOffsetMs = getTimezoneOffsetMs(approxMidnight, timeZone);
+  const candidate = new Date(approxMidnight.getTime() - firstOffsetMs);
+  const refinedOffsetMs = getTimezoneOffsetMs(candidate, timeZone);
+  return refinedOffsetMs === firstOffsetMs
+    ? candidate
+    : new Date(approxMidnight.getTime() - refinedOffsetMs);
+}
+
+/**
+ * Computes UTC [start, end) instants for calendar month `YYYY-MM` in `timeZone`.
+ * `start` is local 00:00 on day 1 of that month; `end` is local 00:00 on day 1 of the next month (exclusive).
+ */
+export function getMonthBoundsInTimezone(
+  monthKey: string,
+  timeZone = getEffectiveTimezone(),
+): { start: Date; end: Date } {
+  const normalizedKey = monthKey.trim();
+  const match = MONTH_KEY_RE.exec(normalizedKey);
+  if (!match) {
+    throw new RangeError(`Invalid month key: ${monthKey}`);
+  }
+
+  const effectiveTimeZone = getEffectiveTimezone(timeZone);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextMonthKey = `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
+
+  return {
+    start: getMonthStartInstant(normalizedKey, effectiveTimeZone),
+    end: getMonthStartInstant(nextMonthKey, effectiveTimeZone),
+  };
+}

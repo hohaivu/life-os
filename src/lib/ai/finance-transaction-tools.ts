@@ -14,7 +14,7 @@ import {
   financeTransactionKindEnum,
   updateFinanceTransactionSchema,
 } from "@/lib/validators";
-import { formatMonthKeyInTimezone } from "./timezone";
+import { formatMonthKeyInTimezone, getMonthBoundsInTimezone } from "./timezone";
 
 const LOG_FINANCE_TRANSACTION_KIND_ENUM = financeTransactionKindEnum([
   "expense",
@@ -88,16 +88,16 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         });
 
         const monthKey = formatMonthKeyInTimezone(safeDate, timezone);
-        const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
+        const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
         const [budget, spentAgg] = await Promise.all([
-          db.financeBudget.findUnique({
-            where: { month_category: { month: monthKey, category } },
+          db.financeBudget.findFirst({
+            where: { month: monthKey, category: { equals: category, mode: "insensitive" } },
           }),
           db.financeTransaction.aggregate({
             where: {
               kind: "expense",
-              category,
-              occurredAt: { gte: monthStart },
+              category: { equals: category, mode: "insensitive" },
+              occurredAt: { gte: monthStart, lt: monthEnd },
             },
             _sum: { amount: true },
           }),

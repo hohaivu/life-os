@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, parseJsonObject, parseListMeta } from "@/lib/api";
+import { ok, bad, parseJsonObject } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import type { FinanceMetadata, HabitMetadata } from "@/types/life-os";
+import { getMonthlyFinanceSummary } from "@/lib/services/finance";
+import type { HabitMetadata } from "@/types/life-os";
 
 export const Route = createFileRoute("/api/insights")({
   server: {
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/api/insights")({
         thirtyDaysAgo.setDate(now.getDate() - 30);
         thirtyDaysAgo.setHours(0, 0, 0, 0);
 
-        const [reviews, habits, finances, items, projects] = await Promise.all([
+        const [reviews, habits, financeSummary, items, projects] = await Promise.all([
           db.review.findMany({
             where: { date: { gte: thirtyDaysAgo } },
             orderBy: { date: "asc" },
@@ -28,9 +29,7 @@ export const Route = createFileRoute("/api/insights")({
               habitLogs: { where: { date: { gte: thirtyDaysAgo } }, orderBy: { date: "asc" } },
             },
           }),
-          db.item.findMany({
-            where: { type: "finance", status: "active" },
-          }),
+          getMonthlyFinanceSummary(undefined, auth.via === "session" ? auth.userId : undefined),
           db.item.findMany({
             where: { createdAt: { gte: thirtyDaysAgo } },
             select: { id: true, type: true, status: true, createdAt: true, completedAt: true },
@@ -79,23 +78,17 @@ export const Route = createFileRoute("/api/insights")({
         });
 
         // finance summary
-        const financeItems = parseListMeta<(typeof finances)[number], FinanceMetadata>(finances);
-        const income = financeItems
-          .filter((f) => f.metadata?.kind === "income")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
-        const expenses = financeItems
-          .filter((f) => f.metadata?.kind === "expense")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
-        const subscriptions = financeItems
-          .filter((f) => f.metadata?.recurring && f.metadata?.recurring !== "one-time")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
-        const savingsGoals = financeItems
-          .filter((f) => f.metadata?.kind === "goal")
-          .map((f) => ({
-            title: f.title,
-            target: f.metadata?.amount || 0,
-            current: f.metadata?.current || 0,
-          }));
+        const finance = {
+          income: financeSummary.totals.income,
+          expenses: financeSummary.totals.expense,
+          net: financeSummary.totals.net,
+          subscriptions: financeSummary.totals.fixedMonthly,
+          savingsGoals: financeSummary.savingsGoals.map(({ title, target, current }) => ({
+            title,
+            target,
+            current,
+          })),
+        };
 
         // items created / completed over 30 days (by day)
         const dailyActivity: { date: string; created: number; completed: number }[] = [];
@@ -178,7 +171,7 @@ export const Route = createFileRoute("/api/insights")({
         return ok({
           moodTrend,
           habitMatrix,
-          finance: { income, expenses, net: income - expenses, subscriptions, savingsGoals },
+          finance,
           dailyActivity,
           projectHealth,
           reviewCount: reviews.length,

@@ -48,8 +48,12 @@ function formatResourceJsonResult(uri: URL, data: unknown) {
   };
 }
 
-async function queryFinanceSummary(month: string | undefined, defaultCurrency: "VND" | "USD") {
-  return getMonthlyFinanceSummary(month, undefined, defaultCurrency);
+async function queryFinanceSummary(
+  month: string | undefined,
+  defaultCurrency: "VND" | "USD",
+  timeZone: string,
+) {
+  return getMonthlyFinanceSummary(month, undefined, defaultCurrency, timeZone);
 }
 
 async function queryPendingActions(
@@ -231,7 +235,9 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     },
     async ({ month }) => {
       try {
-        return formatToolJsonResult(await queryFinanceSummary(month, opts.defaultCurrency));
+        return formatToolJsonResult(
+          await queryFinanceSummary(month, opts.defaultCurrency, opts.timezone),
+        );
       } catch (err) {
         return formatToolErrorResult(err);
       }
@@ -312,7 +318,10 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
       mimeType: "application/json",
     },
     async (uri) =>
-      formatResourceJsonResult(uri, await queryFinanceSummary(undefined, opts.defaultCurrency)),
+      formatResourceJsonResult(
+        uri,
+        await queryFinanceSummary(undefined, opts.defaultCurrency, opts.timezone),
+      ),
   );
 
   server.registerResource(

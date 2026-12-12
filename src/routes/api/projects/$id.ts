@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseListMeta, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { roundCurrency } from "@/lib/finance-commitments";
 import { updateProjectSchema } from "@/lib/validators";
 
 // GET /api/projects/[id] — unified dashboard
@@ -21,10 +22,16 @@ export const Route = createFileRoute("/api/projects/$id")({
         });
         if (!project) return notFound();
 
-        const items = await db.item.findMany({
-          where: { projectId: id },
-          include: { tags: { include: { tag: true } }, domain: true },
-        });
+        const [items, projectTransactions] = await Promise.all([
+          db.item.findMany({
+            where: { projectId: id },
+            include: { tags: { include: { tag: true } }, domain: true },
+          }),
+          db.financeTransaction.findMany({
+            where: { projectId: id, kind: { in: ["income", "expense"] } },
+            select: { kind: true, amount: true },
+          }),
+        ]);
 
         const parsedItems = parseListMeta(items);
         const byType: Record<string, typeof parsedItems> = {};
@@ -33,13 +40,15 @@ export const Route = createFileRoute("/api/projects/$id")({
         }
 
         const tasks = parsedItems.filter((i) => i.type === "task");
-        const finances = parsedItems.filter((i) => i.type === "finance");
-        const income = finances
-          .filter((f) => f.metadata?.kind === "income")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
-        const expense = finances
-          .filter((f) => f.metadata?.kind === "expense")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
+        let income = 0;
+        let expense = 0;
+        for (const tx of projectTransactions) {
+          const amount = Number(tx.amount);
+          if (tx.kind === "income") income += amount;
+          else if (tx.kind === "expense") expense += amount;
+        }
+        income = roundCurrency(income);
+        expense = roundCurrency(expense);
 
         return ok({
           project,
@@ -51,7 +60,7 @@ export const Route = createFileRoute("/api/projects/$id")({
             tasksActive: tasks.filter((t) => t.status === "active").length,
             income,
             expense,
-            net: income - expense,
+            net: roundCurrency(income - expense),
           },
         });
       },

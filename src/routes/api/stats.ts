@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, parseJsonObject, parseListMeta } from "@/lib/api";
+import { ok, bad, parseJsonObject } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import type { FinanceMetadata, HabitMetadata } from "@/types/life-os";
+import { roundCurrency } from "@/lib/finance-commitments";
+import type { HabitMetadata } from "@/types/life-os";
 
 export const Route = createFileRoute("/api/stats")({
   server: {
@@ -35,7 +36,7 @@ export const Route = createFileRoute("/api/stats")({
           itemsByDomain,
           itemsByType,
           completedToday,
-          upcomingFinance,
+          weekTransactions,
         ] = await Promise.all([
           db.item.count({ where: { status: "inbox" } }),
           db.item.count({
@@ -74,12 +75,12 @@ export const Route = createFileRoute("/api/stats")({
           db.item.count({
             where: { status: "done", completedAt: { gte: startOfToday, lte: endOfToday } },
           }),
-          db.item.findMany({
+          db.financeTransaction.findMany({
             where: {
-              type: "finance",
-              status: "active",
-              dueDate: { gte: startOfWeek, lte: endOfWeek },
+              kind: { in: ["income", "expense"] },
+              occurredAt: { gte: startOfWeek, lte: endOfWeek },
             },
+            select: { kind: true, amount: true },
           }),
         ]);
 
@@ -106,15 +107,15 @@ export const Route = createFileRoute("/api/stats")({
 
         const byType = itemsByType.map((g) => ({ type: g.type, count: g._count }));
 
-        const weekFinance = parseListMeta<(typeof upcomingFinance)[number], FinanceMetadata>(
-          upcomingFinance,
-        );
-        const weekExpense = weekFinance
-          .filter((f) => f.metadata?.kind === "expense")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
-        const weekIncome = weekFinance
-          .filter((f) => f.metadata?.kind === "income")
-          .reduce((s, f) => s + (f.metadata?.amount || 0), 0);
+        let weekIncome = 0;
+        let weekExpense = 0;
+        for (const tx of weekTransactions) {
+          const amount = Number(tx.amount);
+          if (tx.kind === "income") weekIncome += amount;
+          else if (tx.kind === "expense") weekExpense += amount;
+        }
+        weekIncome = roundCurrency(weekIncome);
+        weekExpense = roundCurrency(weekExpense);
 
         return ok({
           inboxCount,

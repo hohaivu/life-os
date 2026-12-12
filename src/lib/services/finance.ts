@@ -1,5 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import {
+  formatMonthKeyInTimezone,
+  getEffectiveTimezone,
+  getMonthBoundsInTimezone,
+} from "@/lib/ai/timezone";
 import { parseItemMetadata, parseJsonObject } from "@/lib/api";
 import {
   installmentState,
@@ -101,37 +106,17 @@ export interface MonthlyFinanceSummary {
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
-function getCurrentMonthString(): string {
-  const timeZone = process.env.USER_TIMEZONE || "UTC";
-  const now = new Date();
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-    }).formatToParts(now);
-    const year = parts.find((p) => p.type === "year")?.value;
-    const month = parts.find((p) => p.type === "month")?.value;
-    if (year && month) {
-      return `${year}-${month}`;
-    }
-  } catch {
-    // Fall back to UTC if USER_TIMEZONE is invalid
-  }
-  const utcYear = now.getUTCFullYear();
-  const utcMonth = String(now.getUTCMonth() + 1).padStart(2, "0");
-  return `${utcYear}-${utcMonth}`;
-}
-
-export function getMonthRange(month?: string): { start: Date; end: Date; month: string } {
+export function getMonthRange(
+  month?: string,
+  timeZone = getEffectiveTimezone(),
+): { start: Date; end: Date; month: string } {
+  const effectiveTimeZone = getEffectiveTimezone(timeZone);
   const candidate = month?.trim();
-  const resolvedMonth = candidate && MONTH_RE.test(candidate) ? candidate : getCurrentMonthString();
-  const match = MONTH_RE.exec(resolvedMonth);
-  const year = Number(match![1]);
-  const monthNumber = Number(match![2]); // 1..12
-
-  const start = new Date(Date.UTC(year, monthNumber - 1, 1, 0, 0, 0, 0));
-  const end = new Date(Date.UTC(year, monthNumber, 0, 23, 59, 59, 999));
+  const resolvedMonth =
+    candidate && MONTH_RE.test(candidate)
+      ? candidate
+      : formatMonthKeyInTimezone(new Date(), effectiveTimeZone);
+  const { start, end } = getMonthBoundsInTimezone(resolvedMonth, effectiveTimeZone);
 
   return { start, end, month: resolvedMonth };
 }
@@ -420,8 +405,9 @@ export function computeMonthlySummary(params: {
   financeItems: FinanceItemLike[];
   accounts: FinanceAccountLike[];
   currency?: string;
+  timeZone?: string;
 }): MonthlyFinanceSummary {
-  const { start, end, month } = getMonthRange(params.month);
+  const { start, end, month } = getMonthRange(params.month, params.timeZone);
   const currency = params.currency || "VND";
 
   const startMs = start.getTime();
@@ -431,7 +417,7 @@ export function computeMonthlySummary(params: {
     .filter((tx) => {
       const occurred = tx.occurredAt instanceof Date ? tx.occurredAt : new Date(tx.occurredAt);
       const ms = occurred.getTime();
-      return !Number.isNaN(ms) && ms >= startMs && ms <= endMs;
+      return !Number.isNaN(ms) && ms >= startMs && ms < endMs;
     })
     .map(serializeTransaction);
 
@@ -498,7 +484,12 @@ export function computeMonthlySummary(params: {
   };
 }
 
-export async function resolveUserCurrency(userId?: string): Promise<string> {
+interface UserPrefsJson {
+  currency?: string;
+  timezone?: string;
+}
+
+async function loadPrefsJson(userId?: string): Promise<UserPrefsJson | null> {
   let targetUserId = userId;
   if (!targetUserId || targetUserId === "api-token") {
     const primaryUser = await db.user.findFirst({
@@ -508,26 +499,47 @@ export async function resolveUserCurrency(userId?: string): Promise<string> {
     targetUserId = primaryUser?.id;
   }
 
-  if (!targetUserId) return "VND";
+  if (!targetUserId) return null;
 
   const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });
-  if (!setting?.value) return "VND";
+  if (!setting?.value) return null;
 
-  const parsed = parseJsonObject<{ currency?: string }>(setting.value);
+  return parseJsonObject<UserPrefsJson>(setting.value);
+}
+
+function extractCurrency(parsed: UserPrefsJson | null): string {
   return typeof parsed?.currency === "string" && parsed.currency ? parsed.currency : "VND";
+}
+
+function extractTimezone(parsed: UserPrefsJson | null): string {
+  return getEffectiveTimezone(typeof parsed?.timezone === "string" ? parsed.timezone : undefined);
+}
+
+export async function resolveUserCurrency(userId?: string): Promise<string> {
+  return extractCurrency(await loadPrefsJson(userId));
+}
+
+export async function resolveUserTimezone(userId?: string): Promise<string> {
+  return extractTimezone(await loadPrefsJson(userId));
 }
 
 export async function getMonthlyFinanceSummary(
   month?: string,
   userId?: string,
   defaultCurrency?: string,
+  timeZone?: string,
 ): Promise<MonthlyFinanceSummary> {
-  const { start, end, month: resolvedMonth } = getMonthRange(month);
+  const trimmedTimeZone = timeZone?.trim();
+  const prefs = !defaultCurrency || !trimmedTimeZone ? await loadPrefsJson(userId) : null;
+  const currency = defaultCurrency || extractCurrency(prefs);
+  const resolvedTimeZone = trimmedTimeZone
+    ? getEffectiveTimezone(trimmedTimeZone)
+    : extractTimezone(prefs);
+  const { start, end, month: resolvedMonth } = getMonthRange(month, resolvedTimeZone);
 
-  const [currency, transactions, budgets, financeItems, accounts] = await Promise.all([
-    defaultCurrency ? Promise.resolve(defaultCurrency) : resolveUserCurrency(userId),
+  const [transactions, budgets, financeItems, accounts] = await Promise.all([
     db.financeTransaction.findMany({
-      where: { occurredAt: { gte: start, lte: end } },
+      where: { occurredAt: { gte: start, lt: end } },
       orderBy: { occurredAt: "desc" },
       include: {
         account: {
@@ -556,5 +568,6 @@ export async function getMonthlyFinanceSummary(
     financeItems,
     accounts,
     currency,
+    timeZone: resolvedTimeZone,
   });
 }
