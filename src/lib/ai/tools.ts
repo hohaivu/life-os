@@ -12,6 +12,7 @@ import {
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
+import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
@@ -328,90 +329,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       },
     }),
 
-    logFinanceTransaction: tool({
-      description:
-        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category.",
-      inputSchema: z.object({
-        kind: z.enum(["expense", "income", "saving", "transfer"]),
-        amount: z.number().positive(),
-        currency: z.enum(["VND", "USD"]).optional(),
-        category: z.string().min(1).max(80),
-        note: z.string().max(500).optional(),
-        occurredAt: z.string().optional(),
-        accountId: z.string().optional(),
-        projectId: z.string().optional(),
-        recurringRule: z.enum(["one-time", "daily", "weekly", "monthly", "yearly"]).optional(),
-      }),
-      execute: async (args) => {
-        const currency = args.currency ?? defaultCurrency;
-        const occurredAt = args.occurredAt ? new Date(args.occurredAt) : new Date();
-        const safeDate = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
-
-        const tx = await db.financeTransaction.create({
-          data: {
-            kind: args.kind,
-            amount: args.amount,
-            currency,
-            category: args.category.trim(),
-            note: args.note ?? null,
-            occurredAt: safeDate,
-            accountId: args.accountId ?? null,
-            projectId: args.projectId ?? null,
-            recurringRule: args.recurringRule ?? null,
-          },
-        });
-
-        const monthKey = formatMonthKeyInTimezone(safeDate, timezone);
-        const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
-        const [budget, spentAgg] = await Promise.all([
-          db.financeBudget.findUnique({
-            where: { month_category: { month: monthKey, category: args.category.trim() } },
-          }),
-          db.financeTransaction.aggregate({
-            where: {
-              kind: "expense",
-              category: args.category.trim(),
-              occurredAt: { gte: monthStart },
-            },
-            _sum: { amount: true },
-          }),
-        ]);
-
-        const spentThisMonth = Number(spentAgg._sum.amount ?? 0);
-        const budgetLimit = budget ? Number(budget.limitAmount) : null;
-
-        return {
-          logged: true,
-          transaction: {
-            id: tx.id,
-            kind: tx.kind,
-            amount: Number(tx.amount),
-            currency: tx.currency,
-            category: tx.category,
-            note: tx.note,
-            recurringRule: tx.recurringRule,
-            occurredAt: tx.occurredAt.toISOString(),
-          },
-          budgetSummary: budget
-            ? {
-                month: monthKey,
-                category: budget.category,
-                limitAmount: budgetLimit,
-                spentThisMonth,
-                remaining: (budgetLimit ?? 0) - spentThisMonth,
-                currency: budget.currency,
-              }
-            : {
-                month: monthKey,
-                category: args.category.trim(),
-                limitAmount: null,
-                spentThisMonth,
-                remaining: null,
-                currency,
-              },
-        };
-      },
-    }),
+    ...buildFinanceTransactionTools({ defaultCurrency, timezone }),
 
     ...buildFinanceTools({ defaultCurrency }),
 
