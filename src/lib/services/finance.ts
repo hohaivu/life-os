@@ -523,11 +523,12 @@ export async function resolveUserCurrency(userId?: string): Promise<string> {
 export async function getMonthlyFinanceSummary(
   month?: string,
   userId?: string,
+  defaultCurrency?: string,
 ): Promise<MonthlyFinanceSummary> {
   const { start, end, month: resolvedMonth } = getMonthRange(month);
 
   const [currency, transactions, budgets, financeItems, accounts] = await Promise.all([
-    resolveUserCurrency(userId),
+    defaultCurrency ? Promise.resolve(defaultCurrency) : resolveUserCurrency(userId),
     db.financeTransaction.findMany({
       where: { occurredAt: { gte: start, lte: end } },
       orderBy: { occurredAt: "desc" },

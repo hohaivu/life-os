@@ -1378,6 +1378,66 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(listBody.subscriptions).toEqual(summaryBody.subscriptions);
     });
 
+    it("matches manageRecurringExpense list and getFinanceSummary currency for a legacy Item lacking currency when session and primary-user preferences differ", async () => {
+      installStatefulFinanceDb();
+
+      mockRequireAuth.mockResolvedValue({
+        userId: "user-2",
+        twoFactorVerified: true,
+        via: "session",
+      });
+      mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
+      mockDb.setting.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
+        if (where.id === "prefs-user-1") {
+          return {
+            id: "prefs-user-1",
+            value: JSON.stringify({ currency: "VND", timezone: "Asia/Ho_Chi_Minh" }),
+          };
+        }
+        if (where.id === "prefs-user-2") {
+          return {
+            id: "prefs-user-2",
+            value: JSON.stringify({ currency: "USD", timezone: "UTC" }),
+          };
+        }
+        return null;
+      });
+
+      await mockDb.item.create({
+        data: {
+          id: "legacy-sub-no-currency",
+          type: "finance",
+          title: "Cloud Storage",
+          status: "active",
+          dueDate: new Date("2026-12-20T00:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "expense",
+            subscription: true,
+            recurring: "monthly",
+            amount: 15.99,
+            category: "Cloud",
+          }),
+        },
+      });
+
+      const listJson = await callMcpTool(265, "manageRecurringExpense", { action: "list" });
+      expect(listJson.result.isError).not.toBe(true);
+      const listBody = JSON.parse(listJson.result.content[0].text);
+
+      const summaryJson = await callMcpTool(266, "getFinanceSummary", { month: "2026-12" });
+      expect(summaryJson.result.isError).not.toBe(true);
+      const summaryBody = JSON.parse(summaryJson.result.content[0].text);
+
+      expect(listBody.subscriptions).toHaveLength(1);
+      expect(listBody.subscriptions[0]).toMatchObject({
+        id: "legacy-sub-no-currency",
+        title: "Cloud Storage",
+        currency: "USD",
+      });
+      expect(summaryBody.currency).toBe("USD");
+      expect(listBody.subscriptions).toEqual(summaryBody.subscriptions);
+    });
+
     it("warns without blocking when creating a subscription with a matching subscription or legacy recurring transaction title", async () => {
       const store = installStatefulFinanceDb();
 
