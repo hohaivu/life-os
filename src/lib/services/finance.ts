@@ -378,7 +378,8 @@ export function classifyFinanceItems(
       subscriptions.push(serializeSubscriptionItem(item, meta, currency));
     } else if (isActive && isInstallmentMeta(meta)) {
       installments.push(serializeInstallmentItem(item, meta, currency));
-    } else if (meta.kind === "goal") {
+    }
+    if (meta.kind === "goal") {
       savingsGoals.push(serializeSavingsGoalItem(item, meta, currency));
     }
   }

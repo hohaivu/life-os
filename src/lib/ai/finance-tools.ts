@@ -3,7 +3,9 @@ import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
+  INSTALLMENT_AMOUNT_PRECISION_ERROR,
   buildInstallmentFields,
+  hasLedgerDecimalPrecision,
   installmentState,
   parseDateInputToIso,
   resolveFinanceCurrency,
@@ -369,6 +371,9 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
               "Creating an installment requires 'title', 'total', 'months', and 'startDate'.",
             );
           }
+          if (args.amount !== undefined && !hasLedgerDecimalPrecision(args.amount)) {
+            throw new Error(INSTALLMENT_AMOUNT_PRECISION_ERROR);
+          }
           const parsedStartIso = parseDateInputToIso(args.startDate);
           if (!parsedStartIso) {
             throw new Error("Creating an installment requires a valid 'startDate'.");
@@ -446,12 +451,16 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           nextStartDate = new Date(parsedStartIso);
         }
 
+        const nextAmount =
+          args.amount ?? (currentState.monthlyAmount > 0 ? currentState.monthlyAmount : undefined);
+        if (nextAmount !== undefined && !hasLedgerDecimalPrecision(nextAmount)) {
+          throw new Error(INSTALLMENT_AMOUNT_PRECISION_ERROR);
+        }
+
         const fields = buildInstallmentFields({
           total: args.total ?? currentState.total,
           months: args.months ?? currentState.months,
-          amount:
-            args.amount ??
-            (currentState.monthlyAmount > 0 ? currentState.monthlyAmount : undefined),
+          amount: nextAmount,
           currency: args.currency ?? resolveFinanceCurrency(existingMeta, defaultCurrency),
           paidCount: args.paidCount ?? currentState.paidCount,
           provider: args.provider === undefined ? existingMeta.provider : args.provider,

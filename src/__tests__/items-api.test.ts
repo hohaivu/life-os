@@ -309,6 +309,25 @@ function installInMemoryRestItemDb() {
     },
   );
 
+  function cloneStoredItem(item: StoredItem): StoredItem {
+    return {
+      ...item,
+      tags: [...item.tags],
+      startDate: item.startDate ? new Date(item.startDate.getTime()) : null,
+      dueDate: item.dueDate ? new Date(item.dueDate.getTime()) : null,
+      scheduledAt: item.scheduledAt ? new Date(item.scheduledAt.getTime()) : null,
+      completedAt: item.completedAt ? new Date(item.completedAt.getTime()) : null,
+      timeBlockStart: item.timeBlockStart ? new Date(item.timeBlockStart.getTime()) : null,
+      timeBlockEnd: item.timeBlockEnd ? new Date(item.timeBlockEnd.getTime()) : null,
+      createdAt: new Date(item.createdAt.getTime()),
+      updatedAt: new Date(item.updatedAt.getTime()),
+    };
+  }
+
+  function sameNullableDate(a: Date | null, b: Date | null): boolean {
+    return (a ? a.getTime() : null) === (b ? b.getTime() : null);
+  }
+
   mockDb.item.updateMany.mockImplementation(
     async ({
       where,
@@ -319,7 +338,9 @@ function installInMemoryRestItemDb() {
         type?: string;
         status?: string;
         metadata?: string | null;
+        startDate?: Date | null;
         dueDate?: Date | null;
+        recurrenceRule?: string | null;
       };
       data: Partial<Omit<StoredItem, "tags">>;
     }) => {
@@ -329,18 +350,31 @@ function installInMemoryRestItemDb() {
         if (where.type !== undefined && existing.type !== where.type) continue;
         if (where.status !== undefined && existing.status !== where.status) continue;
         if (where.metadata !== undefined && existing.metadata !== where.metadata) continue;
-        if (where.dueDate !== undefined) {
-          const existingMs = existing.dueDate ? existing.dueDate.getTime() : null;
-          const expectedMs = where.dueDate ? where.dueDate.getTime() : null;
-          if (existingMs !== expectedMs) continue;
+        if (
+          where.startDate !== undefined &&
+          !sameNullableDate(existing.startDate, where.startDate)
+        ) {
+          continue;
         }
-        items.set(id, {
+        if (where.dueDate !== undefined && !sameNullableDate(existing.dueDate, where.dueDate)) {
+          continue;
+        }
+        if (
+          where.recurrenceRule !== undefined &&
+          existing.recurrenceRule !== where.recurrenceRule
+        ) {
+          continue;
+        }
+        const nextItem: StoredItem = {
           ...existing,
-          ...(data.status !== undefined ? { status: data.status } : {}),
-          ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
-          ...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
           updatedAt: new Date(existing.updatedAt.getTime() + 1000),
-        });
+        };
+        for (const [key, value] of Object.entries(data)) {
+          if (value !== undefined && key in nextItem) {
+            (nextItem as unknown as Record<string, unknown>)[key] = value;
+          }
+        }
+        items.set(id, nextItem);
         count++;
       }
       return { count };
@@ -367,28 +401,67 @@ function installInMemoryRestItemDb() {
   );
 
   mockDb.$transaction.mockImplementation(async <T>(fn: (tx: typeof mockDb) => Promise<T>) => {
-    const itemSnapshot = new Map<string, StoredItem>();
-    for (const [k, v] of items.entries()) {
-      itemSnapshot.set(k, {
-        ...v,
-        tags: [...v.tags],
-        startDate: v.startDate ? new Date(v.startDate.getTime()) : null,
-        dueDate: v.dueDate ? new Date(v.dueDate.getTime()) : null,
-        scheduledAt: v.scheduledAt ? new Date(v.scheduledAt.getTime()) : null,
-        completedAt: v.completedAt ? new Date(v.completedAt.getTime()) : null,
-        timeBlockStart: v.timeBlockStart ? new Date(v.timeBlockStart.getTime()) : null,
-        timeBlockEnd: v.timeBlockEnd ? new Date(v.timeBlockEnd.getTime()) : null,
-        createdAt: new Date(v.createdAt.getTime()),
-        updatedAt: new Date(v.updatedAt.getTime()),
-      });
-    }
-    const txLen = transactions.length;
+    const undoStack: Array<() => void> = [];
+    const txClient = {
+      ...mockDb,
+      item: {
+        ...mockDb.item,
+        create: async (args: Parameters<typeof mockDb.item.create>[0]) => {
+          const created = (await mockDb.item.create(args)) as StoredItem;
+          undoStack.push(() => {
+            items.delete(created.id);
+          });
+          return created;
+        },
+        update: async (args: Parameters<typeof mockDb.item.update>[0]) => {
+          const id = (args as { where: { id: string } }).where.id;
+          const prev = items.get(id);
+          const prevClone = prev ? cloneStoredItem(prev) : undefined;
+          const updated = await mockDb.item.update(args);
+          if (prevClone) {
+            undoStack.push(() => {
+              items.set(id, prevClone);
+            });
+          }
+          return updated;
+        },
+        updateMany: async (args: Parameters<typeof mockDb.item.updateMany>[0]) => {
+          const beforeSnapshots = new Map<string, StoredItem>();
+          for (const [id, item] of items.entries()) {
+            beforeSnapshots.set(id, cloneStoredItem(item));
+          }
+          const res = (await mockDb.item.updateMany(args)) as { count: number };
+          if (res.count > 0) {
+            const targetId = (args as { where?: { id?: string } }).where?.id;
+            if (targetId && beforeSnapshots.has(targetId)) {
+              const prevClone = beforeSnapshots.get(targetId)!;
+              undoStack.push(() => {
+                items.set(targetId, prevClone);
+              });
+            }
+          }
+          return res;
+        },
+      },
+      financeTransaction: {
+        ...mockDb.financeTransaction,
+        create: async (args: Parameters<typeof mockDb.financeTransaction.create>[0]) => {
+          const created = (await mockDb.financeTransaction.create(args)) as StoredTransaction;
+          undoStack.push(() => {
+            const idx = transactions.findIndex((t) => t.id === created.id);
+            if (idx >= 0) transactions.splice(idx, 1);
+          });
+          return created;
+        },
+      },
+    } as unknown as typeof mockDb;
+
     try {
-      return await fn(mockDb);
+      return await fn(txClient);
     } catch (err) {
-      items.clear();
-      for (const [k, v] of itemSnapshot.entries()) items.set(k, v);
-      transactions.length = txLen;
+      for (let i = undoStack.length - 1; i >= 0; i--) {
+        undoStack[i]();
+      }
       throw err;
     }
   });
@@ -893,5 +966,468 @@ describe("REST installment write invariants & transactional pay endpoint", () =>
     });
     expect(hugeUnlogged.status).toBe(200);
     expect(JSON.parse(store.items.get(hugeId)!.metadata!).paidCount).toBe(1);
+  });
+
+  it("preserves installment kind, fields, and dates on partial metadata PATCH without kind (object & JSON string)", async () => {
+    const POST = getItemsPostHandler();
+    const PayPOST = getInstallmentPayPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    const createRes = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "Lens",
+        startDate: "2026-03-01T12:00:00.000Z",
+        metadata: {
+          kind: "installment",
+          total: 300,
+          months: 3,
+          amount: 100,
+          currency: "USD",
+          provider: "Home Credit",
+          paidCount: 1,
+        },
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const createdId = (await createRes.json()).id as string;
+
+    // Partial object metadata PATCH omitting kind, provider, currency, total, months, amount
+    const partialObjRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: { paidCount: 2 },
+      }),
+      params: { id: createdId },
+    });
+    expect(partialObjRes.status).toBe(200);
+    const afterPartialObj = store.items.get(createdId)!;
+    expect(afterPartialObj.status).toBe("active");
+    expect(afterPartialObj.startDate?.toISOString()).toBe("2026-03-01T12:00:00.000Z");
+    expect(afterPartialObj.dueDate?.toISOString()).toBe("2026-05-01T12:00:00.000Z");
+    expect(JSON.parse(afterPartialObj.metadata!)).toEqual({
+      kind: "installment",
+      total: 300,
+      months: 3,
+      amount: 100,
+      currency: "USD",
+      provider: "Home Credit",
+      paidCount: 2,
+    });
+
+    const summaryAfterPatch = computeMonthlySummary({
+      month: "2026-05",
+      transactions: [],
+      budgets: [],
+      financeItems: [afterPartialObj],
+      accounts: [],
+    });
+    expect(summaryAfterPatch.installments).toHaveLength(1);
+    expect(summaryAfterPatch.installments[0]).toMatchObject({
+      id: createdId,
+      paidCount: 2,
+      remainingCount: 1,
+      provider: "Home Credit",
+    });
+
+    // Partial JSON-string metadata PATCH omitting kind still preserves installment and strips recurring
+    const partialStrRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: JSON.stringify({ paidCount: 1, recurring: "monthly" }),
+      }),
+      params: { id: createdId },
+    });
+    expect(partialStrRes.status).toBe(200);
+    const afterPartialStr = store.items.get(createdId)!;
+    expect(afterPartialStr.dueDate?.toISOString()).toBe("2026-04-01T12:00:00.000Z");
+    expect(JSON.parse(afterPartialStr.metadata!)).toEqual({
+      kind: "installment",
+      total: 300,
+      months: 3,
+      amount: 100,
+      currency: "USD",
+      provider: "Home Credit",
+      paidCount: 1,
+    });
+
+    // Partial metadata PATCH without kind still rejects recurrenceRule and stays payable by ID
+    const badPartialRule = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: { paidCount: 2 },
+        recurrenceRule: "monthly",
+      }),
+      params: { id: createdId },
+    });
+    expect(badPartialRule.status).toBe(400);
+
+    const payById = await PayPOST({
+      request: jsonRequest(`http://localhost/api/finance/installments/${createdId}/pay`, "POST", {
+        expectedPaidCount: 1,
+      }),
+      params: { id: createdId },
+    });
+    expect(payById.status).toBe(200);
+    expect(JSON.parse(store.items.get(createdId)!.metadata!).paidCount).toBe(2);
+
+    // Explicit provider: null clears provider while retaining other installment fields
+    const clearProviderRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: { provider: null },
+      }),
+      params: { id: createdId },
+    });
+    expect(clearProviderRes.status).toBe(200);
+    const afterClearProvider = JSON.parse(store.items.get(createdId)!.metadata!);
+    expect("provider" in afterClearProvider).toBe(false);
+    expect(afterClearProvider).toMatchObject({ kind: "installment", paidCount: 2 });
+
+    // Explicit kind conversion and explicit metadata clear / type conversion exit installment mode
+    const convertToGoal = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: { kind: "goal", target: 500, current: 100 },
+      }),
+      params: { id: createdId },
+    });
+    expect(convertToGoal.status).toBe(200);
+    expect(JSON.parse(store.items.get(createdId)!.metadata!)).toEqual({
+      kind: "goal",
+      target: 500,
+      current: 100,
+    });
+
+    const clearMeta = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${createdId}`, "PATCH", {
+        metadata: null,
+      }),
+      params: { id: createdId },
+    });
+    expect(clearMeta.status).toBe(200);
+    expect(store.items.get(createdId)?.metadata).toBeNull();
+  });
+
+  it("does not overwrite concurrent payments on unrelated PATCH and rejects stale state-altering PATCH with 409", async () => {
+    const POST = getItemsPostHandler();
+    const PayPOST = getInstallmentPayPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    const createRes = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "MacBook",
+        startDate: "2026-03-01T12:00:00.000Z",
+        metadata: {
+          kind: "installment",
+          total: 2_000_000,
+          months: 2,
+          amount: 1_000_000,
+          paidCount: 0,
+          currency: "VND",
+        },
+      }),
+    });
+    const instId = (await createRes.json()).id as string;
+
+    const baseFindUnique = mockDb.item.findUnique.getMockImplementation()!;
+    let pauseNextFindUnique = false;
+    let signalReadDone!: () => void;
+    let releasePausedPatch!: () => void;
+    let readDonePromise = Promise.resolve();
+    let patchGatePromise = Promise.resolve();
+
+    function armNextFindUniqueBarrier() {
+      pauseNextFindUnique = true;
+      readDonePromise = new Promise<void>((resolve) => {
+        signalReadDone = resolve;
+      });
+      patchGatePromise = new Promise<void>((resolve) => {
+        releasePausedPatch = resolve;
+      });
+    }
+
+    mockDb.item.findUnique.mockImplementation(
+      async (args: Parameters<typeof baseFindUnique>[0]) => {
+        const result = await baseFindUnique(args);
+        if (pauseNextFindUnique && (args as { where?: { id?: string } }).where?.id === instId) {
+          pauseNextFindUnique = false;
+          signalReadDone();
+          await patchGatePromise;
+        }
+        return result;
+      },
+    );
+
+    // 1) Interleave title PATCH with payment #1: title update must not undo paidCount=1 or dueDate
+    armNextFindUniqueBarrier();
+    const titlePatchPromise = PATCH({
+      request: jsonRequest(`http://localhost/api/items/${instId}`, "PATCH", {
+        title: "MacBook Pro M4",
+      }),
+      params: { id: instId },
+    });
+    await readDonePromise;
+
+    const pay1Res = await PayPOST({
+      request: jsonRequest(`http://localhost/api/finance/installments/${instId}/pay`, "POST", {
+        occurredAt: "2026-03-01T12:00:00.000Z",
+      }),
+      params: { id: instId },
+    });
+    expect(pay1Res.status).toBe(200);
+
+    releasePausedPatch();
+    const titlePatchRes = await titlePatchPromise;
+    expect(titlePatchRes.status).toBe(200);
+
+    const afterTitleInterleave = store.items.get(instId)!;
+    expect(afterTitleInterleave.title).toBe("MacBook Pro M4");
+    expect(afterTitleInterleave.status).toBe("active");
+    expect(afterTitleInterleave.dueDate?.toISOString()).toBe("2026-04-01T12:00:00.000Z");
+    expect(JSON.parse(afterTitleInterleave.metadata!).paidCount).toBe(1);
+    expect(store.transactions).toHaveLength(1);
+
+    // Next payment finishes period 2 rather than re-charging period 1
+    const pay2Res = await PayPOST({
+      request: jsonRequest(`http://localhost/api/finance/installments/${instId}/pay`, "POST", {
+        occurredAt: "2026-04-01T12:00:00.000Z",
+      }),
+      params: { id: instId },
+    });
+    expect(pay2Res.status).toBe(200);
+    expect(store.items.get(instId)?.status).toBe("done");
+    expect(store.items.get(instId)?.dueDate).toBeNull();
+    expect(JSON.parse(store.items.get(instId)!.metadata!).paidCount).toBe(2);
+    expect(store.transactions).toHaveLength(2);
+    expect(store.transactions[1]?.note).toBe("MacBook Pro M4");
+
+    // 2) Interleave state-altering PATCH with payment on a fresh installment -> stale PATCH rejects 409
+    const create2Res = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "iPad",
+        startDate: "2026-03-01T12:00:00.000Z",
+        metadata: {
+          kind: "installment",
+          total: 2_000_000,
+          months: 2,
+          amount: 1_000_000,
+          paidCount: 0,
+          currency: "VND",
+          provider: "OldBank",
+        },
+      }),
+    });
+    const inst2Id = (await create2Res.json()).id as string;
+
+    pauseNextFindUnique = true;
+    readDonePromise = new Promise<void>((resolve) => {
+      signalReadDone = resolve;
+    });
+    patchGatePromise = new Promise<void>((resolve) => {
+      releasePausedPatch = resolve;
+    });
+    mockDb.item.findUnique.mockImplementation(
+      async (args: Parameters<typeof baseFindUnique>[0]) => {
+        const result = await baseFindUnique(args);
+        if (pauseNextFindUnique && (args as { where?: { id?: string } }).where?.id === inst2Id) {
+          pauseNextFindUnique = false;
+          signalReadDone();
+          await patchGatePromise;
+        }
+        return result;
+      },
+    );
+
+    const statePatchPromise = PATCH({
+      request: jsonRequest(`http://localhost/api/items/${inst2Id}`, "PATCH", {
+        metadata: { provider: "NewBank" },
+      }),
+      params: { id: inst2Id },
+    });
+    await readDonePromise;
+
+    const inst2PayRes = await PayPOST({
+      request: jsonRequest(`http://localhost/api/finance/installments/${inst2Id}/pay`, "POST", {
+        occurredAt: "2026-03-01T12:00:00.000Z",
+      }),
+      params: { id: inst2Id },
+    });
+    expect(inst2PayRes.status).toBe(200);
+
+    releasePausedPatch();
+    const statePatchRes = await statePatchPromise;
+    expect(statePatchRes.status).toBe(409);
+
+    const afterRejectedPatch = store.items.get(inst2Id)!;
+    expect(afterRejectedPatch.dueDate?.toISOString()).toBe("2026-04-01T12:00:00.000Z");
+    expect(JSON.parse(afterRejectedPatch.metadata!)).toMatchObject({
+      paidCount: 1,
+      provider: "OldBank",
+    });
+    expect(store.transactions.filter((t) => t.note === "iPad")).toHaveLength(1);
+  });
+
+  it("enforces Decimal(14,2) precision on Item routes and blocks stored nonconforming amounts on logged pay", async () => {
+    const POST = getItemsPostHandler();
+    const InboxPOST = getInboxPostHandler();
+    const PayPOST = getInstallmentPayPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    // Create & inbox reject > 2 decimal places (object & JSON string)
+    const badPostObj = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "Bad USD",
+        startDate: "2026-03-01T12:00:00.000Z",
+        metadata: {
+          kind: "installment",
+          total: 30,
+          months: 3,
+          amount: 10.125,
+          currency: "USD",
+        },
+      }),
+    });
+    expect(badPostObj.status).toBe(400);
+
+    const badPostStr = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "Bad USD Str",
+        metadata: JSON.stringify({
+          kind: "installment",
+          total: 30,
+          months: 3,
+          amount: 0.001,
+          currency: "USD",
+        }),
+      }),
+    });
+    expect(badPostStr.status).toBe(400);
+
+    const badInbox = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        type: "finance",
+        title: "Bad Inbox USD",
+        metadata: {
+          kind: "installment",
+          total: 30,
+          months: 3,
+          amount: 10.125,
+          currency: "USD",
+        },
+      }),
+    });
+    expect(badInbox.status).toBe(400);
+
+    // Valid 2-decimal USD installment succeeds and logged expense equals monthlyAmount
+    const validCreate = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "finance",
+        title: "Good USD",
+        startDate: "2026-03-01T12:00:00.000Z",
+        metadata: {
+          kind: "installment",
+          total: 30.36,
+          months: 3,
+          amount: 10.12,
+          currency: "USD",
+          paidCount: 0,
+        },
+      }),
+    });
+    expect(validCreate.status).toBe(200);
+    const validId = (await validCreate.json()).id as string;
+
+    const badPatchObj = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${validId}`, "PATCH", {
+        metadata: { amount: 10.125 },
+      }),
+      params: { id: validId },
+    });
+    expect(badPatchObj.status).toBe(400);
+
+    const badPatchStr = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${validId}`, "PATCH", {
+        metadata: JSON.stringify({ kind: "installment", amount: 10.125 }),
+      }),
+      params: { id: validId },
+    });
+    expect(badPatchStr.status).toBe(400);
+
+    const validPay = await PayPOST({
+      request: jsonRequest(`http://localhost/api/finance/installments/${validId}/pay`, "POST", {}),
+      params: { id: validId },
+    });
+    expect(validPay.status).toBe(200);
+    const validPayBody = await validPay.json();
+    expect(validPayBody.installment.monthlyAmount).toBe(10.12);
+    expect(store.transactions[0]?.amount).toBe(10.12);
+
+    // Already-stored nonconforming 3-decimal amount refuses logged pay before mutation, allows unlogged, and pays once normalized
+    await mockDb.item.create({
+      data: {
+        id: "legacy-nonconforming",
+        type: "finance",
+        title: "Legacy Precision",
+        status: "active",
+        startDate: new Date("2026-03-01T12:00:00.000Z"),
+        dueDate: new Date("2026-03-01T12:00:00.000Z"),
+        metadata: JSON.stringify({
+          kind: "installment",
+          total: 30.375,
+          months: 3,
+          amount: 10.125,
+          currency: "USD",
+          paidCount: 0,
+        }),
+      },
+    });
+
+    const blockedLoggedPay = await PayPOST({
+      request: jsonRequest(
+        "http://localhost/api/finance/installments/legacy-nonconforming/pay",
+        "POST",
+        {},
+      ),
+      params: { id: "legacy-nonconforming" },
+    });
+    expect(blockedLoggedPay.status).toBe(400);
+    expect(JSON.parse(store.items.get("legacy-nonconforming")!.metadata!).paidCount).toBe(0);
+    expect(store.items.get("legacy-nonconforming")?.dueDate?.toISOString()).toBe(
+      "2026-03-01T12:00:00.000Z",
+    );
+    expect(store.transactions).toHaveLength(1);
+
+    const unloggedPay = await PayPOST({
+      request: jsonRequest(
+        "http://localhost/api/finance/installments/legacy-nonconforming/pay",
+        "POST",
+        { logTransaction: false },
+      ),
+      params: { id: "legacy-nonconforming" },
+    });
+    expect(unloggedPay.status).toBe(200);
+    expect(JSON.parse(store.items.get("legacy-nonconforming")!.metadata!).paidCount).toBe(1);
+
+    const fixPatch = await PATCH({
+      request: jsonRequest("http://localhost/api/items/legacy-nonconforming", "PATCH", {
+        metadata: { amount: 10.13 },
+      }),
+      params: { id: "legacy-nonconforming" },
+    });
+    expect(fixPatch.status).toBe(200);
+
+    const fixedLoggedPay = await PayPOST({
+      request: jsonRequest(
+        "http://localhost/api/finance/installments/legacy-nonconforming/pay",
+        "POST",
+        {},
+      ),
+      params: { id: "legacy-nonconforming" },
+    });
+    expect(fixedLoggedPay.status).toBe(200);
+    const fixedPayBody = await fixedLoggedPay.json();
+    expect(fixedPayBody.installment.monthlyAmount).toBe(10.13);
+    expect(store.transactions).toHaveLength(2);
+    expect(store.transactions[1]?.amount).toBe(10.13);
   });
 });

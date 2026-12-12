@@ -3,6 +3,19 @@ import type { FinanceMetadata } from "@/types/life-os";
 /** Maximum absolute amount supported by Prisma `@db.Decimal(14, 2)` finance columns. */
 export const MAX_FINANCE_DECIMAL_AMOUNT = 999_999_999_999.99;
 
+export const INSTALLMENT_AMOUNT_PRECISION_ERROR =
+  "Installment 'amount' must have at most 2 decimal places.";
+
+/** Whether a numeric amount fits the two-decimal scale of Prisma `@db.Decimal(14, 2)`. */
+export function hasLedgerDecimalPrecision(value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  if (Number.isInteger(value)) return true;
+  const str = Math.abs(value).toString();
+  if (str.includes("e") || str.includes("E")) return false;
+  const dot = str.indexOf(".");
+  return dot === -1 || str.length - dot - 1 <= 2;
+}
+
 export interface FinanceAmountInputConstraints {
   min: string;
   step: string;
@@ -200,6 +213,8 @@ export function buildInstallmentFields(opts: {
   };
   if (explicitCurrency) {
     metadata.currency = explicitCurrency;
+  } else if (opts.currency !== undefined) {
+    delete metadata.currency;
   }
   if (trimmedProvider) {
     metadata.provider = trimmedProvider;
@@ -324,6 +339,9 @@ export function parseInstallmentForm(
   }
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, error: "Nhập số tiền mỗi tháng hợp lệ" };
+  }
+  if (!hasLedgerDecimalPrecision(amount)) {
+    return { ok: false, error: "Số tiền mỗi tháng tối đa 2 chữ số thập phân" };
   }
   if (!Number.isInteger(paidCount) || paidCount < 0 || paidCount > months) {
     return { ok: false, error: `Số kỳ đã trả phải từ 0 đến ${months}` };

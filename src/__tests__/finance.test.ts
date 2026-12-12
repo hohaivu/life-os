@@ -532,4 +532,55 @@ describe("monthly VND finance service", () => {
     ]);
     expect(summary.subscriptions[0]?.currency).toBe("USD");
   });
+
+  it("keeps active savings goals with legacy subscription flags in savingsGoals as on main", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      accounts: [],
+      financeItems: [
+        {
+          id: "goal-legacy-sub",
+          type: "finance",
+          title: "Vacation",
+          status: "active",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 300,
+            current: 50,
+            subscription: true,
+            recurring: "monthly",
+          }),
+        },
+        {
+          id: "goal-regular",
+          type: "finance",
+          title: "Reserve",
+          status: "active",
+          metadata: JSON.stringify({ kind: "goal", target: 1_000, current: 200 }),
+        },
+        {
+          id: "goal-archived-sub",
+          type: "finance",
+          title: "Old Vacation",
+          status: "archived",
+          metadata: JSON.stringify({
+            kind: "goal",
+            target: 500,
+            current: 100,
+            subscription: true,
+            recurring: "monthly",
+          }),
+        },
+      ],
+    });
+
+    expect(summary.savingsGoals).toEqual([
+      { id: "goal-legacy-sub", title: "Vacation", target: 300, current: 50, currency: "VND" },
+      { id: "goal-regular", title: "Reserve", target: 1_000, current: 200, currency: "VND" },
+    ]);
+    expect(summary.subscriptions.map((s) => s.id)).toEqual(["goal-legacy-sub"]);
+  });
 });

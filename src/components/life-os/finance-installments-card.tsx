@@ -322,7 +322,7 @@ export function FinanceInstallmentsCard({
         startDate,
         dueDate: dueDate ? dueDate.toISOString() : null,
         status,
-        metadata,
+        metadata: { ...metadata, provider: provider || null },
       });
       setActionMode(null);
       notify.success("Đã cập nhật khoản trả góp", title);

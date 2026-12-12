@@ -1,8 +1,10 @@
 import { parseItemMetadata, parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
+  INSTALLMENT_AMOUNT_PRECISION_ERROR,
   MAX_FINANCE_DECIMAL_AMOUNT,
   buildInstallmentFields,
+  hasLedgerDecimalPrecision,
   installmentState,
   isInstallmentMeta,
   payInstallment,
@@ -100,6 +102,12 @@ export async function payInstallmentItem(
       ) {
         throw new FinanceServiceError(
           "Installment payment amount exceeds supported ledger range.",
+          400,
+        );
+      }
+      if (!hasLedgerDecimalPrecision(expenseAmount)) {
+        throw new FinanceServiceError(
+          "Installment payment amount must have at most 2 decimal places to log a transaction.",
           400,
         );
       }
@@ -245,6 +253,9 @@ function validateInstallmentWriteInputs(params: {
   ) {
     return { ok: false, error: "Installment 'amount' must be a non-negative number." };
   }
+  if (amount !== undefined && amount > 0 && !hasLedgerDecimalPrecision(amount)) {
+    return { ok: false, error: INSTALLMENT_AMOUNT_PRECISION_ERROR };
+  }
   if (typeof paidCount !== "number" || !Number.isFinite(paidCount)) {
     return { ok: false, error: "Installment 'paidCount' must be a number." };
   }
@@ -259,6 +270,16 @@ function validateInstallmentWriteInputs(params: {
     paidCount,
     provider,
   };
+}
+
+function mergeDefinedMetadata(base: ItemMetadata, patch: ItemMetadata): ItemMetadata {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) {
+      merged[key] = value;
+    }
+  }
+  return merged as ItemMetadata;
 }
 
 /**
@@ -292,11 +313,50 @@ export function normalizeInstallmentItemWrite(
     serializedRawMetadata = JSON.stringify(input.metadata);
   }
 
+  if (input.type !== "finance") {
+    return {
+      ok: true,
+      isInstallment: false,
+      ...(hasIncomingMeta ? { metadata: serializedRawMetadata } : {}),
+    };
+  }
+
   const existingMeta = existing?.type === "finance" ? parseItemMetadata(existing.metadata) : null;
   const fallbackInstallmentMeta = isInstallmentMeta(existingMeta) ? existingMeta : null;
-  const effectiveMeta = hasIncomingMeta ? incomingMeta : existingMeta;
 
-  if (input.type !== "finance" || !effectiveMeta || !isInstallmentMeta(effectiveMeta)) {
+  let validatedIncoming: ItemMetadata | null = incomingMeta;
+  if (
+    hasIncomingMeta &&
+    incomingMeta &&
+    typeof input.metadata === "string" &&
+    (fallbackInstallmentMeta || isInstallmentMeta(incomingMeta))
+  ) {
+    const schemaCheck = itemMetadataSchema.safeParse(incomingMeta);
+    if (!schemaCheck.success) {
+      return {
+        ok: false,
+        error: schemaCheck.error.issues[0]?.message || "Invalid installment metadata",
+      };
+    }
+    validatedIncoming = schemaCheck.data;
+  }
+
+  let effectiveMeta: ItemMetadata | null = null;
+  if (!hasIncomingMeta) {
+    effectiveMeta = existingMeta;
+  } else if (validatedIncoming === null) {
+    effectiveMeta = null;
+  } else if (fallbackInstallmentMeta) {
+    if (validatedIncoming.kind !== undefined && validatedIncoming.kind !== "installment") {
+      effectiveMeta = validatedIncoming;
+    } else {
+      effectiveMeta = mergeDefinedMetadata(fallbackInstallmentMeta, validatedIncoming);
+    }
+  } else {
+    effectiveMeta = validatedIncoming;
+  }
+
+  if (!effectiveMeta || !isInstallmentMeta(effectiveMeta)) {
     return {
       ok: true,
       isInstallment: false,
@@ -308,32 +368,18 @@ export function normalizeInstallmentItemWrite(
     return { ok: false, error: "Installment items cannot have a recurrenceRule." };
   }
 
-  let normalizedIncomingMeta: FinanceMetadata = effectiveMeta;
-  if (hasIncomingMeta && typeof input.metadata === "string") {
-    const schemaCheck = itemMetadataSchema.safeParse(effectiveMeta);
-    if (!schemaCheck.success) {
-      return {
-        ok: false,
-        error: schemaCheck.error.issues[0]?.message || "Invalid installment metadata",
-      };
-    }
-    normalizedIncomingMeta = schemaCheck.data;
-  }
-
   const isArchiveOnlyPatch =
     input.status === "archived" &&
     !hasIncomingMeta &&
     input.startDate === undefined &&
     input.dueDate === undefined;
 
-  const rawTotal = normalizedIncomingMeta.total ?? fallbackInstallmentMeta?.total;
-  const rawMonths = normalizedIncomingMeta.months ?? fallbackInstallmentMeta?.months;
-  const rawAmount = normalizedIncomingMeta.amount ?? fallbackInstallmentMeta?.amount;
-  const rawPaidCount = normalizedIncomingMeta.paidCount ?? fallbackInstallmentMeta?.paidCount ?? 0;
-  const rawCurrency = normalizedIncomingMeta.currency ?? fallbackInstallmentMeta?.currency;
-  const rawProvider = hasIncomingMeta
-    ? normalizedIncomingMeta.provider
-    : fallbackInstallmentMeta?.provider;
+  const rawTotal = effectiveMeta.total;
+  const rawMonths = effectiveMeta.months;
+  const rawAmount = effectiveMeta.amount;
+  const rawPaidCount = effectiveMeta.paidCount ?? 0;
+  const rawCurrency = effectiveMeta.currency;
+  const rawProvider = effectiveMeta.provider;
 
   const validated = validateInstallmentWriteInputs({
     total: rawTotal,
@@ -345,7 +391,7 @@ export function normalizeInstallmentItemWrite(
 
   if (!validated.ok) {
     if (isArchiveOnlyPatch) {
-      const cleanedExisting: FinanceMetadata = { ...normalizedIncomingMeta };
+      const cleanedExisting: FinanceMetadata = { ...effectiveMeta };
       delete cleanedExisting.recurring;
       return {
         ok: true,
@@ -369,7 +415,7 @@ export function normalizeInstallmentItemWrite(
     paidCount: validated.paidCount,
     provider: validated.provider,
     startDate: effectiveStartDate,
-    existing: normalizedIncomingMeta,
+    existing: effectiveMeta,
   });
 
   const preserveArchived =

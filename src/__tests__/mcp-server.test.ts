@@ -1389,6 +1389,112 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       const raceTxs = store.transactions.filter((t) => t.note === "Concurrent Loan");
       expect(raceTxs).toHaveLength(1);
     });
+
+    it("enforces Decimal(14,2) fractional precision across manageInstallment create, update, and stored pay", async () => {
+      const store = installStatefulFinanceDb();
+
+      const badCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 28,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Three Decimal Create",
+              total: 30,
+              months: 3,
+              amount: 10.125,
+              currency: "USD",
+              startDate: "2026-03-01",
+            },
+          },
+        }),
+      );
+      const badCreateJson = await badCreateRes.json();
+      expect(badCreateJson.result.isError).toBe(true);
+      expect(store.items.size).toBe(0);
+
+      const goodCreateRes = await POST(
+        makeJsonRpcPost({
+          id: 29,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "create",
+              title: "Two Decimal Loan",
+              total: 30.36,
+              months: 3,
+              amount: 10.12,
+              currency: "USD",
+              startDate: "2026-03-01",
+            },
+          },
+        }),
+      );
+      const goodCreateJson = await goodCreateRes.json();
+      expect(goodCreateJson.result.isError).not.toBe(true);
+      const loanId = JSON.parse(goodCreateJson.result.content[0].text).installment.id as string;
+
+      const badUpdateRes = await POST(
+        makeJsonRpcPost({
+          id: 30,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "update",
+              installmentId: loanId,
+              amount: 10.125,
+            },
+          },
+        }),
+      );
+      const badUpdateJson = await badUpdateRes.json();
+      expect(badUpdateJson.result.isError).toBe(true);
+      expect(JSON.parse(store.items.get(loanId)!.metadata!).amount).toBe(10.12);
+
+      await mockDb.item.create({
+        data: {
+          id: "mcp-legacy-3dec",
+          type: "finance",
+          title: "Stored 3-Decimal Loan",
+          status: "active",
+          startDate: new Date("2026-03-01T12:00:00.000Z"),
+          dueDate: new Date("2026-03-01T12:00:00.000Z"),
+          metadata: JSON.stringify({
+            kind: "installment",
+            total: 30.375,
+            months: 3,
+            amount: 10.125,
+            currency: "USD",
+            paidCount: 0,
+          }),
+        },
+      });
+
+      const blockedPayRes = await POST(
+        makeJsonRpcPost({
+          id: 31,
+          method: "tools/call",
+          params: {
+            name: "manageInstallment",
+            arguments: {
+              action: "pay",
+              installmentId: "mcp-legacy-3dec",
+            },
+          },
+        }),
+      );
+      const blockedPayJson = await blockedPayRes.json();
+      expect(blockedPayJson.result.isError).toBe(true);
+      expect(JSON.parse(store.items.get("mcp-legacy-3dec")!.metadata!).paidCount).toBe(0);
+      expect(store.items.get("mcp-legacy-3dec")?.dueDate?.toISOString()).toBe(
+        "2026-03-01T12:00:00.000Z",
+      );
+      expect(store.transactions).toHaveLength(0);
+    });
   });
 
   describe("Life domain tools with stateful persistence & boundary coverage", () => {

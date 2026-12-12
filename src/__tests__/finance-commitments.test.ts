@@ -352,6 +352,22 @@ describe("finance commitments domain helpers", () => {
         false,
       ).ok,
     ).toBe(false);
+
+    expect(
+      parseInstallmentForm(
+        {
+          title: "Phone",
+          provider: "",
+          total: "1000",
+          months: "10",
+          amount: "10.125",
+          startDate: "2026-12-12",
+          paidCount: "0",
+        },
+        "USD",
+        false,
+      ).ok,
+    ).toBe(false);
   });
 
   it("builds installment fields with default amount, paidCount clamping, provider trimming/clearing, recurring stripping, and done status", () => {
