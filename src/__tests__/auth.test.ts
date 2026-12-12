@@ -7,6 +7,8 @@ const mockDb = {
     update: vi.fn(),
   },
   user: {
+    count: vi.fn(),
+    create: vi.fn(),
     findUnique: vi.fn(),
   },
   qrLoginToken: {
@@ -21,6 +23,18 @@ const mockDb = {
 vi.mock("@/lib/db", () => ({
   db: mockDb,
 }));
+
+interface RegisterRouteServerHandlers {
+  POST?: (ctx: { request: Request }) => Promise<Response>;
+}
+
+async function getRegisterPostHandler() {
+  const { Route } = await import("@/routes/api/auth/register");
+  const server = Route.options.server as { handlers?: RegisterRouteServerHandlers } | undefined;
+  const post = server?.handlers?.POST;
+  if (!post) throw new Error("RegisterRoute POST handler is missing");
+  return post;
+}
 
 describe("auth & crypto hardening", () => {
   const origEnv = { ...process.env };
@@ -282,5 +296,107 @@ describe("auth & crypto hardening", () => {
     const okRes = await POST(okReq);
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get("set-cookie")).toContain("lifeos-session=");
+  });
+
+  it("POST /api/auth/register refuses every request with 403 and creates no user once a user exists", async () => {
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+    const post = await getRegisterPostHandler();
+
+    mockDb.user.count.mockResolvedValueOnce(1);
+    const validReq = new Request("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({
+        email: "intruder@example.com",
+        password: "Password123",
+        name: "Intruder",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    const validRes = await post({ request: validReq });
+    expect(validRes.status).toBe(403);
+    expect(await validRes.json()).toEqual({ error: "Registration is closed" });
+    expect(validRes.headers.get("set-cookie")).toBeNull();
+    expect(mockDb.user.create).not.toHaveBeenCalled();
+    expect(mockDb.user.findUnique).not.toHaveBeenCalled();
+
+    mockDb.user.count.mockResolvedValueOnce(1);
+    const invalidReq = new Request("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "content-type": "application/json" },
+    });
+    const invalidRes = await post({ request: invalidReq });
+    expect(invalidRes.status).toBe(403);
+    expect(await invalidRes.json()).toEqual({ error: "Registration is closed" });
+    expect(mockDb.user.create).not.toHaveBeenCalled();
+  });
+
+  it("POST /api/auth/register creates the first owner account when no user exists", async () => {
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+    const { verifyPassword, verifySession } = await import("@/lib/auth");
+    const post = await getRegisterPostHandler();
+
+    mockDb.user.count.mockResolvedValueOnce(0);
+    mockDb.user.findUnique.mockResolvedValueOnce(null);
+    mockDb.user.create.mockImplementationOnce(
+      async ({
+        data,
+      }: {
+        data: {
+          email: string;
+          name: string | null;
+          passwordHash: string;
+          totpVerified: boolean;
+        };
+      }) => ({
+        id: "owner-1",
+        ...data,
+      }),
+    );
+
+    const req = new Request("http://localhost:3000/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify({
+        email: "Owner@Example.com",
+        password: "Password123",
+        name: "Owner",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    const res = await post({ request: req });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      authenticated: true,
+      email: "owner@example.com",
+      name: "Owner",
+    });
+
+    expect(mockDb.user.count).toHaveBeenCalledTimes(1);
+    expect(mockDb.user.create).toHaveBeenCalledTimes(1);
+    const createArg = mockDb.user.create.mock.calls[0]?.[0] as {
+      data: {
+        email: string;
+        name: string | null;
+        passwordHash: string;
+        totpVerified: boolean;
+      };
+    };
+    expect(createArg.data.email).toBe("owner@example.com");
+    expect(createArg.data.name).toBe("Owner");
+    expect(createArg.data.totpVerified).toBe(false);
+    expect(createArg.data.passwordHash).not.toBe("Password123");
+    expect(await verifyPassword("Password123", createArg.data.passwordHash)).toBe(true);
+
+    const setCookie = res.headers.get("set-cookie");
+    expect(setCookie).toContain("lifeos-session=");
+    const tokenMatch = setCookie?.match(/^lifeos-session=([^;]+)/);
+    const sessionToken = tokenMatch?.[1] ?? "";
+    expect(sessionToken).not.toBe("");
+    const session = verifySession(sessionToken);
+    expect(session).toMatchObject({
+      userId: "owner-1",
+      email: "owner@example.com",
+      twoFactorVerified: true,
+    });
   });
 });
