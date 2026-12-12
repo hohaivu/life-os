@@ -12,6 +12,7 @@ import {
   serializeProjectSummary,
   toIsoOrNull,
 } from "@/lib/services/life";
+import { pendingActionListWhere } from "@/lib/services/pending-actions";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 
 export interface LifeOsMcpServerOptions {
@@ -64,7 +65,7 @@ async function queryPendingActions(
 ) {
   const limit = opts.limit ?? 20;
   const actions = await db.pendingAction.findMany({
-    where: opts.status ? { status: opts.status } : undefined,
+    where: pendingActionListWhere(opts.status),
     orderBy: { createdAt: "desc" },
     take: limit,
   });

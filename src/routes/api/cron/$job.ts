@@ -14,6 +14,7 @@ import {
   toStoredDateKey,
 } from "@/lib/ai/timezone";
 import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
+import { pendingActionListWhere } from "@/lib/services/pending-actions";
 import {
   buildEveningCheckInBlocks,
   buildMiddayNudgeBlocks,
@@ -168,7 +169,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
         _sum: { amount: true },
       }),
       db.pendingAction.findMany({
-        where: { status: "pending" },
+        where: pendingActionListWhere("pending", now),
         orderBy: { createdAt: "desc" },
         take: 5,
       }),

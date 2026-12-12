@@ -19,16 +19,11 @@ import type {
 import { motion, AnimatePresence } from "framer-motion";
 
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
-  plan_day: { label: "Plan Day", color: "#06b6d4", icon: "CalendarRange" },
-  reflow_slipped: { label: "Re-plan", color: "#f59e0b", icon: "RefreshCw" },
   decompose_goal: { label: "Goal Breakdown", color: "#a78bfa", icon: "GitBranch" },
-  weekly_review: { label: "Weekly Review", color: "#8b5cf6", icon: "NotebookPen" },
-  create_task: { label: "Create Task", color: "#10b981", icon: "CheckSquare" },
-  create_tasks: { label: "Create Tasks", color: "#10b981", icon: "ListChecks" },
-  schedule_blocks: { label: "Time Blocks", color: "#06b6d4", icon: "Clock" },
-  log_finance: { label: "Finance Entry", color: "#10b981", icon: "Wallet" },
-  create_budget: { label: "Monthly Budget", color: "#10b981", icon: "PieChart" },
-  update_item: { label: "Update Item", color: "#3b82f6", icon: "Edit3" },
+  time_block: { label: "Time Blocks", color: "#06b6d4", icon: "Clock" },
+  reschedule: { label: "Reschedule", color: "#f59e0b", icon: "RefreshCw" },
+  budget_update: { label: "Budget Update", color: "#10b981", icon: "PieChart" },
+  batch_create: { label: "Create Tasks", color: "#10b981", icon: "ListChecks" },
 };
 
 function formatTimeRange(
