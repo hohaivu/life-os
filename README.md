@@ -64,8 +64,10 @@ A calm space for guided breathing exercises, daily affirmations, and life vision
 
 ### Authentication
 
-- life-os is a single-user app. Only the first (owner) account can register; later registration requests return 403
-- Email/password login is required for all pages and data APIs
+- life-os is a single-user app. Only the first (owner) account can register. Later registration requests return HTTP 403.
+- Email and password login creates a session. App pages require a session, except public entry points (the landing page `/` and the login and register routes).
+- Data APIs accept a session or a valid API token on supported endpoints. Endpoints without token support accept only a session.
+- MCP (`/api/mcp`) skips the route guard. Its handler accepts a session or a valid API token.
 - Optional 2FA (TOTP) — off by default, toggle in Settings
 - QR code login — sign in on another device by scanning a QR code from Settings
 - Protected routes via middleware
