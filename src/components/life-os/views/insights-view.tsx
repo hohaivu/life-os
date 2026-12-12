@@ -119,6 +119,15 @@ export function InsightsView() {
             <Button
               variant="outline"
               size="sm"
+              onClick={() => downloadCSV("transactions")}
+              className="gap-1.5"
+            >
+              <Icon name="Download" className="h-3.5 w-3.5" />{" "}
+              <span className="hidden sm:inline">Transactions</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => downloadCSV("reviews")}
               className="gap-1.5"
             >

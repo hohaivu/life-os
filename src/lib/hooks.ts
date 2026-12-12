@@ -319,7 +319,17 @@ export function useGraph(params: Record<string, string> = {}) {
 }
 
 // ── Export ──
-export function downloadCSV(type: "finance" | "reviews" | "items") {
+export type CsvExportType =
+  | "finance"
+  | "reviews"
+  | "items"
+  | "transactions"
+  | "accounts"
+  | "budgets"
+  | "memories"
+  | "actions";
+
+export function downloadCSV(type: CsvExportType) {
   const a = document.createElement("a");
   a.href = `/api/export?type=${type}`;
   a.download = "";

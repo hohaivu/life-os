@@ -19,10 +19,20 @@ function toCSV(rows: (string | number)[][], headers: string[]): string {
   return lines.join("\n");
 }
 
+function csvResponse(name: string, headers: string[], rows: (string | number)[][]): Response {
+  const csv = toCSV(rows, headers);
+  return new Response(csv, {
+    headers: {
+      "Content-Type": "text/csv",
+      "Content-Disposition": `attachment; filename="lifeos-${name}-${new Date().toISOString().slice(0, 10)}.csv"`,
+    },
+  });
+}
+
 export const Route = createFileRoute("/api/export")({
   server: {
     handlers: {
-      // GET /api/export?type=finance|reviews|items
+      // GET /api/export?type=finance|reviews|items|transactions|accounts|budgets|memories|actions
       GET: async ({ request }) => {
         const auth = await requireAuth(request, { allowApiToken: true });
         if (!auth) return bad("Unauthorized", 401);
@@ -49,22 +59,11 @@ export const Route = createFileRoute("/api/export")({
               it.project?.name || "",
             ];
           });
-          const csv = toCSV(rows, [
-            "Title",
-            "Kind",
-            "Amount",
-            "Recurrence",
-            "Date",
-            "Status",
-            "Domain",
-            "Project",
-          ]);
-          return new Response(csv, {
-            headers: {
-              "Content-Type": "text/csv",
-              "Content-Disposition": `attachment; filename="lifeos-finances-${new Date().toISOString().slice(0, 10)}.csv"`,
-            },
-          });
+          return csvResponse(
+            "finances",
+            ["Title", "Kind", "Amount", "Recurrence", "Date", "Status", "Domain", "Project"],
+            rows,
+          );
         }
 
         if (type === "reviews") {
@@ -81,24 +80,22 @@ export const Route = createFileRoute("/api/export")({
             (parseStringArray(r.priorities) ?? []).join(" | "),
             r.notes || "",
           ]);
-          const csv = toCSV(rows, [
-            "Type",
-            "Date",
-            "Mood",
-            "Energy",
-            "Wins",
-            "Challenges",
-            "Learnings",
-            "Gratitude",
-            "Priorities",
-            "Notes",
-          ]);
-          return new Response(csv, {
-            headers: {
-              "Content-Type": "text/csv",
-              "Content-Disposition": `attachment; filename="lifeos-reviews-${new Date().toISOString().slice(0, 10)}.csv"`,
-            },
-          });
+          return csvResponse(
+            "reviews",
+            [
+              "Type",
+              "Date",
+              "Mood",
+              "Energy",
+              "Wins",
+              "Challenges",
+              "Learnings",
+              "Gratitude",
+              "Priorities",
+              "Notes",
+            ],
+            rows,
+          );
         }
 
         if (type === "items") {
@@ -118,26 +115,124 @@ export const Route = createFileRoute("/api/export")({
             it.completedAt ? new Date(it.completedAt).toISOString().slice(0, 10) : "",
             (it.content || "").replace(/\n/g, " ").slice(0, 200),
           ]);
-          const csv = toCSV(rows, [
-            "Type",
-            "Title",
-            "Status",
-            "Priority",
-            "Domain",
-            "Project",
-            "DueDate",
-            "CompletedDate",
-            "Content",
-          ]);
-          return new Response(csv, {
-            headers: {
-              "Content-Type": "text/csv",
-              "Content-Disposition": `attachment; filename="lifeos-items-${new Date().toISOString().slice(0, 10)}.csv"`,
-            },
-          });
+          return csvResponse(
+            "items",
+            [
+              "Type",
+              "Title",
+              "Status",
+              "Priority",
+              "Domain",
+              "Project",
+              "DueDate",
+              "CompletedDate",
+              "Content",
+            ],
+            rows,
+          );
         }
 
-        return bad("Unknown export type. Use finance, reviews, or items.");
+        if (type === "transactions") {
+          const transactions = await db.financeTransaction.findMany({
+            orderBy: { occurredAt: "desc" },
+            include: { account: { select: { name: true } } },
+          });
+          const rows = transactions.map((tx) => [
+            new Date(tx.occurredAt).toISOString().slice(0, 10),
+            tx.kind,
+            tx.amount.toString(),
+            tx.currency,
+            tx.category,
+            tx.note ?? "",
+            tx.account?.name ?? "",
+            tx.recurringRule ?? "",
+          ]);
+          return csvResponse(
+            "transactions",
+            ["Date", "Kind", "Amount", "Currency", "Category", "Note", "Account", "RecurringRule"],
+            rows,
+          );
+        }
+
+        if (type === "accounts") {
+          const accounts = await db.financeAccount.findMany({
+            orderBy: { name: "asc" },
+          });
+          const rows = accounts.map((acc) => [
+            acc.name,
+            acc.type,
+            acc.balance.toString(),
+            acc.currency,
+          ]);
+          return csvResponse("accounts", ["Name", "Type", "Balance", "Currency"], rows);
+        }
+
+        if (type === "budgets") {
+          const budgets = await db.financeBudget.findMany({
+            orderBy: [{ month: "desc" }, { category: "asc" }],
+          });
+          const rows = budgets.map((b) => [
+            b.month,
+            b.category,
+            b.limitAmount.toString(),
+            b.currency,
+          ]);
+          return csvResponse("budgets", ["Month", "Category", "Limit", "Currency"], rows);
+        }
+
+        if (type === "memories") {
+          const memories = await db.userMemory.findMany({
+            orderBy: [{ category: "asc" }, { key: "asc" }],
+          });
+          const rows = memories.map((m) => [
+            m.category,
+            m.key,
+            m.value,
+            m.confidence,
+            new Date(m.updatedAt).toISOString(),
+          ]);
+          return csvResponse(
+            "memories",
+            ["Category", "Key", "Value", "Confidence", "UpdatedAt"],
+            rows,
+          );
+        }
+
+        if (type === "actions") {
+          const actions = await db.pendingAction.findMany({
+            orderBy: { createdAt: "desc" },
+          });
+          const rows = actions.map((a) => [
+            new Date(a.createdAt).toISOString(),
+            a.source,
+            a.actionType,
+            a.summary,
+            a.status,
+            a.expiresAt ? new Date(a.expiresAt).toISOString() : "",
+            a.resolvedAt ? new Date(a.resolvedAt).toISOString() : "",
+            a.resolvedBy ?? "",
+            a.error ?? "",
+          ]);
+          return csvResponse(
+            "actions",
+            [
+              "CreatedAt",
+              "Source",
+              "ActionType",
+              "Summary",
+              "Status",
+              "ExpiresAt",
+              "ResolvedAt",
+              "ResolvedBy",
+              "Error",
+            ],
+            rows,
+          );
+        }
+
+        return bad(
+          "Unknown export type. Use finance, reviews, items, transactions, accounts, budgets, memories, or actions.",
+        );
       },
     },
   },
