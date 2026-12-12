@@ -71,8 +71,11 @@ export const Route = createFileRoute("/api/slack/events")({
 
         const allowedUserId = process.env.SLACK_ALLOWED_USER_ID?.trim();
         const eventUser = typeof event.user === "string" ? event.user : "";
-        if (allowedUserId && eventUser !== allowedUserId) {
-          return ok({ ok: true, ignored: "unauthorized_user" });
+        if (!allowedUserId || eventUser !== allowedUserId) {
+          return ok({
+            ok: true,
+            ignored: allowedUserId ? "unauthorized_user" : "allowed_user_not_configured",
+          });
         }
 
         const rawText = typeof event.text === "string" ? event.text : "";
