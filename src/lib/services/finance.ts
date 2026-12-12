@@ -246,6 +246,35 @@ const FINANCE_ITEM_CONFIG: Record<
   },
 };
 
+export function normalizeFinanceTitle(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export async function findMatchingFinanceItemsByTitle(
+  kind: FinanceItemKind,
+  title: string,
+  client: FinanceItemDbClient = db,
+): Promise<MatchedFinanceItem[]> {
+  const config = FINANCE_ITEM_CONFIG[kind];
+  const normalized = normalizeFinanceTitle(title);
+  if (!normalized) return [];
+
+  const candidates = await client.item.findMany({
+    where: { type: "finance", status: config.titleWhereStatus },
+    orderBy: { createdAt: "asc" },
+    select: FINANCE_ITEM_SELECT,
+  });
+  const matches: MatchedFinanceItem[] = [];
+  for (const candidate of candidates) {
+    if (normalizeFinanceTitle(candidate.title) !== normalized) continue;
+    const meta = parseItemMetadata(candidate.metadata);
+    if (meta && config.matches(meta)) {
+      matches.push({ item: candidate, meta });
+    }
+  }
+  return matches;
+}
+
 /**
  * Look up a finance Item (savings goal, subscription, or installment) by ID or exact
  * case-insensitive trimmed title. Preserves base oldest-match & archived-ID lookup for goals
@@ -273,22 +302,9 @@ export async function findFinanceItem(
   if (opts.title) {
     const trimmedTitle = opts.title.trim();
     if (!trimmedTitle) return null;
-    const normalized = trimmedTitle.toLowerCase();
-    const candidates = await client.item.findMany({
-      where: { type: "finance", status: config.titleWhereStatus },
-      orderBy: { createdAt: "asc" },
-      select: FINANCE_ITEM_SELECT,
-    });
-    const matches: MatchedFinanceItem[] = [];
-    for (const candidate of candidates) {
-      if (candidate.title.trim().toLowerCase() !== normalized) continue;
-      const meta = parseItemMetadata(candidate.metadata);
-      if (meta && config.matches(meta)) {
-        if (!config.rejectDuplicateTitle) {
-          return { item: candidate, meta };
-        }
-        matches.push({ item: candidate, meta });
-      }
+    const matches = await findMatchingFinanceItemsByTitle(kind, trimmedTitle, client);
+    if (!config.rejectDuplicateTitle) {
+      return matches[0] ?? null;
     }
     if (matches.length > 1) {
       const ids = matches
@@ -387,15 +403,17 @@ export function classifyFinanceItems(
   return { subscriptions, installments, savingsGoals };
 }
 
-export async function listActiveInstallments(
-  defaultCurrency = "VND",
-): Promise<FinanceInstallmentItem[]> {
+export async function listActiveCommitments(defaultCurrency = "VND"): Promise<{
+  subscriptions: FinanceSubscriptionItem[];
+  installments: FinanceInstallmentItem[];
+}> {
   const items = await db.item.findMany({
     where: { type: "finance", status: "active" },
     orderBy: { createdAt: "asc" },
     select: FINANCE_ITEM_SELECT,
   });
-  return classifyFinanceItems(items, defaultCurrency).installments;
+  const { subscriptions, installments } = classifyFinanceItems(items, defaultCurrency);
+  return { subscriptions, installments };
 }
 
 export function computeMonthlySummary(params: {

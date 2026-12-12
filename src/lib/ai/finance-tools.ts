@@ -12,7 +12,9 @@ import {
 } from "@/lib/finance-commitments";
 import {
   buildSavingsGoalMetadata,
-  listActiveInstallments,
+  findFinanceItem,
+  findMatchingFinanceItemsByTitle,
+  listActiveCommitments,
   requireFinanceItem,
   serializeInstallmentItem,
   serializeSavingsGoalItem,
@@ -193,10 +195,11 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
 
     manageRecurringExpense: tool({
       description:
-        "Create, update, or delete (archive) a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
+        "List, create, update, or delete (archive) a recurring expense / subscription ('Chi phí định kỳ') in Finance (daily, weekly, monthly, or yearly) and return its normalized monthly equivalent.",
       inputSchema: z.object({
-        action: z.enum(["create", "update", "delete"]),
+        action: z.enum(["list", "create", "update", "delete"]),
         subscriptionId: optionalId("Existing subscription Item ID (optional if title matches)"),
+        transactionId: optionalId("Deprecated alias of subscriptionId"),
         title: optionalTitle("Subscription name (required for create; fallback lookup or rename)"),
         newTitle: optionalTitle("New title on update"),
         category: z
@@ -217,19 +220,44 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .trim()
           .min(1)
           .optional()
-          .describe("Next due date in ISO format (defaults to today)"),
+          .describe(
+            "Next billing date (ISO). Its day of month is the billing day, e.g. 2026-12-28 bills on the 28th. Defaults to now.",
+          ),
+        occurredAt: z.string().trim().min(1).optional().describe("Alias of nextDueDate"),
       }),
       execute: async (args) => {
+        const id = args.subscriptionId ?? args.transactionId;
+        const dueInput = args.nextDueDate ?? args.occurredAt;
+        const dueField = args.nextDueDate !== undefined ? "nextDueDate" : "occurredAt";
+
+        if (args.action === "list") {
+          const { subscriptions } = await listActiveCommitments(defaultCurrency);
+          return { action: "list", count: subscriptions.length, subscriptions };
+        }
+
         if (args.action === "create") {
           if (!args.title || args.amount === undefined || !args.recurringRule) {
             throw new Error(
               "Creating a subscription requires 'title', 'amount', and 'recurringRule'.",
             );
           }
-          const dueDate = args.nextDueDate
-            ? (parseIsoDateInput(args.nextDueDate, "nextDueDate") ?? new Date())
+          const title = args.title;
+          const dueDate = dueInput
+            ? (parseIsoDateInput(dueInput, dueField) ?? new Date())
             : new Date();
-          const financeDomainId = await findCanonicalDomainId("finance");
+          const [financeDomainId, existingSubs, legacyTxs] = await Promise.all([
+            findCanonicalDomainId("finance"),
+            findMatchingFinanceItemsByTitle("subscription", title),
+            db.financeTransaction.findMany({
+              where: {
+                kind: "expense",
+                recurringRule: { in: ["daily", "weekly", "monthly", "yearly"] },
+                note: { equals: title, mode: "insensitive" },
+              },
+              select: { id: true, note: true, occurredAt: true },
+              take: 5,
+            }),
+          ]);
           const metadata: FinanceMetadata = {
             kind: "subscription",
             amount: args.amount,
@@ -240,13 +268,29 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           const created = await db.item.create({
             data: {
               type: "finance",
-              title: args.title,
+              title,
               status: "active",
               domainId: financeDomainId,
               dueDate,
               metadata: JSON.stringify(metadata),
             },
           });
+          const duplicates: Array<{
+            id: string;
+            title: string;
+            source: "subscription" | "legacyTransaction";
+          }> = [
+            ...existingSubs.map((m) => ({
+              id: m.item.id,
+              title: m.item.title,
+              source: "subscription" as const,
+            })),
+            ...legacyTxs.map((tx) => ({
+              id: tx.id,
+              title: tx.note ?? title,
+              source: "legacyTransaction" as const,
+            })),
+          ];
           return {
             action: "create",
             subscription: serializeSubscriptionItem(
@@ -254,13 +298,36 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
               requireSavedMetadata(created.metadata),
               defaultCurrency,
             ),
+            ...(duplicates.length > 0
+              ? {
+                  warning: `Same-title recurring items already exist: ${duplicates
+                    .map((d) => `${d.title} (${d.source}:${d.id})`)
+                    .join(", ")}.`,
+                  duplicates,
+                }
+              : {}),
           };
         }
 
-        const { item: existing, meta: existingMeta } = await requireFinanceItem("subscription", {
-          id: args.subscriptionId,
+        const found = await findFinanceItem("subscription", {
+          id,
           title: args.title,
         });
+        if (!found) {
+          if (id) {
+            const tx = await db.financeTransaction.findUnique({
+              where: { id },
+              select: { id: true, recurringRule: true },
+            });
+            if (tx) {
+              throw new Error(
+                `${id} is a finance transaction, not a subscription. Use manageFinanceTransaction to update or delete it; use manageRecurringExpense list to see subscriptions.`,
+              );
+            }
+          }
+          throw new Error("Subscription not found.");
+        }
+        const { item: existing, meta: existingMeta } = found;
 
         if (args.action === "delete") {
           await db.item.update({
@@ -284,12 +351,9 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           recurring: args.recurringRule ?? (currentSub.recurringRule || "monthly"),
           category: args.category ?? currentSub.category,
         };
-        const nextTitle =
-          args.newTitle ?? (args.subscriptionId && args.title ? args.title : existing.title);
+        const nextTitle = args.newTitle ?? (id && args.title ? args.title : existing.title);
         const nextDueDate =
-          args.nextDueDate !== undefined
-            ? parseIsoDateInput(args.nextDueDate, "nextDueDate")
-            : undefined;
+          dueInput !== undefined ? parseIsoDateInput(dueInput, dueField) : undefined;
 
         const updated = await db.item.update({
           where: { id: existing.id },
@@ -356,7 +420,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
       }),
       execute: async (args) => {
         if (args.action === "list") {
-          const installments = await listActiveInstallments(defaultCurrency);
+          const { installments } = await listActiveCommitments(defaultCurrency);
           return { action: "list", count: installments.length, installments };
         }
 

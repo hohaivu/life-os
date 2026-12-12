@@ -650,6 +650,34 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         },
       );
 
+      function cloneTx(tx: StoredFinanceTx): StoredFinanceTx {
+        return {
+          ...tx,
+          occurredAt: new Date(tx.occurredAt.getTime()),
+        };
+      }
+
+      function projectTx(
+        tx: StoredFinanceTx,
+        select?: Record<string, boolean>,
+        include?: { account?: unknown },
+      ) {
+        const cloned = cloneTx(tx);
+        if (select) {
+          const selected: Record<string, unknown> = {};
+          for (const [key, enabled] of Object.entries(select)) {
+            if (enabled && key in cloned) {
+              selected[key] = cloned[key as keyof StoredFinanceTx];
+            }
+          }
+          return selected;
+        }
+        return include?.account ? { ...cloned, account: null } : cloned;
+      }
+
+      mockDb.financeBudget.findMany.mockResolvedValue([]);
+      mockDb.financeAccount.findMany.mockResolvedValue([]);
+
       mockDb.financeTransaction.create.mockImplementation(
         async ({ data }: { data: Omit<StoredFinanceTx, "id"> }) => {
           if (Number(data.amount) > 999_999_999_999.99) {
@@ -667,6 +695,71 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           };
           transactions.push(created);
           return { ...created };
+        },
+      );
+
+      mockDb.financeTransaction.findUnique.mockImplementation(
+        async ({ where, select }: { where: { id: string }; select?: Record<string, boolean> }) => {
+          const found = transactions.find((t) => t.id === where.id);
+          return found ? projectTx(found, select) : null;
+        },
+      );
+
+      mockDb.financeTransaction.findMany.mockImplementation(
+        async ({
+          where,
+          orderBy,
+          select,
+          include,
+          take,
+        }: {
+          where?: {
+            kind?: string;
+            recurringRule?: string | { in?: string[] } | null;
+            note?: string | { equals?: string; mode?: "insensitive" } | null;
+            occurredAt?: { gte?: Date; lte?: Date };
+          };
+          orderBy?: { occurredAt?: "asc" | "desc" };
+          select?: Record<string, boolean>;
+          include?: { account?: unknown };
+          take?: number;
+        } = {}) => {
+          const filtered = transactions.filter((tx) => {
+            if (where?.kind !== undefined && tx.kind !== where.kind) return false;
+            if (where?.recurringRule !== undefined) {
+              if (where.recurringRule === null || typeof where.recurringRule === "string") {
+                if (tx.recurringRule !== where.recurringRule) return false;
+              } else if (where.recurringRule.in) {
+                if (!tx.recurringRule || !where.recurringRule.in.includes(tx.recurringRule)) {
+                  return false;
+                }
+              }
+            }
+            if (where?.note !== undefined) {
+              if (where.note === null || typeof where.note === "string") {
+                if (tx.note !== where.note) return false;
+              } else if (where.note.equals !== undefined) {
+                if (tx.note === null) return false;
+                if (where.note.mode === "insensitive") {
+                  if (tx.note.toLowerCase() !== where.note.equals.toLowerCase()) return false;
+                } else if (tx.note !== where.note.equals) {
+                  return false;
+                }
+              }
+            }
+            if (where?.occurredAt) {
+              if (where.occurredAt.gte && tx.occurredAt < where.occurredAt.gte) return false;
+              if (where.occurredAt.lte && tx.occurredAt > where.occurredAt.lte) return false;
+            }
+            return true;
+          });
+          if (orderBy?.occurredAt === "asc") {
+            filtered.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
+          } else if (orderBy?.occurredAt === "desc") {
+            filtered.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+          }
+          const limited = take !== undefined ? filtered.slice(0, take) : filtered;
+          return limited.map((row) => projectTx(row, select, include));
         },
       );
 
@@ -1063,6 +1156,275 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         logged: true,
         transaction: { id: store.transactions[0].id, recurringRule: "monthly" },
       });
+    });
+
+    async function callMcpTool(id: number, name: string, args: Record<string, unknown>) {
+      const res = await POST(
+        makeJsonRpcPost({
+          id,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      );
+      expect(res.status).toBe(200);
+      return res.json();
+    }
+
+    it("accepts legacy occurredAt and transactionId aliases, respects primary field precedence, and defaults dueDate to now", async () => {
+      const store = installStatefulFinanceDb();
+
+      const createJson = await callMcpTool(150, "manageRecurringExpense", {
+        action: "create",
+        title: "iCloud",
+        amount: 79_000,
+        recurringRule: "monthly",
+        occurredAt: "2026-12-28T09:00:00+07:00",
+      });
+      expect(createJson.result.isError).not.toBe(true);
+      const createdBody = JSON.parse(createJson.result.content[0].text);
+      const subId = createdBody.subscription.id as string;
+      expect(createdBody.subscription.dueDate).toBe("2026-12-28T02:00:00.000Z");
+      expect(store.items.get(subId)?.dueDate?.toISOString()).toBe("2026-12-28T02:00:00.000Z");
+      expect("warning" in createdBody).toBe(false);
+      expect("duplicates" in createdBody).toBe(false);
+
+      const updateByAliasJson = await callMcpTool(151, "manageRecurringExpense", {
+        action: "update",
+        transactionId: subId,
+        title: "iCloud+",
+        occurredAt: "2027-01-28T09:00:00+07:00",
+      });
+      expect(updateByAliasJson.result.isError).not.toBe(true);
+      const updatedByAliasBody = JSON.parse(updateByAliasJson.result.content[0].text);
+      expect(updatedByAliasBody.subscription).toMatchObject({
+        id: subId,
+        title: "iCloud+",
+        dueDate: "2027-01-28T02:00:00.000Z",
+      });
+      expect(store.items.get(subId)?.title).toBe("iCloud+");
+      expect(store.items.get(subId)?.dueDate?.toISOString()).toBe("2027-01-28T02:00:00.000Z");
+
+      const beforeNowMs = Date.now();
+      const defaultDueJson = await callMcpTool(152, "manageRecurringExpense", {
+        action: "create",
+        title: "Default Due Sub",
+        amount: 50_000,
+        recurringRule: "monthly",
+      });
+      const afterNowMs = Date.now();
+      expect(defaultDueJson.result.isError).not.toBe(true);
+      const defaultDueBody = JSON.parse(defaultDueJson.result.content[0].text);
+      const defaultDueId = defaultDueBody.subscription.id as string;
+      const defaultDueMs = Date.parse(defaultDueBody.subscription.dueDate as string);
+      expect(defaultDueMs).toBeGreaterThanOrEqual(beforeNowMs);
+      expect(defaultDueMs).toBeLessThanOrEqual(afterNowMs);
+
+      const createPrecedenceJson = await callMcpTool(153, "manageRecurringExpense", {
+        action: "create",
+        title: "Precedence Sub",
+        amount: 100_000,
+        recurringRule: "monthly",
+        nextDueDate: "2026-11-15T00:00:00.000Z",
+        occurredAt: "2026-12-28T09:00:00+07:00",
+      });
+      expect(createPrecedenceJson.result.isError).not.toBe(true);
+      expect(JSON.parse(createPrecedenceJson.result.content[0].text).subscription.dueDate).toBe(
+        "2026-11-15T00:00:00.000Z",
+      );
+
+      const updatePrecedenceJson = await callMcpTool(154, "manageRecurringExpense", {
+        action: "update",
+        subscriptionId: subId,
+        transactionId: defaultDueId,
+        nextDueDate: "2027-03-01T00:00:00.000Z",
+        occurredAt: "2027-04-01T00:00:00.000Z",
+      });
+      expect(updatePrecedenceJson.result.isError).not.toBe(true);
+      expect(JSON.parse(updatePrecedenceJson.result.content[0].text).subscription).toMatchObject({
+        id: subId,
+        dueDate: "2027-03-01T00:00:00.000Z",
+      });
+      expect(store.items.get(defaultDueId)?.dueDate?.getTime()).toBe(defaultDueMs);
+
+      const deleteByAliasJson = await callMcpTool(155, "manageRecurringExpense", {
+        action: "delete",
+        transactionId: subId,
+      });
+      expect(deleteByAliasJson.result.isError).not.toBe(true);
+      expect(JSON.parse(deleteByAliasJson.result.content[0].text)).toMatchObject({
+        action: "delete",
+        deleted: true,
+        id: subId,
+      });
+      expect(store.items.get(subId)?.status).toBe("archived");
+    });
+
+    it("redirects FinanceTransaction IDs to manageFinanceTransaction on update/delete while keeping unknown IDs as Subscription not found.", async () => {
+      const store = installStatefulFinanceDb();
+
+      const ordinaryTx = await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 120_000,
+          currency: "VND",
+          category: "Food",
+          note: "Lunch",
+          recurringRule: null,
+          occurredAt: new Date("2026-12-10T05:00:00.000Z"),
+        },
+      });
+
+      const deleteTxErrJson = await callMcpTool(156, "manageRecurringExpense", {
+        action: "delete",
+        transactionId: ordinaryTx.id,
+      });
+      expect(deleteTxErrJson.result.isError).toBe(true);
+      expect(deleteTxErrJson.result.content[0].text).toBe(
+        `${ordinaryTx.id} is a finance transaction, not a subscription. Use manageFinanceTransaction to update or delete it; use manageRecurringExpense list to see subscriptions.`,
+      );
+
+      const updateTxErrJson = await callMcpTool(157, "manageRecurringExpense", {
+        action: "update",
+        subscriptionId: ordinaryTx.id,
+        amount: 200_000,
+      });
+      expect(updateTxErrJson.result.isError).toBe(true);
+      expect(updateTxErrJson.result.content[0].text).toContain("manageFinanceTransaction");
+
+      expect(mockDb.financeTransaction.update).not.toHaveBeenCalled();
+      expect(mockDb.financeTransaction.delete).not.toHaveBeenCalled();
+      expect(store.transactions).toHaveLength(1);
+      expect(store.transactions[0]?.amount).toBe(120_000);
+
+      const unknownErrJson = await callMcpTool(158, "manageRecurringExpense", {
+        action: "delete",
+        transactionId: "non-existent-id",
+      });
+      expect(unknownErrJson.result.isError).toBe(true);
+      expect(unknownErrJson.result.content[0].text).toBe("Subscription not found.");
+    });
+
+    it("lists active subscriptions via manageRecurringExpense list matching getFinanceSummary output", async () => {
+      installStatefulFinanceDb();
+
+      await callMcpTool(159, "manageRecurringExpense", {
+        action: "create",
+        title: "iCloud",
+        amount: 79_000,
+        recurringRule: "monthly",
+        nextDueDate: "2026-12-28T02:00:00.000Z",
+      });
+      const archivedCreateJson = await callMcpTool(160, "manageRecurringExpense", {
+        action: "create",
+        title: "Archived Sub",
+        amount: 150_000,
+        recurringRule: "monthly",
+      });
+      const archivedId = JSON.parse(archivedCreateJson.result.content[0].text).subscription
+        .id as string;
+      await callMcpTool(161, "manageRecurringExpense", {
+        action: "delete",
+        subscriptionId: archivedId,
+      });
+      await callMcpTool(162, "manageInstallment", {
+        action: "create",
+        title: "Laptop",
+        total: 12_000_000,
+        months: 6,
+        startDate: "2026-12-01",
+      });
+
+      const listJson = await callMcpTool(163, "manageRecurringExpense", { action: "list" });
+      expect(listJson.result.isError).not.toBe(true);
+      const listBody = JSON.parse(listJson.result.content[0].text);
+      expect(listBody.action).toBe("list");
+      expect(listBody.count).toBe(1);
+      expect(listBody.subscriptions).toHaveLength(1);
+      expect(listBody.subscriptions[0]?.title).toBe("iCloud");
+
+      const summaryJson = await callMcpTool(164, "getFinanceSummary", { month: "2026-12" });
+      expect(summaryJson.result.isError).not.toBe(true);
+      const summaryBody = JSON.parse(summaryJson.result.content[0].text);
+      expect(listBody.subscriptions).toEqual(summaryBody.subscriptions);
+    });
+
+    it("warns without blocking when creating a subscription with a matching subscription or legacy recurring transaction title", async () => {
+      const store = installStatefulFinanceDb();
+
+      const firstJson = await callMcpTool(165, "manageRecurringExpense", {
+        action: "create",
+        title: "Netflix",
+        amount: 260_000,
+        recurringRule: "monthly",
+      });
+      expect(firstJson.result.isError).not.toBe(true);
+      const firstBody = JSON.parse(firstJson.result.content[0].text);
+      const firstId = firstBody.subscription.id as string;
+      expect("warning" in firstBody).toBe(false);
+      expect("duplicates" in firstBody).toBe(false);
+
+      const secondJson = await callMcpTool(166, "manageRecurringExpense", {
+        action: "create",
+        title: " netflix ",
+        amount: 280_000,
+        recurringRule: "monthly",
+      });
+      expect(secondJson.result.isError).not.toBe(true);
+      const secondBody = JSON.parse(secondJson.result.content[0].text);
+      const secondId = secondBody.subscription.id as string;
+      expect(secondId).not.toBe(firstId);
+      expect(store.items.size).toBe(2);
+      expect(secondBody.warning).toContain("Same-title recurring items already exist:");
+      expect(secondBody.duplicates).toEqual([
+        { id: firstId, title: "Netflix", source: "subscription" },
+      ]);
+
+      const legacyTx = await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 59_000,
+          currency: "VND",
+          category: "Music",
+          note: "Spotify",
+          recurringRule: "monthly",
+          occurredAt: new Date("2026-12-01T00:00:00.000Z"),
+        },
+      });
+      await mockDb.financeTransaction.create({
+        data: {
+          kind: "expense",
+          amount: 500_000,
+          currency: "VND",
+          category: "Health",
+          note: "Gym",
+          recurringRule: null,
+          occurredAt: new Date("2026-12-02T00:00:00.000Z"),
+        },
+      });
+
+      const spotifyJson = await callMcpTool(167, "manageRecurringExpense", {
+        action: "create",
+        title: "spotify",
+        amount: 59_000,
+        recurringRule: "monthly",
+      });
+      expect(spotifyJson.result.isError).not.toBe(true);
+      const spotifyBody = JSON.parse(spotifyJson.result.content[0].text);
+      expect(spotifyBody.warning).toContain("Same-title recurring items already exist:");
+      expect(spotifyBody.duplicates).toEqual([
+        { id: legacyTx.id, title: "Spotify", source: "legacyTransaction" },
+      ]);
+
+      const gymJson = await callMcpTool(168, "manageRecurringExpense", {
+        action: "create",
+        title: "Gym",
+        amount: 500_000,
+        recurringRule: "monthly",
+      });
+      expect(gymJson.result.isError).not.toBe(true);
+      const gymBody = JSON.parse(gymJson.result.content[0].text);
+      expect("warning" in gymBody).toBe(false);
+      expect("duplicates" in gymBody).toBe(false);
     });
 
     it("executes manageInstallment (create, list, pay, done guard, update, archive, overflow validation, and concurrent pay protection)", async () => {
