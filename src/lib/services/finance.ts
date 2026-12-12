@@ -10,6 +10,7 @@ import {
   installmentState,
   isInstallmentMeta,
   isSubscriptionMeta,
+  normalizeFinanceCategory,
   normalizeMonthlyEquivalent,
   resolveFinanceCurrency,
   roundCurrency,
@@ -431,7 +432,7 @@ export function computeMonthlySummary(params: {
       income += tx.amount;
     } else if (tx.kind === "expense") {
       expense += tx.amount;
-      const key = tx.category.trim().toLowerCase();
+      const key = normalizeFinanceCategory(tx.category);
       spentByCategory.set(key, roundCurrency((spentByCategory.get(key) ?? 0) + tx.amount));
     } else if (tx.kind === "saving") {
       saving += tx.amount;
@@ -447,7 +448,7 @@ export function computeMonthlySummary(params: {
     .filter((b) => b.month === month)
     .map((b) => {
       const limitAmount = toFinanceNumber(b.limitAmount);
-      const spent = spentByCategory.get(b.category.trim().toLowerCase()) ?? 0;
+      const spent = spentByCategory.get(normalizeFinanceCategory(b.category)) ?? 0;
       const remaining = roundCurrency(limitAmount - spent);
       const percent = limitAmount > 0 ? Math.round((spent / limitAmount) * 100) : 0;
       return {

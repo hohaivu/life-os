@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { normalizeFinanceCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -121,7 +122,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         let totalIncome = 0;
         let totalExpense = 0;
         let totalSaving = 0;
-        const expenseByCategory: Record<string, number> = {};
+        const expenseByCategoryMap = new Map<string, number>();
 
         for (const tx of monthTransactions) {
           const amt = Number(tx.amount);
@@ -129,8 +130,11 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           else if (tx.kind === "saving") totalSaving += amt;
           else if (tx.kind === "expense") {
             totalExpense += amt;
-            const categoryKey = tx.category.trim().toLowerCase();
-            expenseByCategory[categoryKey] = (expenseByCategory[categoryKey] || 0) + amt;
+            const categoryKey = normalizeFinanceCategory(tx.category);
+            expenseByCategoryMap.set(
+              categoryKey,
+              (expenseByCategoryMap.get(categoryKey) ?? 0) + amt,
+            );
           }
         }
 
@@ -193,9 +197,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             totalIncome,
             totalExpense,
             totalSaving,
-            expenseByCategory,
+            expenseByCategory: Object.fromEntries(expenseByCategoryMap),
             budgets: monthBudgets.map((b) => {
-              const spent = expenseByCategory[b.category.trim().toLowerCase()] || 0;
+              const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
               return {
                 category: b.category,
                 limitAmount: Number(b.limitAmount),

@@ -86,6 +86,10 @@ export function resolveFinanceCurrency(
     : fallback;
 }
 
+export function normalizeFinanceCategory(value: string): string {
+  return value.trim().toLowerCase();
+}
+
 export function normalizeMonthlyEquivalent(amount: number, recurringRule?: string | null): number {
   const safeAmount = toFinanceNumber(amount);
   if (safeAmount <= 0 || !recurringRule) return 0;

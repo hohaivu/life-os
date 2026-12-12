@@ -47,7 +47,8 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - The month uses the form `YYYY-MM`. A missing or invalid month resolves to the current month in the user's timezone.
 - The user's timezone is the `timezone` value of the `prefs-<userId>` setting. When no user id is given, or the id is `api-token`, the earliest user's setting is used.
 - When that value is empty, the `USER_TIMEZONE` variable is used. When the chosen value is not a valid timezone name, the timezone is `Asia/Ho_Chi_Minh`.
-- The month range is `[start, end)`. `start` is 00:00 local time on day 1 of the month. `end` is 00:00 local time on day 1 of the next month, and `end` is excluded.
+- The month range is `[start, end)`. `start` is the first instant of day 1 in the user's timezone. `end` is the first instant of day 1 of the next month, and `end` is excluded.
+- When DST skips local midnight on day 1, the bound uses the transition instant. When DST repeats local midnight on day 1, the bound uses the first occurrence.
 - A transaction counts in the month when `occurredAt >= start` and `occurredAt < end`.
 - `getMonthBoundsInTimezone` (`src/lib/ai/timezone.ts`) computes the range. `getMonthRange` (`src/lib/services/finance.ts`) resolves the month key and calls it.
 - Reason: with UTC bounds, a transaction at 00:00 to 06:59 on day 1 in Vietnam fell into the previous month.
@@ -63,16 +64,19 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 
 ### Budgets
 
-A budget applies to one category in one month. `spent` sums the month's expenses in that category. Category names compare after trimming and lowercasing. This rule applies in the summary, in `getTodayContext` (`src/lib/ai/tools.ts`), and in `logFinanceTransaction` (`src/lib/ai/finance-transaction-tools.ts`). `logFinanceTransaction` trims the category, then filters with `mode: "insensitive"`. Stored categories keep their original case. `remaining` equals `limitAmount` minus `spent`. `percent` rounds `spent` divided by `limitAmount` times 100. It is 0 when `limitAmount` is zero or less.
+A budget applies to one category in one month. `spent` sums the month's expenses in that category. Category names compare by literal equality after trimming and lowercasing both sides. This rule applies in the summary, in `getTodayContext` (`src/lib/ai/tools.ts`), and in `logFinanceTransaction` (`src/lib/ai/finance-transaction-tools.ts`). Stored categories keep their original text, and budget upsert keys stay exact.
 
-### Money totals source
+`remaining` equals `limitAmount` minus `spent`. `percent` rounds `spent` divided by `limitAmount` times 100. It is 0 when `limitAmount` is zero or less.
 
-- Money totals read `FinanceTransaction` rows only. Finance Items do not change them.
+### Transaction totals source
+
+- Transaction totals (`income`, `expense`, `saving`, and `net`) read `FinanceTransaction` rows only. Finance Items do not change transaction totals.
+- Commitments remain separate from transaction totals. `totals.fixedMonthly` reads active subscription and installment finance Items, because commitments model ongoing obligations rather than dated ledger entries.
 - `/api/stats` `week.income` and `week.expense` sum the `income` and `expense` transactions whose `occurredAt` falls in the stats week (`src/routes/api/stats.ts`). The week runs Sunday to Saturday on the server clock.
-- `/api/insights` `finance` comes from the current month's summary (`src/routes/api/insights.ts`). `income`, `expenses`, and `net` are the summary totals. `subscriptions` is `fixedMonthly`.
+- `/api/insights` `finance` comes from the current month's summary (`src/routes/api/insights.ts`). `income`, `expenses`, and `net` map the summary transaction totals. `subscriptions` maps `totals.fixedMonthly`, and `savingsGoals` maps the summary goals (`title`, `target`, `current`).
 - `/api/projects/:id` `stats.income`, `stats.expense`, and `stats.net` sum the `income` and `expense` transactions with that `projectId`, in every month (`src/routes/api/projects/$id.ts`).
 - `getTodayContext` (`src/lib/ai/tools.ts`) and the morning cron job (`src/routes/api/cron/$job.ts`) sum the month's transactions with the same month range.
-- Legacy `Item(type="finance")` rows with `metadata.kind` set to `income` or `expense` count toward no total. They stay visible as items. No migration or deletion changes them.
+- Legacy `Item(type="finance")` rows with `metadata.kind` set to `income` or `expense` never count toward transaction totals. An active legacy `expense` Item can still match the subscription rule (`metadata.subscription` is `true`, and `metadata.recurring` is non-empty and not `one-time`). That Item still counts toward `totals.fixedMonthly` (see Subscriptions). Legacy finance Items stay visible as items, and no migration or deletion changes them.
 
 ### Savings goals
 
@@ -100,12 +104,12 @@ A budget applies to one category in one month. `spent` sums the month's expenses
 
 ## Transaction routes
 
-| Route                                  | Behaviour                                                                        |
-| -------------------------------------- | -------------------------------------------------------------------------------- |
+| Route                                  | Behaviour                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `GET /api/finance/transactions`        | Returns up to 500 transactions. A `month` value limits the result to that month in the user's timezone. |
-| `POST /api/finance/transactions`       | Validates the body. An unknown `accountId` returns 400.                          |
-| `PATCH /api/finance/transactions/:id`  | Returns 404 when the transaction is missing.                                     |
-| `DELETE /api/finance/transactions/:id` | Returns `{ ok: true }`, even when the id is missing.                             |
+| `POST /api/finance/transactions`       | Validates the body. An unknown `accountId` returns 400.                                                 |
+| `PATCH /api/finance/transactions/:id`  | Returns 404 when the transaction is missing.                                                            |
+| `DELETE /api/finance/transactions/:id` | Returns `{ ok: true }`, even when the id is missing.                                                    |
 
 ## Scheduler (finance part)
 
@@ -274,7 +278,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `POST /api/slack/events` runs the manager agent only for the Slack user in `SLACK_ALLOWED_USER_ID`. When the variable is unset or blank, the route runs no agent and returns `ok`.
 - Reason: the signature check proves that Slack sent the request. It does not prove which user sent the message.
 - `logFinanceTransaction` logs one transaction. Its response includes `budgetSummary`. The `spent` value sums the category's expenses in the transaction's month, as `occurredAt >= start AND occurredAt < end`, in the user's timezone.
-- `logFinanceTransaction` lives in `src/lib/ai/finance-transaction-tools.ts`. Its category match ignores case, as described under Budgets.
+- `logFinanceTransaction` lives in `src/lib/ai/finance-transaction-tools.ts`. Its category match trims and lowercases both sides with literal equality, as described under Budgets.
 - `manageFinanceTransaction` runs the actions `update` and `delete` on one `FinanceTransaction` by id. It works on ordinary and recurring transaction rows.
 - `update` changes only the sent fields. `delete` hard-deletes the row. It does not archive the row.
 - `manageSavingsGoal` runs the actions `create`, `contribute`, `update`, and `archive`. `contribute` adds to `current`. It also logs one `saving` transaction with category `Tiết kiệm`, unless `recordTransaction` is `false`.
@@ -314,7 +318,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - Commitments are finance Items. The decision record gives the reason.
 - `0 <= paidCount <= months`, and `remainingCount` equals `months` minus `paidCount`.
 - Archived Items do not appear in the summary or in title lookups. A savings goal is the exception for id lookups.
-- Money totals read `FinanceTransaction` rows only. Legacy finance Items with `metadata.kind` income or expense count toward no total.
+- Transaction totals (`income`, `expense`, `saving`, `net`) read `FinanceTransaction` rows only. Legacy finance Items with `metadata.kind` set to `income` or `expense` never count toward transaction totals. Active legacy Items that match the subscription rule still count toward `totals.fixedMonthly`.
 - Every finance month query uses `occurredAt >= start` and `occurredAt < end`, in the user's timezone.
 - Installment metadata has no `recurring` key.
 - The summary lists subscriptions and installments for every month.

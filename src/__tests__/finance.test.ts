@@ -47,6 +47,79 @@ describe("monthly VND finance service", () => {
     expect(febUtc.end.toISOString()).toBe("2025-03-01T00:00:00.000Z");
   });
 
+  it("uses transition instant for skipped day-1 midnight and first occurrence for repeated day-1 midnight", () => {
+    // America/Asuncion springs forward at 2017-10-01 00:00 -> 01:00 (-04:00 -> -03:00 at 04:00Z).
+    // 2017-10-01T03:30:00.000Z is still 2017-09-30 23:30 locally and must belong to September.
+    const asuncionSep = getMonthBoundsInTimezone("2017-09", "America/Asuncion");
+    const asuncionOct = getMonthBoundsInTimezone("2017-10", "America/Asuncion");
+    expect(asuncionSep.start.toISOString()).toBe("2017-09-01T04:00:00.000Z");
+    expect(asuncionSep.end.toISOString()).toBe("2017-10-01T04:00:00.000Z");
+    expect(asuncionOct.start.toISOString()).toBe("2017-10-01T04:00:00.000Z");
+    expect(asuncionOct.end.toISOString()).toBe("2017-11-01T03:00:00.000Z");
+
+    const splitTxs = [
+      {
+        id: "tx-sep-late",
+        kind: "expense",
+        amount: 100_000,
+        category: "Food",
+        occurredAt: new Date("2017-10-01T03:30:00.000Z"),
+      },
+      {
+        id: "tx-oct-start",
+        kind: "expense",
+        amount: 250_000,
+        category: "Food",
+        occurredAt: new Date("2017-10-01T04:00:00.000Z"),
+      },
+    ];
+    const sepSummary = computeMonthlySummary({
+      month: "2017-09",
+      timeZone: "America/Asuncion",
+      transactions: splitTxs,
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+    const octSummary = computeMonthlySummary({
+      month: "2017-10",
+      timeZone: "America/Asuncion",
+      transactions: splitTxs,
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+    expect(sepSummary.transactions.map((t) => t.id)).toEqual(["tx-sep-late"]);
+    expect(sepSummary.totals.expense).toBe(100_000);
+    expect(octSummary.transactions.map((t) => t.id)).toEqual(["tx-oct-start"]);
+    expect(octSummary.totals.expense).toBe(250_000);
+
+    // America/Havana falls back at 2020-11-01 01:00 -> 00:00 (-04:00 -> -05:00 at 05:00Z),
+    // repeating local midnight; November must start at the first occurrence (04:00Z).
+    const havanaOct = getMonthBoundsInTimezone("2020-10", "America/Havana");
+    const havanaNov = getMonthBoundsInTimezone("2020-11", "America/Havana");
+    expect(havanaOct.end.toISOString()).toBe("2020-11-01T04:00:00.000Z");
+    expect(havanaNov.start.toISOString()).toBe("2020-11-01T04:00:00.000Z");
+  });
+
+  it("preserves low years (0000-0099) and rolls 9999-12 exclusive end cleanly into year 10000", () => {
+    const year0Jan = getMonthRange("0000-01", "UTC");
+    expect(year0Jan.start.toISOString()).toBe("0000-01-01T00:00:00.000Z");
+    expect(year0Jan.end.toISOString()).toBe("0000-02-01T00:00:00.000Z");
+
+    const year99Jan = getMonthRange("0099-01", "UTC");
+    expect(year99Jan.start.toISOString()).toBe("0099-01-01T00:00:00.000Z");
+    expect(year99Jan.end.toISOString()).toBe("0099-02-01T00:00:00.000Z");
+
+    const year9999DecUtc = getMonthRange("9999-12", "UTC");
+    expect(year9999DecUtc.start.toISOString()).toBe("9999-12-01T00:00:00.000Z");
+    expect(year9999DecUtc.end.toISOString()).toBe("+010000-01-01T00:00:00.000Z");
+
+    const year9999DecVn = getMonthRange("9999-12", "Asia/Ho_Chi_Minh");
+    expect(year9999DecVn.start.toISOString()).toBe("9999-11-30T17:00:00.000Z");
+    expect(year9999DecVn.end.toISOString()).toBe("9999-12-31T17:00:00.000Z");
+  });
+
   it("resolves missing or invalid month in the given or effective timezone instead of UTC", () => {
     const prevUserTz = process.env.USER_TIMEZONE;
     vi.useFakeTimers();

@@ -5,7 +5,9 @@ import { db } from "@/lib/db";
 import {
   MAX_FINANCE_DECIMAL_AMOUNT,
   hasLedgerDecimalPrecision,
+  normalizeFinanceCategory,
   parseStrictIsoDate,
+  roundCurrency,
 } from "@/lib/finance-commitments";
 import {
   FINANCE_CURRENCY_ENUM,
@@ -87,23 +89,36 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           },
         });
 
+        const normalizedCategory = normalizeFinanceCategory(category);
         const monthKey = formatMonthKeyInTimezone(safeDate, timezone);
         const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
-        const [budget, spentAgg] = await Promise.all([
-          db.financeBudget.findFirst({
-            where: { month: monthKey, category: { equals: category, mode: "insensitive" } },
+        const [monthBudgets, monthExpenses] = await Promise.all([
+          db.financeBudget.findMany({
+            where: { month: monthKey },
+            orderBy: { category: "asc" },
           }),
-          db.financeTransaction.aggregate({
+          db.financeTransaction.findMany({
             where: {
               kind: "expense",
-              category: { equals: category, mode: "insensitive" },
               occurredAt: { gte: monthStart, lt: monthEnd },
             },
-            _sum: { amount: true },
+            select: { amount: true, category: true },
           }),
         ]);
 
-        const spentThisMonth = Number(spentAgg._sum.amount ?? 0);
+        const budget =
+          monthBudgets.find((b) => b.category === category) ??
+          monthBudgets.find((b) => normalizeFinanceCategory(b.category) === normalizedCategory) ??
+          null;
+        const spentThisMonth = roundCurrency(
+          monthExpenses.reduce(
+            (sum, row) =>
+              normalizeFinanceCategory(row.category) === normalizedCategory
+                ? sum + Number(row.amount)
+                : sum,
+            0,
+          ),
+        );
         const budgetLimit = budget ? Number(budget.limitAmount) : null;
 
         return {
@@ -114,7 +129,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
             category: budget ? budget.category : category,
             limitAmount: budgetLimit,
             spentThisMonth,
-            remaining: budgetLimit !== null ? budgetLimit - spentThisMonth : null,
+            remaining: budgetLimit !== null ? roundCurrency(budgetLimit - spentThisMonth) : null,
             currency: budget ? budget.currency : currency,
           },
         };
