@@ -1,6 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
-import { computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
+import { classifyFinanceItems, computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
 
 describe("monthly VND finance service", () => {
   it("normalizes recurring rules to monthly equivalents", () => {
@@ -582,5 +584,184 @@ describe("monthly VND finance service", () => {
       { id: "goal-regular", title: "Reserve", target: 1_000, current: 200, currency: "VND" },
     ]);
     expect(summary.subscriptions.map((s) => s.id)).toEqual(["goal-legacy-sub"]);
+  });
+
+  it("parses and summarizes Postgres json_build_object backfilled subscription metadata", () => {
+    const monthlyDueDate = new Date("2026-11-15T08:00:00.000Z");
+    const yearlyDueDate = new Date("2026-10-05T00:00:00.000Z");
+
+    const monthlyItem = {
+      id: "legacysub_tx1",
+      type: "finance",
+      title: "iCloud+",
+      status: "active",
+      dueDate: monthlyDueDate,
+      metadata:
+        '{"kind" : "subscription", "amount" : 199000.00, "currency" : "VND", "recurring" : "monthly", "category" : "Hóa đơn", "legacyTransactionId" : "tx1"}',
+    };
+    const yearlyItem = {
+      id: "legacysub_tx2",
+      type: "finance",
+      title: "Domain Renewal",
+      status: "active",
+      dueDate: yearlyDueDate,
+      metadata:
+        '{"kind" : "subscription", "amount" : 119.88, "currency" : "USD", "recurring" : "yearly", "category" : "Cloud", "legacyTransactionId" : "tx2"}',
+    };
+
+    const classified = classifyFinanceItems([monthlyItem], "VND");
+    expect(classified.subscriptions).toEqual([
+      {
+        id: "legacysub_tx1",
+        title: "iCloud+",
+        category: "Hóa đơn",
+        amount: 199_000,
+        currency: "VND",
+        recurringRule: "monthly",
+        monthlyEquivalent: 199_000,
+        dueDate: "2026-11-15T08:00:00.000Z",
+      },
+    ]);
+    expect(classified.installments).toEqual([]);
+    expect(classified.savingsGoals).toEqual([]);
+
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      currency: "VND",
+      transactions: [],
+      budgets: [],
+      financeItems: [monthlyItem, yearlyItem],
+      accounts: [],
+    });
+
+    expect(summary.subscriptions).toEqual([
+      {
+        id: "legacysub_tx1",
+        title: "iCloud+",
+        category: "Hóa đơn",
+        amount: 199_000,
+        currency: "VND",
+        recurringRule: "monthly",
+        monthlyEquivalent: 199_000,
+        dueDate: "2026-11-15T08:00:00.000Z",
+      },
+      {
+        id: "legacysub_tx2",
+        title: "Domain Renewal",
+        category: "Cloud",
+        amount: 119.88,
+        currency: "USD",
+        recurringRule: "yearly",
+        monthlyEquivalent: 9.99,
+        dueDate: "2026-10-05T00:00:00.000Z",
+      },
+    ]);
+    expect(summary.totals.fixedMonthly).toBe(199_009.99);
+  });
+
+  it("matches top-level subscription metadata defensively in the backfill migration and classifyFinanceItems", () => {
+    const migrationSql = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "prisma/migrations/20261212000000_backfill_legacy_recurring_subscriptions/migration.sql",
+      ),
+      "utf8",
+    );
+
+    expect(migrationSql).not.toMatch(/\bmetadata\b[^\n]*(~|!~|\bI?LIKE\b)/i);
+    expect(migrationSql).toContain("::jsonb");
+    expect(migrationSql).toContain("EXCEPTION WHEN data_exception");
+    expect(migrationSql).toContain("jsonb_typeof(parsed) <> 'object'");
+    expect(migrationSql).toContain("parsed -> 'kind'");
+    expect(migrationSql).toContain("parsed -> 'subscription'");
+    expect(migrationSql).toContain("parsed -> 'recurring'");
+    expect(migrationSql).toContain("<> 'one-time'");
+    expect(migrationSql).toContain('ON CONFLICT ("id") DO NOTHING');
+
+    const nestedKindGoal = {
+      id: "goal-nested-kind",
+      type: "finance",
+      title: "Cloud",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        target: 500,
+        extra: { kind: "subscription" },
+      }),
+    };
+    const nestedLegacyGoal = {
+      id: "goal-nested-legacy",
+      type: "finance",
+      title: "Music",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        extra: { subscription: true, recurring: "monthly" },
+      }),
+    };
+    const stringSubscriptionFlag = {
+      id: "non-bool-sub",
+      type: "finance",
+      title: "Storage",
+      status: "active",
+      metadata: JSON.stringify({
+        subscription: "true",
+        recurring: "monthly",
+      }),
+    };
+    const malformedJsonItem = {
+      id: "malformed-meta",
+      type: "finance",
+      title: "Broken",
+      status: "active",
+      metadata: "{not-json",
+    };
+    const arrayJsonItem = {
+      id: "array-meta",
+      type: "finance",
+      title: "Array",
+      status: "active",
+      metadata: "[1, 2]",
+    };
+    const actualSubscription = {
+      id: "existing-sub",
+      type: "finance",
+      title: "Cloud",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "subscription",
+        amount: 79_000,
+        recurring: "monthly",
+      }),
+    };
+    const actualLegacySubscription = {
+      id: "existing-legacy-sub",
+      type: "finance",
+      title: "VPN",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "expense",
+        subscription: true,
+        recurring: "monthly",
+        amount: 15.99,
+      }),
+    };
+
+    const classified = classifyFinanceItems(
+      [
+        nestedKindGoal,
+        nestedLegacyGoal,
+        stringSubscriptionFlag,
+        malformedJsonItem,
+        arrayJsonItem,
+        actualSubscription,
+        actualLegacySubscription,
+      ],
+      "VND",
+    );
+    expect(classified.subscriptions.map((s) => s.id)).toEqual([
+      "existing-sub",
+      "existing-legacy-sub",
+    ]);
   });
 });

@@ -7,8 +7,21 @@ import {
   hasLedgerDecimalPrecision,
   parseStrictIsoDate,
 } from "@/lib/finance-commitments";
-import { createFinanceTransactionSchema, updateFinanceTransactionSchema } from "@/lib/validators";
+import {
+  FINANCE_CURRENCY_ENUM,
+  FINANCE_RECURRING_RULE_ENUM,
+  FINANCE_TRANSACTION_KIND_ENUM,
+  financeTransactionKindEnum,
+  updateFinanceTransactionSchema,
+} from "@/lib/validators";
 import { formatMonthKeyInTimezone } from "./timezone";
+
+const LOG_FINANCE_TRANSACTION_KIND_ENUM = financeTransactionKindEnum([
+  "expense",
+  "income",
+  "saving",
+  "transfer",
+]);
 
 export interface BuildFinanceTransactionToolsOptions {
   defaultCurrency: "VND" | "USD";
@@ -44,18 +57,19 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       description:
         "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category.",
       inputSchema: z.object({
-        kind: z.enum(["expense", "income", "saving", "transfer"]),
+        kind: LOG_FINANCE_TRANSACTION_KIND_ENUM,
         amount: z.number().positive(),
-        currency: z.enum(["VND", "USD"]).optional(),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
         category: z.string().min(1).max(80),
         note: z.string().max(500).optional(),
         occurredAt: z.string().optional(),
         accountId: z.string().optional(),
         projectId: z.string().optional(),
-        recurringRule: z.enum(["one-time", "daily", "weekly", "monthly", "yearly"]).optional(),
+        recurringRule: FINANCE_RECURRING_RULE_ENUM.optional(),
       }),
       execute: async (args) => {
         const currency = args.currency ?? defaultCurrency;
+        const category = args.category.trim();
         const occurredAt = args.occurredAt ? new Date(args.occurredAt) : new Date();
         const safeDate = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
 
@@ -64,7 +78,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
             kind: args.kind,
             amount: args.amount,
             currency,
-            category: args.category.trim(),
+            category,
             note: args.note ?? null,
             occurredAt: safeDate,
             accountId: args.accountId ?? null,
@@ -77,12 +91,12 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
         const [budget, spentAgg] = await Promise.all([
           db.financeBudget.findUnique({
-            where: { month_category: { month: monthKey, category: args.category.trim() } },
+            where: { month_category: { month: monthKey, category } },
           }),
           db.financeTransaction.aggregate({
             where: {
               kind: "expense",
-              category: args.category.trim(),
+              category,
               occurredAt: { gte: monthStart },
             },
             _sum: { amount: true },
@@ -95,23 +109,14 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         return {
           logged: true,
           transaction: serializeToolTransaction(tx),
-          budgetSummary: budget
-            ? {
-                month: monthKey,
-                category: budget.category,
-                limitAmount: budgetLimit,
-                spentThisMonth,
-                remaining: (budgetLimit ?? 0) - spentThisMonth,
-                currency: budget.currency,
-              }
-            : {
-                month: monthKey,
-                category: args.category.trim(),
-                limitAmount: null,
-                spentThisMonth,
-                remaining: null,
-                currency,
-              },
+          budgetSummary: {
+            month: monthKey,
+            category: budget ? budget.category : category,
+            limitAmount: budgetLimit,
+            spentThisMonth,
+            remaining: budgetLimit !== null ? budgetLimit - spentThisMonth : null,
+            currency: budget ? budget.currency : currency,
+          },
         };
       },
     }),
@@ -122,21 +127,19 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       inputSchema: z.object({
         action: z.enum(["update", "delete"]),
         transactionId: z.string().min(1).describe("FinanceTransaction ID to update or delete"),
-        kind: updateFinanceTransactionSchema.shape.kind,
+        kind: FINANCE_TRANSACTION_KIND_ENUM.optional(),
         amount: z.number().positive().optional(),
-        currency: createFinanceTransactionSchema.shape.currency.unwrap().optional(),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
         category: updateFinanceTransactionSchema.shape.category,
-        note: createFinanceTransactionSchema.shape.note
-          .unwrap()
+        note: z
+          .string()
+          .trim()
+          .max(500)
           .nullable()
           .optional()
           .describe("Transaction note (max 500 chars; pass null to clear)"),
-        occurredAt: createFinanceTransactionSchema.shape.occurredAt.describe(
-          "ISO date/datetime string",
-        ),
-        recurringRule: createFinanceTransactionSchema.shape.recurringRule
-          .unwrap()
-          .nullable()
+        occurredAt: z.string().optional().describe("ISO date/datetime string"),
+        recurringRule: FINANCE_RECURRING_RULE_ENUM.nullable()
           .optional()
           .describe(
             "Recurring rule (one-time, daily, weekly, monthly, yearly; pass null to clear)",
