@@ -280,4 +280,60 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemPrompt).toContain("findFinanceTransactions");
     expect(systemPrompt).toContain("mình – bạn");
   });
+
+  it("includes one-main-one-light & unstickMe prompt rules and runs suggestNextTask cleanly", async () => {
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "t-main",
+        title: "Hoàn thành tài liệu API",
+        dueDate: new Date("2026-12-13T10:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 40,
+        rescheduleCount: 0,
+        domain: { key: "work" },
+      },
+      {
+        id: "t-light",
+        title: "Rà soát ghi chú nhanh",
+        dueDate: null,
+        priority: 1,
+        energy: 1,
+        durationMinutes: 10,
+        rescheduleCount: 0,
+        domain: { key: "life" },
+      },
+    ]);
+
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        makeToolCallResult("tc-suggest", "suggestNextTask", {}),
+        makeTextResult(
+          "Việc chính hôm nay là **Hoàn thành tài liệu API**. Nếu hôm nay hơi đuối, bạn có thể làm **Rà soát ghi chú nhanh**.",
+        ),
+      ],
+    });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    const result = await runManagerAgent({
+      threadId: "web-main",
+      channel: "web",
+      userMessage: "Giờ làm gì?",
+      userId: "user-1",
+    });
+
+    expect(result.reply).toContain("Hoàn thành tài liệu API");
+    expect(result.toolCalls).toEqual([{ name: "suggestNextTask", summary: undefined }]);
+
+    const systemMessage = model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system");
+    expect(systemMessage).toBeDefined();
+    expect(systemMessage?.content).toContain("suggestNextTask");
+    expect(systemMessage?.content).toContain("unstickMe");
+    expect(systemMessage?.content).toContain("1 việc chính và tối đa 1 phương án nhẹ");
+    expect(systemMessage?.content).toContain("Không đếm số ngày trễ, không nêu tổng số việc tồn");
+  });
 });

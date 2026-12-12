@@ -348,7 +348,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     async (uri) => formatResourceJsonResult(uri, await queryDomains()),
   );
 
-  // Register 3 MCP Prompts
+  // Register 4 MCP Prompts
   server.registerPrompt(
     "morning_briefing",
     {
@@ -420,6 +420,34 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
               "1. First check `listGoalsAndProjects` and `getTodayContext` so the plan fits my existing commitments and canonical domains (`life`, `work`, `growth`, `finance`).",
               "2. Call `proposeGoalDecomposition` with concrete, low-friction tasks (15-30 minutes each).",
               "3. Remember the HITL rule: `proposeGoalDecomposition` creates a PendingAction for human approval; do not claim the project or tasks have already been created.",
+            ].join("\n"),
+          },
+        },
+      ],
+    }),
+  );
+
+  server.registerPrompt(
+    "procrastination_rescue",
+    {
+      title: "Procrastination Rescue",
+      description:
+        "Help start a task you keep putting off by diagnosing the obstacle and picking one tiny first step.",
+      argsSchema: z.object({
+        task: z.string().min(1).describe("The task title or keyword you feel stuck on"),
+      }),
+    },
+    ({ task }) => ({
+      messages: [
+        {
+          role: "user" as const,
+          content: {
+            type: "text" as const,
+            text: [
+              `Help me start this task I have been putting off: "${task}"`,
+              `1. Call \`unstickMe\` with \`query: "${task}"\` (or \`itemId\` if known) without guessing a \`reason\` first.`,
+              "2. Ask at most one short question using the options returned (never ask why I was away, and never mention days-late or total backlog counts).",
+              "3. Once I share the obstacle, call `unstickMe` again with the matching `reason` and return one tiny first step with its timebox. Never archive or reschedule without confirmation.",
             ].join("\n"),
           },
         },

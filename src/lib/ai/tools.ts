@@ -14,6 +14,7 @@ import {
 import { CANONICAL_DOMAIN_ENUM, FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools } from "./finance-transaction-tools";
+import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import { buildSafeToSpendTools } from "./safe-to-spend-tools";
@@ -411,6 +412,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     ...buildLifeTools({ timezone }),
     ...buildItemTools(),
+    ...buildFocusTools({ timezone }),
 
     saveUserMemory: tool({
       description:

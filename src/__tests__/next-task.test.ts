@@ -1,0 +1,320 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
+import {
+  loadNextTaskCandidates,
+  type NextTaskCandidate,
+  type NextTaskDbClient,
+  pickMainAndLight,
+} from "@/lib/services/next-task";
+
+function makeCandidate(overrides: Partial<NextTaskCandidate> & { id: string }): NextTaskCandidate {
+  return {
+    title: `Task ${overrides.id}`,
+    dueDate: null,
+    priority: 1,
+    energy: 0,
+    durationMinutes: null,
+    rescheduleCount: 0,
+    domain: "work",
+    ...overrides,
+  };
+}
+
+describe("pickMainAndLight", () => {
+  const timezone = "Asia/Ho_Chi_Minh";
+  const now = new Date("2026-12-13T03:00:00.000Z"); // 10:00 ICT
+  const { start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
+
+  it("returns { main: null, light: null } on an empty list without throwing", () => {
+    expect(pickMainAndLight([], { todayStart, todayEnd })).toEqual({
+      main: null,
+      light: null,
+      intensity: "normal",
+    });
+    expect(pickMainAndLight([], { todayStart, todayEnd, energy: 1 })).toEqual({
+      main: null,
+      light: null,
+      intensity: "light",
+    });
+  });
+
+  it("ranks tasks due today or earlier above higher-priority tasks due later or undated", () => {
+    const overdueLow = makeCandidate({
+      id: "task-overdue",
+      priority: 0,
+      dueDate: new Date("2026-12-12T08:00:00.000Z"),
+    });
+    const dueEndOfToday = makeCandidate({
+      id: "task-today-end",
+      priority: 0,
+      dueDate: new Date(todayEnd.getTime()),
+    });
+    const tomorrowUrgent = makeCandidate({
+      id: "task-tomorrow",
+      priority: 4,
+      dueDate: new Date(todayEnd.getTime() + 60_000),
+      durationMinutes: 10,
+    });
+    const undatedUrgent = makeCandidate({
+      id: "task-undated",
+      priority: 4,
+      dueDate: null,
+      energy: 1,
+    });
+
+    const picked = pickMainAndLight([undatedUrgent, tomorrowUrgent, dueEndOfToday, overdueLow], {
+      todayStart,
+      todayEnd,
+    });
+
+    expect(picked.main?.id).toBe("task-overdue");
+    expect(picked.light?.id).toBe("task-tomorrow");
+
+    // When only today-end vs urgent-future exist, due today-end still wins main
+    const pickedTodayEnd = pickMainAndLight([undatedUrgent, tomorrowUrgent, dueEndOfToday], {
+      todayStart,
+      todayEnd,
+    });
+    expect(pickedTodayEnd.main?.id).toBe("task-today-end");
+  });
+
+  it("breaks ties deterministically across any input permutation without mutating input", () => {
+    const a = makeCandidate({
+      id: "a-task",
+      priority: 3,
+      dueDate: new Date("2026-12-13T05:00:00.000Z"),
+      durationMinutes: 10,
+    });
+    const b = makeCandidate({
+      id: "b-task",
+      priority: 3,
+      dueDate: new Date("2026-12-13T05:00:00.000Z"),
+      durationMinutes: 10,
+    });
+    const c = makeCandidate({
+      id: "c-task",
+      priority: 2,
+      dueDate: new Date("2026-12-13T04:00:00.000Z"),
+      durationMinutes: 10,
+    });
+    const d = makeCandidate({
+      id: "d-task",
+      priority: 1,
+      dueDate: null,
+      durationMinutes: 15,
+    });
+
+    const baselineOrder = [a, b, c, d];
+    const reversedOrder = [d, c, b, a];
+    const mixedOrder = [c, a, d, b];
+    const snapshot = [...mixedOrder];
+
+    const baseline = pickMainAndLight(baselineOrder, { todayStart, todayEnd });
+    const reversed = pickMainAndLight(reversedOrder, { todayStart, todayEnd });
+    const mixed = pickMainAndLight(mixedOrder, { todayStart, todayEnd });
+
+    expect(mixedOrder).toEqual(snapshot);
+    expect(baseline.main?.id).toBe("a-task");
+    expect(baseline.light?.id).toBe("b-task");
+    expect(reversed).toEqual(baseline);
+    expect(mixed).toEqual(baseline);
+  });
+
+  it("selects a distinct light task with smallest durationMinutes (<= 15 or energy === 1)", () => {
+    const mainTask = makeCandidate({
+      id: "m1",
+      priority: 4,
+      dueDate: new Date("2026-12-13T02:00:00.000Z"),
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const energyOneUnknownDuration = makeCandidate({
+      id: "l-unknown",
+      durationMinutes: null,
+      energy: 1,
+    });
+    const fifteenMinTask = makeCandidate({
+      id: "l-15",
+      durationMinutes: 15,
+      energy: 3,
+    });
+    const tenMinTask = makeCandidate({
+      id: "l-10",
+      durationMinutes: 10,
+      energy: 2,
+    });
+    const twentyMinEnergyOne = makeCandidate({
+      id: "l-20-e1",
+      durationMinutes: 20,
+      energy: 1,
+    });
+
+    // Known <= 15m beats unknown duration even if energy=1, and smallest duration wins
+    const picked = pickMainAndLight(
+      [mainTask, energyOneUnknownDuration, twentyMinEnergyOne, fifteenMinTask, tenMinTask],
+      { todayStart, todayEnd },
+    );
+    expect(picked.main?.id).toBe("m1");
+    expect(picked.light?.id).toBe("l-10");
+    expect(picked.light?.id).not.toBe(picked.main?.id);
+
+    // When only energy=1 (unknown duration) vs energy=1 (20m) exist, known duration sorts before null
+    const pickedEnergyFallback = pickMainAndLight(
+      [mainTask, energyOneUnknownDuration, twentyMinEnergyOne],
+      { todayStart, todayEnd },
+    );
+    expect(pickedEnergyFallback.light?.id).toBe("l-20-e1");
+
+    // When only energy=1 with null duration exists besides main, it becomes light
+    const pickedNullEnergyOne = pickMainAndLight([mainTask, energyOneUnknownDuration], {
+      todayStart,
+      todayEnd,
+    });
+    expect(pickedNullEnergyOne.light?.id).toBe("l-unknown");
+  });
+
+  it("returns light: null when no remaining task has durationMinutes <= 15 or energy === 1", () => {
+    const mainTask = makeCandidate({
+      id: "main",
+      priority: 3,
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const unsetEnergyLong = makeCandidate({
+      id: "long-unset",
+      priority: 2,
+      durationMinutes: 30,
+      energy: 0, // unset counts as unknown, NOT light
+    });
+    const unsetEnergyNullDuration = makeCandidate({
+      id: "null-unset",
+      priority: 1,
+      durationMinutes: null,
+      energy: 0,
+    });
+
+    const picked = pickMainAndLight([mainTask, unsetEnergyLong, unsetEnergyNullDuration], {
+      todayStart,
+      todayEnd,
+    });
+    expect(picked.main?.id).toBe("main");
+    expect(picked.light).toBeNull();
+
+    const single = pickMainAndLight([mainTask], { todayStart, todayEnd });
+    expect(single.main?.id).toBe("main");
+    expect(single.light).toBeNull();
+  });
+
+  it("changes only intensity when opts.energy varies across 1, 2, 3, and undefined", () => {
+    const tasks = [
+      makeCandidate({
+        id: "main-high-energy",
+        priority: 4,
+        energy: 3,
+        durationMinutes: 60,
+        dueDate: new Date("2026-12-13T04:00:00.000Z"),
+      }),
+      makeCandidate({
+        id: "light-low-energy",
+        priority: 1,
+        energy: 1,
+        durationMinutes: 10,
+      }),
+    ];
+
+    const resUndefined = pickMainAndLight(tasks, { todayStart, todayEnd });
+    const res1 = pickMainAndLight(tasks, { todayStart, todayEnd, energy: 1 });
+    const res2 = pickMainAndLight(tasks, { todayStart, todayEnd, energy: 2 });
+    const res3 = pickMainAndLight(tasks, { todayStart, todayEnd, energy: 3 });
+
+    expect(res1.intensity).toBe("light");
+    expect(res2.intensity).toBe("normal");
+    expect(res3.intensity).toBe("normal");
+    expect(resUndefined.intensity).toBe("normal");
+
+    expect(res1.main).toEqual(resUndefined.main);
+    expect(res2.main).toEqual(resUndefined.main);
+    expect(res3.main).toEqual(resUndefined.main);
+
+    expect(res1.light).toEqual(resUndefined.light);
+    expect(res2.light).toEqual(resUndefined.light);
+    expect(res3.light).toEqual(resUndefined.light);
+  });
+});
+
+describe("loadNextTaskCandidates", () => {
+  it("loads active tasks (take: 100), maps domain keys, and computes timezone day bounds", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "t1",
+        title: "Prepare report",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 45,
+        rescheduleCount: 1,
+        domain: { key: "work" },
+      },
+      {
+        id: "t2",
+        title: "Stretch",
+        dueDate: null,
+        priority: 1,
+        energy: 1,
+        durationMinutes: 10,
+        rescheduleCount: 0,
+        domain: null,
+      },
+    ]);
+
+    const fakeDb: NextTaskDbClient = {
+      item: { findMany },
+    };
+
+    const now = new Date("2026-12-13T03:00:00.000Z");
+    const result = await loadNextTaskCandidates(fakeDb, {
+      now,
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: { type: "task", status: "active" },
+      select: {
+        id: true,
+        title: true,
+        dueDate: true,
+        priority: true,
+        energy: true,
+        durationMinutes: true,
+        rescheduleCount: true,
+        domain: { select: { key: true } },
+      },
+      take: 100,
+    });
+    expect(result.dateKey).toBe("2026-12-13");
+    expect(result.todayStart.toISOString()).toBe("2026-12-12T17:00:00.000Z");
+    expect(result.todayEnd.toISOString()).toBe("2026-12-13T16:59:59.999Z");
+    expect(result.candidates).toEqual([
+      {
+        id: "t1",
+        title: "Prepare report",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 45,
+        rescheduleCount: 1,
+        domain: "work",
+      },
+      {
+        id: "t2",
+        title: "Stretch",
+        dueDate: null,
+        priority: 1,
+        energy: 1,
+        durationMinutes: 10,
+        rescheduleCount: 0,
+        domain: null,
+      },
+    ]);
+  });
+});
