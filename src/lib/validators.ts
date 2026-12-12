@@ -170,6 +170,15 @@ export const createReviewSchema = z.object({
 
 export const updateReviewSchema = createReviewSchema.partial();
 
+function isValidIanaTimezone(timeZone: string): boolean {
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const updatePreferencesSchema = z.object({
   aiEnabled: z.boolean().optional(),
   aiSmartInbox: z.boolean().optional(),
@@ -182,7 +191,7 @@ export const updatePreferencesSchema = z.object({
   qrLoginEnabled: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
   currency: FINANCE_CURRENCY_ENUM.optional(),
-  timezone: z.string().max(100).optional(),
+  timezone: z.string().max(100).refine(isValidIanaTimezone, "Invalid timezone").optional(),
 });
 
 export const aiChatSchema = z.object({
@@ -367,7 +376,10 @@ export const createTagSchema = z.object({
 });
 
 export const toggleHabitLogSchema = z.object({
-  date: z.string().optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
+    .optional(),
   value: z.number().int().min(0).max(10000).optional(),
   note: z.string().max(500).nullable().optional(),
 });

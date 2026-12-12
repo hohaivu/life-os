@@ -127,13 +127,13 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   }
 
   if (job === "scheduler") {
-    const schedulerResult = await runScheduler(db, now);
+    const schedulerResult = await runScheduler(db, now, timezone);
     return ok({ ok: true, job, dateKey, scheduler: schedulerResult });
   }
 
   if (job === "morning") {
     // Also advance recurring items & 7d habit consistency for Vercel Hobby single-cron deployments
-    const scheduler = await runScheduler(db, now);
+    const scheduler = await runScheduler(db, now, timezone);
     const monthKey = formatMonthKeyInTimezone(now, timezone);
     const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);

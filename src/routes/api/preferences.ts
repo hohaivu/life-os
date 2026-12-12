@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { db } from "@/lib/db";
 import { ok, bad, parseJsonObject, parseValidatedBody } from "@/lib/api";
 import { requireAuth, type AuthContext } from "@/lib/auth";
@@ -44,7 +45,11 @@ export const Route = createFileRoute("/api/preferences")({
         const prefs: StoredPrefs = saved ? { ...DEFAULT_PREFS, ...saved } : DEFAULT_PREFS;
 
         const { aiApiKey, ...safePrefs } = prefs;
-        return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
+        return ok({
+          ...safePrefs,
+          timezone: getEffectiveTimezone(prefs.timezone),
+          hasApiKey: !!aiApiKey,
+        });
       },
 
       // PATCH /api/preferences
@@ -83,7 +88,11 @@ export const Route = createFileRoute("/api/preferences")({
         });
 
         const { aiApiKey, ...safePrefs } = merged;
-        return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
+        return ok({
+          ...safePrefs,
+          timezone: getEffectiveTimezone(merged.timezone),
+          hasApiKey: !!aiApiKey,
+        });
       },
     },
   },

@@ -151,6 +151,14 @@ export function toStoredDateKey(value: Date | string): string | null {
 }
 
 /**
+ * Convert a `YYYY-MM-DD` habit day key to its stored UTC midnight `Date`
+ * (`YYYY-MM-DDT00:00:00.000Z`), independent of server process timezone.
+ */
+export function dateKeyToStoredDate(key: string): Date {
+  return new Date(`${key}T00:00:00.000Z`);
+}
+
+/**
  * Anchor the user's local calendar day (`YYYY-MM-DD`) to UTC midnight so
  * HabitLog queries and 7-day consistency windows align with stored UTC date keys.
  */
@@ -159,7 +167,7 @@ export function getLocalAnchorUtcDate(
   timezone: string,
 ): { todayKey: string; todayUtc: Date; sevenDayWindowStartUtc: Date } {
   const todayKey = formatDateKeyInTimezone(now, timezone);
-  const todayUtc = new Date(`${todayKey}T00:00:00.000Z`);
+  const todayUtc = dateKeyToStoredDate(todayKey);
   const sevenDayWindowStartUtc = new Date(todayUtc.getTime() - 6 * 86400_000);
   return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }

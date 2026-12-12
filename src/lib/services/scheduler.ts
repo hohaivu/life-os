@@ -1,7 +1,9 @@
 import { addDays, addMonths, addWeeks, addYears } from "date-fns";
 import type { PrismaClient } from "@prisma/client";
+import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
+import { getLocalAnchorUtcDate } from "@/lib/services/life";
 
 export type RecurrencePeriod = "daily" | "weekly" | "monthly" | "yearly";
 
@@ -43,6 +45,8 @@ export function advanceRecurringDate(from: Date, rule: string, now: Date = new D
 
 /**
  * Gentle 7-day habit consistency percentage (0-100) without punitive streak resets.
+ * `now` must be the stored-day UTC midnight anchor (e.g. `getLocalAnchorUtcDate(now, timezone).todayUtc`),
+ * matching HabitLog's UTC-midnight storage rule.
  */
 export function computeSevenDayConsistency(
   logDates: (Date | string)[],
@@ -80,6 +84,7 @@ export interface SchedulerResult {
 export async function runScheduler(
   prisma: PrismaClient = db,
   now: Date = new Date(),
+  timezone: string = getEffectiveTimezone(),
 ): Promise<SchedulerResult> {
   const results: { type: string; created: number; details: string[] }[] = [];
 
@@ -142,12 +147,12 @@ export async function runScheduler(
   }
 
   // 3. Gentle 7-day habit consistency (never reset streak to 0)
-  const sevenDaysAgo = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6),
-  );
+  const { todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
   const habits = await prisma.item.findMany({
     where: { type: "habit", status: "active" },
-    include: { habitLogs: { where: { date: { gte: sevenDaysAgo } }, orderBy: { date: "desc" } } },
+    include: {
+      habitLogs: { where: { date: { gte: sevenDayWindowStartUtc } }, orderBy: { date: "desc" } },
+    },
   });
 
   const habitDetails: string[] = [];
@@ -155,7 +160,7 @@ export async function runScheduler(
     const meta = parseJsonObject(h.metadata) ?? {};
     const consistency7d = computeSevenDayConsistency(
       h.habitLogs.map((l) => l.date),
-      now,
+      todayUtc,
     );
 
     if (meta.consistency7d !== consistency7d) {

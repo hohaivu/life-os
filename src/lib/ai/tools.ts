@@ -6,10 +6,12 @@ import { normalizeFinanceCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
+  dateKeyToStoredDate,
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
   getLocalAnchorUtcDate,
   requireCanonicalDomainId,
+  toStoredDateKey,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM, FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
@@ -17,7 +19,6 @@ import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
-  formatDateKeyInTimezone,
   formatMonthKeyInTimezone,
   getDayBoundsInTimezone,
   getMonthBoundsInTimezone,
@@ -44,7 +45,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const { dateKey, start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
         const monthKey = formatMonthKeyInTimezone(now, timezone);
         const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
-        const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
+        const { todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
 
         const [
           activeTasks,
@@ -93,7 +94,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             where: { type: "habit", status: "active" },
             include: {
               habitLogs: {
-                where: { date: { gte: sevenDaysAgo } },
+                where: { date: { gte: sevenDayWindowStartUtc } },
                 orderBy: { date: "desc" },
               },
             },
@@ -145,9 +146,11 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           activeTasks: activeTasks.map((t) => ({
             id: t.id,
             title: t.title,
+            content: t.content ?? null,
             domain: t.domain?.key ?? null,
             project: t.project?.name ?? null,
             priority: t.priority,
+            energy: t.energy,
             durationMinutes: t.durationMinutes,
             dueDate: t.dueDate?.toISOString() ?? null,
             timeBlockStart: t.timeBlockStart?.toISOString() ?? null,
@@ -157,6 +160,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           todayTimeBlocks: todayTimeBlocks.map((b) => ({
             id: b.id,
             title: b.title,
+            content: b.content ?? null,
+            energy: b.energy,
             start: b.timeBlockStart?.toISOString() ?? null,
             end: b.timeBlockEnd?.toISOString() ?? null,
             durationMinutes: b.durationMinutes,
@@ -164,23 +169,23 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           overdueTasks: overdueTasks.map((t) => ({
             id: t.id,
             title: t.title,
+            content: t.content ?? null,
             domain: t.domain?.key ?? null,
+            energy: t.energy,
             dueDate: t.dueDate?.toISOString() ?? null,
             durationMinutes: t.durationMinutes,
             rescheduleCount: t.rescheduleCount,
             lastSlipReason: t.lastSlipReason,
           })),
           habits: habits.map((h) => {
-            const doneToday = h.habitLogs.some(
-              (l) => formatDateKeyInTimezone(l.date, timezone) === dateKey,
-            );
+            const doneToday = h.habitLogs.some((l) => toStoredDateKey(l.date) === dateKey);
             return {
               id: h.id,
               title: h.title,
               doneToday,
               consistency7d: computeSevenDayConsistency(
                 h.habitLogs.map((l) => l.date),
-                now,
+                todayUtc,
               ),
             };
           }),
@@ -381,7 +386,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const now = new Date();
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
-        const dayUtc = new Date(`${dateKey}T00:00:00.000Z`);
+        const dayUtc = dateKeyToStoredDate(dateKey);
         const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
 
         const existing = await db.habitLog.findFirst({
