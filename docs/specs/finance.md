@@ -7,7 +7,7 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - **Item**: a row in the `Item` table. Finance rows have `type` set to `finance`.
 - **Transaction**: a `FinanceTransaction` row. Its `kind` is `income`, `expense`, `transfer`, or `saving`.
 - **Recurring transaction**: an expense Transaction with a `recurringRule` of `daily`, `weekly`, `monthly`, or `yearly`.
-- **Legacy recurring transaction**: a recurring transaction written before PR #12. The backfill migration reads these rows.
+- **Legacy recurring transaction**: a recurring transaction that exists when the backfill migration runs. The migration reads these rows. Eligibility depends on that presence, not on the creation date. PR #12 is historical context only.
 - **Subscription**: a finance Item that repeats a payment. Its `metadata.kind` is `subscription`.
 - **Installment** (Trả góp): a finance Item that splits one total into equal monthly payments.
 - **Commitment**: a subscription or an installment.
@@ -33,6 +33,7 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 | `buildFinanceTools`                                 | `src/lib/ai/finance-tools.ts`                                                                                                                  | AI and MCP tools for savings goals, subscriptions, and installments.       |
 | `logFinanceTransaction`                             | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that logs one transaction.                                 |
 | `manageFinanceTransaction`                          | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that updates or deletes one transaction by id.             |
+| `buildFinanceTransactionTools`                      | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Registers `logFinanceTransaction` and `manageFinanceTransaction`.          |
 | `runScheduler`                                      | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items.                          |
 | Finance UI                                          | `src/components/life-os/finance-overview.tsx`, `finance-recurring-card.tsx`, `finance-installments-card.tsx`, `finance-savings-goals-card.tsx` | Shows the month, subscriptions, installments, and savings goals.           |
 
@@ -80,7 +81,7 @@ A budget applies to one category in one month. `spent` sums the month's expenses
 
 - `transactions` lists the transactions of the month, newest first.
 - A transaction counts in the month that contains its `occurredAt` value.
-- Recurring transactions logged after the migration appear only here. They do not create subscriptions.
+- Recurring transactions logged after the migration runs appear only here. They do not create subscriptions.
 - The migration `20261212000000_backfill_legacy_recurring_subscriptions` keeps each recurring transaction row as a dated expense.
 - The migration also creates subscriptions for some recurring transaction titles. See Subscriptions.
 
@@ -114,7 +115,10 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 
 - A subscription has `metadata.kind` set to `subscription`. Its metadata holds `amount`, `currency`, `recurring`, and `category`.
 - `Item.dueDate` holds the next payment date. The scheduler advances it when the rule is recognized.
-- `manageRecurringExpense` input `nextDueDate` sets `Item.dueDate`. Its day of month is the billing day that the scheduler repeats.
+- `manageRecurringExpense` input `nextDueDate` sets `Item.dueDate` to the instant the date string parses to. A date with no time parses as UTC midnight. Without a date, the due date is the current instant.
+- The scheduler advances `dueDate` from the previous due date, one period at a time. A short month clamps the day to its last day.
+- The scheduler does not restore the original day. A monthly due date of January 31 becomes February 28, then March 28.
+- Reason: the scheduler adds one period to the stored date, so a clamped day carries forward.
 - `occurredAt` is an alias of `nextDueDate`. `transactionId` is an alias of `subscriptionId`. When both names are sent, `nextDueDate` and `subscriptionId` win.
 - Reason: callers written before 2026-12-12 still send these keys. Without the aliases the server dropped them silently.
 - A legacy Item also counts as a subscription. It needs `metadata.subscription` set to `true`, and `metadata.recurring` set to a non-empty value other than `one-time`.
@@ -123,24 +127,27 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `manageRecurringExpense` with action `delete` sets the status to `archived`.
 - `manageRecurringExpense` `update` and `delete` fail when the id is a `FinanceTransaction`. The error names `manageFinanceTransaction`.
 - `manageRecurringExpense` never updates or deletes a `FinanceTransaction` row.
-- Reason: not stated in the code.
+- Reason: recurring edits target subscription Items. Dated transaction history must not change through them, so the error points to `manageFinanceTransaction`.
 - `manageRecurringExpense` `create` never blocks on a same-title match. It adds `warning` and `duplicates` to the response when a match exists.
 - The `duplicates` sources are `subscription` and `legacyTransaction`. The keys are absent when no same-title item or recurring transaction exists.
+- Reason: a same-title match warns and does not block. A caller can then tell an intended second subscription from a likely duplicate.
 
 ### Legacy recurring backfill
 
 - The migration `20261212000000_backfill_legacy_recurring_subscriptions` runs once in `build:vercel`. It creates subscriptions from legacy recurring transactions.
-- The source rows are expense transactions with a `recurringRule` of `daily`, `weekly`, `monthly`, or `yearly`.
+- The source rows are the expense transactions that exist when the migration runs. Their `recurringRule` must be `daily`, `weekly`, `monthly`, or `yearly`.
 - The title is the trimmed `note`. When `note` is empty, the title is the trimmed `category`. Rows with an empty title create nothing.
-- The migration compares titles after trimming and lowercasing. It takes the latest row of each title.
-- The migration skips a title when an active finance Item with the same title and subscription metadata exists.
+- The migration compares titles after trimming and lowercasing. It takes the latest row of each title, by `occurredAt`, then by `id`.
+- The migration skips a title when an active finance Item with the same title already has subscription metadata. Metadata counts when its top-level `kind` is `subscription`. It also counts when its top-level `subscription` is `true` and its top-level `recurring` is a non-empty value other than `one-time`.
+- Nested keys do not count. Metadata that is not a JSON object does not count, and it does not stop the migration.
+- Reason: the skip matches the subscription rule of the application (`isSubscriptionMeta`).
 - Each new Item has the id `legacysub_<txId>`, where `<txId>` is the id of the latest row.
 - Each new Item has `metadata.legacyTransactionId` set to `<txId>`.
 - Each new Item has `dueDate` set to the latest `occurredAt` of its title.
 - The migration updates no `FinanceTransaction` row and deletes none.
 - Reason: each row counted as a real payment in its month.
 - Running the SQL again adds no rows.
-- Recurring transactions logged after the migration do not create subscriptions.
+- Recurring transactions logged after the migration runs do not create subscriptions.
 - Reason: see `docs/decisions/2026-12-12-legacy-recurring-backfill.md`.
 
 ### Installments
@@ -248,7 +255,11 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 
 ## AI and MCP tools
 
-- `buildFinanceTools` is spread into `buildManagerTools`. The MCP server wraps `buildManagerTools`, so each finance tool reaches MCP.
+- `buildFinanceTools` (`src/lib/ai/finance-tools.ts`) and `buildFinanceTransactionTools` (`src/lib/ai/finance-transaction-tools.ts`) are both spread into `buildManagerTools` (`src/lib/ai/tools.ts`).
+- `buildFinanceTools` registers the savings goal, subscription, and installment tools. `buildFinanceTransactionTools` registers `logFinanceTransaction` and `manageFinanceTransaction`.
+- The MCP server wraps `buildManagerTools`, so AI and MCP both receive every finance tool.
+- `POST /api/slack/events` runs the manager agent only for the Slack user in `SLACK_ALLOWED_USER_ID`. When the variable is unset or blank, the route runs no agent and returns `ok`.
+- Reason: the signature check proves that Slack sent the request. It does not prove which user sent the message.
 - `logFinanceTransaction` logs one transaction. Its response includes `budgetSummary`. The `spent` value sums the category's expenses from the first day of the month onward.
 - `logFinanceTransaction` lives in `src/lib/ai/finance-transaction-tools.ts`. Its behaviour is unchanged.
 - `manageFinanceTransaction` runs the actions `update` and `delete` on one `FinanceTransaction` by id. It works on ordinary and recurring transaction rows.

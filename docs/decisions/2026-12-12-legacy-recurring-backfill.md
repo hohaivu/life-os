@@ -6,7 +6,7 @@ PR #12 (`cfb68a8`) moved subscriptions to finance Items. The PR added no backfil
 
 ## Decision
 
-A one-time SQL migration, `20261212000000_backfill_legacy_recurring_subscriptions`, creates one subscription Item for each recurring expense title. Titles compare after trimming and lowercasing. The migration keeps every transaction row unchanged.
+A one-time SQL migration, `20261212000000_backfill_legacy_recurring_subscriptions`, creates one subscription Item for each recurring expense title. Eligible rows are the rows that exist when the migration runs, whatever their creation date. Titles compare after trimming and lowercasing. The migration keeps every transaction row unchanged.
 
 ## Consequence
 
