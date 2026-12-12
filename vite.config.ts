@@ -45,7 +45,7 @@ export default defineConfig({
     nitro({
       traceDeps: ["@prisma/client*", ".prisma*"],
     }),
-    viteReact(),
+    viteReact({ compiler: true }),
   ],
   ssr: {
     external: ["@prisma/client", ".prisma/client"],
