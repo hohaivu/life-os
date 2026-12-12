@@ -5,12 +5,13 @@ import type { InsightsResponse } from "@/types/life-os";
 
 const mockInsightsData: InsightsResponse = {
   reviewCount: 4,
-  moodTrend: [{ date: "2026-06-14T00:00:00.000Z", mood: 4, energy: 4 }],
+  moodTrend: [{ date: "2026-06-14T00:00:00.000Z", mood: 4, energy: 4, type: "daily" }],
   dailyActivity: [{ date: "2026-06-14T00:00:00.000Z", created: 3, completed: 2 }],
   habitMatrix: [
     {
       id: "hab-1",
       title: "Walk",
+      streak: 5,
       consistency: 80,
       days: [{ date: "2026-06-14T00:00:00.000Z", done: true }],
     },
