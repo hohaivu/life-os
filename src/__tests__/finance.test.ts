@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
 import { classifyFinanceItems, computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
@@ -655,5 +657,111 @@ describe("monthly VND finance service", () => {
       },
     ]);
     expect(summary.totals.fixedMonthly).toBe(199_009.99);
+  });
+
+  it("matches top-level subscription metadata defensively in the backfill migration and classifyFinanceItems", () => {
+    const migrationSql = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "prisma/migrations/20261212000000_backfill_legacy_recurring_subscriptions/migration.sql",
+      ),
+      "utf8",
+    );
+
+    expect(migrationSql).not.toMatch(/\bmetadata\b[^\n]*(~|!~|\bI?LIKE\b)/i);
+    expect(migrationSql).toContain("::jsonb");
+    expect(migrationSql).toContain("EXCEPTION WHEN data_exception");
+    expect(migrationSql).toContain("jsonb_typeof(parsed) <> 'object'");
+    expect(migrationSql).toContain("parsed -> 'kind'");
+    expect(migrationSql).toContain("parsed -> 'subscription'");
+    expect(migrationSql).toContain("parsed -> 'recurring'");
+    expect(migrationSql).toContain("<> 'one-time'");
+    expect(migrationSql).toContain('ON CONFLICT ("id") DO NOTHING');
+
+    const nestedKindGoal = {
+      id: "goal-nested-kind",
+      type: "finance",
+      title: "Cloud",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        target: 500,
+        extra: { kind: "subscription" },
+      }),
+    };
+    const nestedLegacyGoal = {
+      id: "goal-nested-legacy",
+      type: "finance",
+      title: "Music",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "goal",
+        extra: { subscription: true, recurring: "monthly" },
+      }),
+    };
+    const stringSubscriptionFlag = {
+      id: "non-bool-sub",
+      type: "finance",
+      title: "Storage",
+      status: "active",
+      metadata: JSON.stringify({
+        subscription: "true",
+        recurring: "monthly",
+      }),
+    };
+    const malformedJsonItem = {
+      id: "malformed-meta",
+      type: "finance",
+      title: "Broken",
+      status: "active",
+      metadata: "{not-json",
+    };
+    const arrayJsonItem = {
+      id: "array-meta",
+      type: "finance",
+      title: "Array",
+      status: "active",
+      metadata: "[1, 2]",
+    };
+    const actualSubscription = {
+      id: "existing-sub",
+      type: "finance",
+      title: "Cloud",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "subscription",
+        amount: 79_000,
+        recurring: "monthly",
+      }),
+    };
+    const actualLegacySubscription = {
+      id: "existing-legacy-sub",
+      type: "finance",
+      title: "VPN",
+      status: "active",
+      metadata: JSON.stringify({
+        kind: "expense",
+        subscription: true,
+        recurring: "monthly",
+        amount: 15.99,
+      }),
+    };
+
+    const classified = classifyFinanceItems(
+      [
+        nestedKindGoal,
+        nestedLegacyGoal,
+        stringSubscriptionFlag,
+        malformedJsonItem,
+        arrayJsonItem,
+        actualSubscription,
+        actualLegacySubscription,
+      ],
+      "VND",
+    );
+    expect(classified.subscriptions.map((s) => s.id)).toEqual([
+      "existing-sub",
+      "existing-legacy-sub",
+    ]);
   });
 });

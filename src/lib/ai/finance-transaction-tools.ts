@@ -11,9 +11,17 @@ import {
   FINANCE_CURRENCY_ENUM,
   FINANCE_RECURRING_RULE_ENUM,
   FINANCE_TRANSACTION_KIND_ENUM,
+  financeTransactionKindEnum,
   updateFinanceTransactionSchema,
 } from "@/lib/validators";
 import { formatMonthKeyInTimezone } from "./timezone";
+
+const LOG_FINANCE_TRANSACTION_KIND_ENUM = financeTransactionKindEnum([
+  "expense",
+  "income",
+  "saving",
+  "transfer",
+]);
 
 export interface BuildFinanceTransactionToolsOptions {
   defaultCurrency: "VND" | "USD";
@@ -49,7 +57,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       description:
         "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category.",
       inputSchema: z.object({
-        kind: FINANCE_TRANSACTION_KIND_ENUM,
+        kind: LOG_FINANCE_TRANSACTION_KIND_ENUM,
         amount: z.number().positive(),
         currency: FINANCE_CURRENCY_ENUM.optional(),
         category: z.string().min(1).max(80),

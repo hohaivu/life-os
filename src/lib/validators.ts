@@ -26,7 +26,19 @@ export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"
 export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
 export const PROJECT_STATUS_ENUM = z.enum(PROJECT_STATUS_VALUES);
 export const FINANCE_CURRENCY_ENUM = z.enum(["VND", "USD"]);
-export const FINANCE_TRANSACTION_KIND_ENUM = z.enum(["income", "expense", "transfer", "saving"]);
+export const FINANCE_TRANSACTION_KINDS = ["income", "expense", "transfer", "saving"] as const;
+export type FinanceTransactionKind = (typeof FINANCE_TRANSACTION_KINDS)[number];
+export const FINANCE_TRANSACTION_KIND_ENUM = z.enum(FINANCE_TRANSACTION_KINDS);
+
+/**
+ * Build a Zod enum covering the exact `FINANCE_TRANSACTION_KINDS` set in a consumer's
+ * published wire order (e.g. MCP `logFinanceTransaction` preserves expense-first order).
+ */
+export function financeTransactionKindEnum<
+  const T extends readonly [FinanceTransactionKind, ...FinanceTransactionKind[]],
+>(order: Exclude<FinanceTransactionKind, T[number]> extends never ? T : never) {
+  return z.enum(order as T);
+}
 export const SUBSCRIPTION_RECURRING_RULES = ["daily", "weekly", "monthly", "yearly"] as const;
 export const SUBSCRIPTION_RECURRING_RULE_ENUM = z.enum(SUBSCRIPTION_RECURRING_RULES);
 const FINANCE_RECURRING_RULE_VALUES = ["one-time", ...SUBSCRIPTION_RECURRING_RULES] as const;

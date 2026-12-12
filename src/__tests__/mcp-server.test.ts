@@ -191,7 +191,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    const toolNames = (json.result.tools as Array<{ name: string }>).map((t) => t.name);
+    const tools = json.result.tools as Array<{
+      name: string;
+      inputSchema?: { properties?: { kind?: { enum?: string[] } } };
+    }>;
+    const toolNames = tools.map((t) => t.name);
     expect(toolNames).toHaveLength(25);
     expect(toolNames).toEqual(
       expect.arrayContaining([
@@ -222,6 +226,22 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "listGoalsAndProjects",
       ]),
     );
+
+    const logTool = tools.find((t) => t.name === "logFinanceTransaction");
+    expect(logTool?.inputSchema?.properties?.kind?.enum).toEqual([
+      "expense",
+      "income",
+      "saving",
+      "transfer",
+    ]);
+
+    const manageTool = tools.find((t) => t.name === "manageFinanceTransaction");
+    expect(manageTool?.inputSchema?.properties?.kind?.enum).toEqual([
+      "income",
+      "expense",
+      "transfer",
+      "saving",
+    ]);
   });
 
   it("lists all 4 resources via resources/list", async () => {
