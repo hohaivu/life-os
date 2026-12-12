@@ -12,6 +12,9 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - **Savings goal**: a finance Item with `metadata.kind` set to `goal`.
 - **Monthly equivalent**: a subscription amount converted to one month.
 - **Fixed monthly total**: `totals.fixedMonthly`. It sums the monthly equivalents of the subscriptions and the monthly amounts of the active installments.
+- **State field**: a field that can change installment state. It is `metadata`, `startDate`, `dueDate`, `status`, or a `type` that differs from the stored type.
+- **Snapshot**: the stored values of an Item that a request reads before it writes.
+- **Partial PATCH**: a `PATCH` that sends only some fields of an Item or of its metadata.
 
 ## Entry points
 
@@ -58,6 +61,7 @@ A budget applies to one category in one month. `spent` sums the month's expenses
 
 - A savings goal is a finance Item with `metadata.kind` set to `goal` and a status other than `archived`.
 - The summary lists every savings goal. The list does not depend on the month.
+- A savings goal that also has the legacy subscription flags (`subscription` set to `true` and a `recurring` value) stays in the list.
 - `target` comes from `metadata.target`. It falls back to `metadata.amount` when `target` is missing.
 - `currency` is `metadata.currency` as stored when it is a non-empty string. Otherwise it is the summary currency. The value is not trimmed.
 - Reason: the savings-goal move promised no change in behaviour.
@@ -139,9 +143,10 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - The route returns 409 when the installment is already finished. It also returns 409 when `expectedPaidCount` differs from the stored `paidCount`.
 - Reason: a stale confirmation must not advance the installment for a period the user did not review.
 - The route returns 409 when a concurrent pay changes the row first.
-- The route returns 400 when `occurredAt` is not a valid date. It also returns 400 when a logged amount is above `999999999999.99` or the currency is empty.
+- The route returns 400 when `occurredAt` is not a valid date. It also returns 400 when a logged amount is above `999999999999.99`, has more than two decimal places, or when the currency is empty.
 - Reason: the expense amount must fit the `Decimal(14,2)` ledger column. The check runs before any write.
-- `payInstallmentItem` runs in one database transaction. It checks the amount and currency first. It then updates the Item only when its status, metadata, and `dueDate` still match the values it read. Then it inserts the expense.
+- The amount and currency checks run only when `logTransaction` is not `false`.
+- `payInstallmentItem` runs in one database transaction. It checks the amount, its decimal places, and the currency first. It then updates the Item only when its status, metadata, and `dueDate` still match the values it read. Then it inserts the expense.
 - Reason: if the expense insert fails, the Item update rolls back too.
 
 ### Installment write rules on Item routes
@@ -151,10 +156,61 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - Metadata can be an object or a JSON string. Invalid JSON on a finance Item returns 400.
 - `total` must be a positive number. `months` must be an integer from 1 to 360. `amount` must be zero or more. `paidCount` must be a number. Otherwise the route returns 400.
 - A non-empty `recurrenceRule` returns 400. An installment has no recurrence rule.
-- A `PATCH` that omits a field uses the stored value for that field. The stored `startDate` also applies when the patch omits it.
 - The route derives `dueDate` and `status` from the stored fields. It clamps `paidCount` and removes `recurring`.
 - An explicit `archived` status stays `archived`.
 - An archive-only patch on invalid installment metadata sets `archived` and keeps the stored `dueDate`.
+
+#### Partial PATCH metadata merge
+
+- On an installment, a metadata object or JSON string without `kind` merges into the stored metadata.
+- A metadata value with `kind` set to `installment` also merges into the stored metadata.
+- A sent key replaces the stored value of that key. A key that is not sent keeps its stored value.
+- A `PATCH` that omits `startDate` uses the stored `startDate`.
+- Reason: not stated in the code.
+
+#### Clearing values
+
+- `provider: null` or `provider: ""` removes `provider`. A value with only spaces counts as empty.
+- `currency: ""` removes `currency`. Reads then use the default currency.
+- `amount: 0` replaces the stored monthly amount with the default. The default is `total` divided by `months`.
+- `total`, `months`, and `amount` reject `null`. The route returns 400.
+- Reason: not stated in the code.
+
+#### Kind and metadata replacement
+
+- A `kind` value other than `installment` replaces the stored metadata with the sent metadata. This includes `kind: null`.
+- The stored installment fields that are not sent are lost.
+- The Item stops being an installment after that write. Its stored `startDate`, `dueDate`, and `status` stay unless the PATCH sets them.
+- Reason: not stated in the code.
+- `metadata: null` or an empty `metadata` string removes the metadata. The Item stops being an installment.
+- An Item that is not an installment becomes one when the sent metadata has `kind` set to `installment`. The sent metadata must then pass every installment rule above.
+- A `type` change to a value other than `finance` writes only the type, unless the PATCH also sends metadata.
+
+#### Unrelated PATCH
+
+- A PATCH that sends none of `metadata`, `type`, `status`, `startDate`, `dueDate`, or `recurrenceRule` writes only the fields it sends.
+- On an installment, a PATCH that sends no state field writes only the fields it sends. It skips the derived rewrite and the snapshot check.
+- A non-empty `recurrenceRule` in that PATCH still returns 400.
+- Reason: not stated in the code. The write sets only the sent fields, so it does not change `paidCount`, `dueDate`, or `status`.
+
+#### State PATCH snapshot guard
+
+- A PATCH that sends a state field runs in one database transaction. It reads the Item first, then writes.
+- The guard applies when the Item is an installment before the PATCH or after it.
+- The write matches only when `id`, `type`, `status`, `metadata`, `startDate`, `dueDate`, and `recurrenceRule` equal the snapshot.
+- When the row no longer matches the snapshot, the route returns 409. The message is `Installment state changed; please refresh and retry.`
+- The guard compares the stored row only. It does not compare values that a client read earlier.
+- Reason: not stated in the code.
+
+#### Amount precision
+
+- A positive `amount` must have at most two decimal places. The check applies to every currency.
+- The check uses the monthly amount in effect after the write. A stored amount with more decimals also fails a state PATCH.
+- The check runs on `POST /api/items`, `POST /api/inbox`, a state PATCH, `manageInstallment` create and update, and the browser form.
+- The check does not run on an unrelated PATCH.
+- The check does not apply to `total`. `total` has no decimal-place limit.
+- The error message is `Installment 'amount' must have at most 2 decimal places.`
+- Reason: the rule matches the `Decimal(14,2)` scale of finance amounts (`src/lib/finance-commitments.ts`).
 
 ### Fixed monthly total
 
@@ -168,6 +224,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `manageSavingsGoal` runs the actions `create`, `contribute`, `update`, and `archive`. `contribute` adds to `current`. It also logs one `saving` transaction with category `Tiết kiệm`, unless `recordTransaction` is `false`.
 - `manageRecurringExpense` runs the actions `create`, `update`, and `delete`. `delete` archives the Item.
 - `manageInstallment` runs the actions `list`, `create`, `update`, `pay`, and `archive`. `list` returns only active installments. `pay` calls `payInstallmentItem`.
+- `manageInstallment` `create` and `update` reject an `amount` with more than two decimal places.
 - Lookup finds an Item by id, or by title. The title match is exact, case-insensitive, and trimmed.
 
 ### Lookup rules
@@ -189,6 +246,8 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `FinanceInstallmentsCard` ("Trả góp") creates, edits, pays, and archives installments.
 - Pay shows the confirm action "Đã trả kỳ này" and the checkbox "Ghi vào chi tiêu". The checkbox is checked by default. A checked box also creates the expense transaction.
 - The browser pays through `POST /api/finance/installments/:id/pay`. It does not rebuild installment metadata.
+- The edit form sends `provider` as `null` when the field is empty. The server then removes the stored provider.
+- The form rejects a monthly amount with more than two decimal places.
 - `FinanceSavingsGoalsCard` shows a checkbox for recording a transaction. The checkbox is checked by default.
 - `FinanceOverview` shows the "Cố định/tháng" tile from `totals.fixedMonthly`.
 - The dashboard finance text appends ` · <amount> fixed/mo` using `fixedMonthly`.
@@ -202,6 +261,9 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - The summary lists subscriptions and installments for every month.
 - `runScheduler` does not change installments.
 - A paid installment period has exactly one expense, or none when `logTransaction` is `false`.
+- A PATCH without a state field does not rewrite installment metadata, `dueDate`, or `status`.
+- A state PATCH returns 409 when the stored row changed after the PATCH read it.
+- A positive installment `amount` written through the installment rules has at most two decimal places.
 
 ## Related decisions
 
