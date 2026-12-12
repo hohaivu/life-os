@@ -959,9 +959,10 @@ export function SettingsView() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>Reset all data?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will permanently delete ALL items, projects, domains, reviews, and tags.
-                    Your user account will be preserved. This cannot be undone. Consider downloading
-                    a backup first.
+                    This permanently deletes all items, reminders, projects, domains, reviews, tags,
+                    finance records, AI memory, pending actions, chat history, and settings. Your
+                    account, API tokens, and calendar connection stay. This cannot be undone.
+                    Download a backup first.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
