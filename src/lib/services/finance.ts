@@ -303,10 +303,7 @@ export async function findFinanceItem(
     const trimmedTitle = opts.title.trim();
     if (!trimmedTitle) return null;
     const matches = await findMatchingFinanceItemsByTitle(kind, trimmedTitle, client);
-    if (!config.rejectDuplicateTitle) {
-      return matches[0] ?? null;
-    }
-    if (matches.length > 1) {
+    if (config.rejectDuplicateTitle && matches.length > 1) {
       const ids = matches
         .slice(0, 5)
         .map((m) => m.item.id)

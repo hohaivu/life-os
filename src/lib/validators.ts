@@ -25,6 +25,12 @@ const PROJECT_STATUS_VALUES = ["active", "paused", "completed", "archived"] as c
 export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
 export const PROJECT_STATUS_ENUM = z.enum(PROJECT_STATUS_VALUES);
+export const FINANCE_CURRENCY_ENUM = z.enum(["VND", "USD"]);
+export const FINANCE_TRANSACTION_KIND_ENUM = z.enum(["income", "expense", "transfer", "saving"]);
+export const SUBSCRIPTION_RECURRING_RULES = ["daily", "weekly", "monthly", "yearly"] as const;
+export const SUBSCRIPTION_RECURRING_RULE_ENUM = z.enum(SUBSCRIPTION_RECURRING_RULES);
+const FINANCE_RECURRING_RULE_VALUES = ["one-time", ...SUBSCRIPTION_RECURRING_RULES] as const;
+export const FINANCE_RECURRING_RULE_ENUM = z.enum(FINANCE_RECURRING_RULE_VALUES);
 const REVIEW_TYPE_VALUES = ["daily", "weekly", "monthly"] as const;
 const REVIEW_STATUS_VALUES = ["pending", "in_progress", "completed"] as const;
 
@@ -163,7 +169,7 @@ export const updatePreferencesSchema = z.object({
   aiModel: z.string().optional(),
   qrLoginEnabled: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
-  currency: z.enum(["VND", "USD"]).optional(),
+  currency: FINANCE_CURRENCY_ENUM.optional(),
   timezone: z.string().max(100).optional(),
 });
 
@@ -268,15 +274,15 @@ export const resolvePendingActionSchema = z.object({
 });
 
 export const createFinanceTransactionSchema = z.object({
-  kind: z.enum(["income", "expense", "transfer", "saving"]),
+  kind: FINANCE_TRANSACTION_KIND_ENUM,
   amount: z.coerce.number().positive(),
-  currency: z.enum(["VND", "USD"]).default("VND"),
+  currency: FINANCE_CURRENCY_ENUM.default("VND"),
   category: z.string().trim().min(1).max(80),
   note: z.string().trim().max(500).optional(),
   occurredAt: z.string().optional(),
   accountId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
-  recurringRule: z.enum(["one-time", "daily", "weekly", "monthly", "yearly"]).optional(),
+  recurringRule: FINANCE_RECURRING_RULE_ENUM.optional(),
 });
 
 export const updateFinanceTransactionSchema = createFinanceTransactionSchema.partial();
@@ -285,14 +291,14 @@ export const upsertFinanceBudgetSchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   category: z.string().trim().min(1).max(80),
   limitAmount: z.coerce.number().nonnegative(),
-  currency: z.enum(["VND", "USD"]).default("VND"),
+  currency: FINANCE_CURRENCY_ENUM.default("VND"),
 });
 
 export const createFinanceAccountSchema = z.object({
   name: z.string().trim().min(1).max(100),
   type: z.enum(["cash", "bank", "credit", "savings", "debt"]),
   balance: z.coerce.number().default(0),
-  currency: z.enum(["VND", "USD"]).default("VND"),
+  currency: FINANCE_CURRENCY_ENUM.default("VND"),
 });
 
 export const payInstallmentSchema = z.object({

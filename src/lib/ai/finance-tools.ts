@@ -23,12 +23,17 @@ import {
 } from "@/lib/services/finance";
 import { payInstallmentItem } from "@/lib/services/finance-installments";
 import { findCanonicalDomainId, parseIsoDateInput } from "@/lib/services/life";
+import {
+  FINANCE_CURRENCY_ENUM,
+  SUBSCRIPTION_RECURRING_RULE_ENUM,
+  SUBSCRIPTION_RECURRING_RULES,
+} from "@/lib/validators";
 import type { FinanceMetadata } from "@/types/life-os";
 
-const CURRENCY_ENUM = z.enum(["VND", "USD"]);
 const optionalId = (desc: string) => z.string().min(1).optional().describe(desc);
 const optionalTitle = (desc: string) => z.string().trim().min(1).max(200).optional().describe(desc);
 const optionalPositive = (desc: string) => z.number().positive().optional().describe(desc);
+const optionalDateString = (desc: string) => z.string().trim().min(1).optional().describe(desc);
 
 function requireSavedMetadata(metadata: string | null): FinanceMetadata {
   const parsed = parseItemMetadata(metadata);
@@ -72,7 +77,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .describe(
             "When action is 'contribute', also log a 'saving' FinanceTransaction (default true)",
           ),
-        currency: CURRENCY_ENUM.optional(),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
       }),
       execute: async (args) => {
         if (args.action === "create") {
@@ -210,30 +215,24 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .optional()
           .describe("Category e.g. Hóa đơn, Giải trí, Nhà cửa (defaults to 'Hóa đơn')"),
         amount: optionalPositive("Recurring amount per cycle (required for create)"),
-        recurringRule: z
-          .enum(["daily", "weekly", "monthly", "yearly"])
-          .optional()
-          .describe("Billing cycle (required for create)"),
-        currency: CURRENCY_ENUM.optional(),
-        nextDueDate: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe(
-            "Next billing date (ISO). Its day of month is the billing day, e.g. 2026-12-28 bills on the 28th. Defaults to now.",
-          ),
-        occurredAt: z.string().trim().min(1).optional().describe("Alias of nextDueDate"),
+        recurringRule: SUBSCRIPTION_RECURRING_RULE_ENUM.optional().describe(
+          "Billing cycle (required for create)",
+        ),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
+        nextDueDate: optionalDateString(
+          "Next billing date (ISO). Its day of month is the billing day, e.g. 2026-12-28 bills on the 28th. Defaults to now.",
+        ),
+        occurredAt: optionalDateString("Alias of nextDueDate"),
       }),
       execute: async (args) => {
-        const id = args.subscriptionId ?? args.transactionId;
-        const dueInput = args.nextDueDate ?? args.occurredAt;
-        const dueField = args.nextDueDate !== undefined ? "nextDueDate" : "occurredAt";
-
         if (args.action === "list") {
           const { subscriptions } = await listActiveCommitments(defaultCurrency);
           return { action: "list", count: subscriptions.length, subscriptions };
         }
+
+        const id = args.subscriptionId ?? args.transactionId;
+        const dueInput = args.nextDueDate ?? args.occurredAt;
+        const dueField = args.nextDueDate !== undefined ? "nextDueDate" : "occurredAt";
 
         if (args.action === "create") {
           if (!args.title || args.amount === undefined || !args.recurringRule) {
@@ -242,19 +241,17 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             );
           }
           const title = args.title;
-          const dueDate = dueInput
-            ? (parseIsoDateInput(dueInput, dueField) ?? new Date())
-            : new Date();
+          const dueDate = parseIsoDateInput(dueInput, dueField) ?? new Date();
           const [financeDomainId, existingSubs, legacyTxs] = await Promise.all([
             findCanonicalDomainId("finance"),
             findMatchingFinanceItemsByTitle("subscription", title),
             db.financeTransaction.findMany({
               where: {
                 kind: "expense",
-                recurringRule: { in: ["daily", "weekly", "monthly", "yearly"] },
+                recurringRule: { in: [...SUBSCRIPTION_RECURRING_RULES] },
                 note: { equals: title, mode: "insensitive" },
               },
-              select: { id: true, note: true, occurredAt: true },
+              select: { id: true, note: true },
               take: 5,
             }),
           ]);
@@ -317,7 +314,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           if (id) {
             const tx = await db.financeTransaction.findUnique({
               where: { id },
-              select: { id: true, recurringRule: true },
+              select: { id: true },
             });
             if (tx) {
               throw new Error(
@@ -352,8 +349,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           category: args.category ?? currentSub.category,
         };
         const nextTitle = args.newTitle ?? (id && args.title ? args.title : existing.title);
-        const nextDueDate =
-          dueInput !== undefined ? parseIsoDateInput(dueInput, dueField) : undefined;
+        const nextDueDate = parseIsoDateInput(dueInput, dueField);
 
         const updated = await db.item.update({
           where: { id: existing.id },
@@ -398,19 +394,14 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           .optional()
           .describe("Installment term in months 1-360 (required for create)"),
         amount: optionalPositive("Monthly payment amount (defaults to total / months)"),
-        startDate: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe("First payment date in ISO format (required for create)"),
+        startDate: optionalDateString("First payment date in ISO format (required for create)"),
         paidCount: z
           .number()
           .int()
           .min(0)
           .optional()
           .describe("Periods already paid >= 0 (for loans already in progress)"),
-        currency: CURRENCY_ENUM.optional(),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
         logTransaction: z
           .boolean()
           .optional()

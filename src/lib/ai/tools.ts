@@ -10,7 +10,7 @@ import {
   getLocalAnchorUtcDate,
   requireCanonicalDomainId,
 } from "@/lib/services/life";
-import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
+import { CANONICAL_DOMAIN_ENUM, FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildItemTools } from "./item-tools";
@@ -584,7 +584,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         month: z.string().regex(/^\d{4}-\d{2}$/),
         category: z.string().min(1).max(80),
         limitAmount: z.number().nonnegative(),
-        currency: z.enum(["VND", "USD"]).optional(),
+        currency: FINANCE_CURRENCY_ENUM.optional(),
       }),
       execute: async (args) => {
         const proposal = await createPendingAction({
