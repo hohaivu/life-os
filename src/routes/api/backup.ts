@@ -1,37 +1,88 @@
+import { Prisma } from "@prisma/client";
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { ok, bad, getErrorMessage, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import { backupPayloadSchema } from "@/lib/validators";
+import { backupPayloadSchema, type BackupJsonValue } from "@/lib/backup-schema";
+
+function toNullableJsonInput(
+  value: BackupJsonValue | null | undefined,
+): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  return value as Prisma.InputJsonValue;
+}
+
+function toRequiredJsonInput(
+  value: BackupJsonValue,
+): Prisma.JsonNullValueInput | Prisma.InputJsonValue {
+  if (value === null) return Prisma.JsonNull;
+  return value as Prisma.InputJsonValue;
+}
 
 export const Route = createFileRoute("/api/backup")({
   server: {
     handlers: {
-      // GET /api/backup — full database export as JSON
+      // GET /api/backup — full database export as JSON (v2)
       GET: async ({ request }) => {
         const auth = await requireAuth(request, { allowApiToken: true });
         if (!auth) return bad("Unauthorized", 401);
 
-        const [domains, projects, items, links, tags, reviews, habitLogs] = await Promise.all([
+        const [
+          domains,
+          projects,
+          items,
+          links,
+          tags,
+          tagOnItems,
+          reviews,
+          reviewItems,
+          habitLogs,
+          reminders,
+          financeAccounts,
+          financeBudgets,
+          financeTransactions,
+          userMemories,
+          pendingActions,
+          agentMessages,
+        ] = await Promise.all([
           db.domain.findMany(),
           db.project.findMany(),
-          db.item.findMany({ include: { tags: { include: { tag: true } } } }),
+          db.item.findMany(),
           db.link.findMany(),
           db.tag.findMany(),
+          db.tagOnItem.findMany(),
           db.review.findMany(),
+          db.reviewItem.findMany(),
           db.habitLog.findMany(),
+          db.reminder.findMany(),
+          db.financeAccount.findMany(),
+          db.financeBudget.findMany(),
+          db.financeTransaction.findMany(),
+          db.userMemory.findMany(),
+          db.pendingAction.findMany(),
+          db.agentMessage.findMany(),
         ]);
 
         return ok({
-          version: 1,
+          version: 2,
           exportedAt: new Date().toISOString(),
           domains,
           projects,
-          items: items.map((i) => ({ ...i, metadata: i.metadata })),
+          items,
           links,
           tags,
-          reviews,
+          tagOnItems,
           habitLogs,
+          reviews,
+          reviewItems,
+          reminders,
+          financeAccounts,
+          financeBudgets,
+          financeTransactions,
+          userMemories,
+          pendingActions,
+          agentMessages,
         });
       },
 
@@ -46,7 +97,15 @@ export const Route = createFileRoute("/api/backup")({
 
         try {
           await db.$transaction(async (tx) => {
-            // Clear existing data (except users)
+            // Conditionally replace new sections only when present in the backup (v1 files stay safe)
+            if (body.financeTransactions !== undefined) await tx.financeTransaction.deleteMany();
+            if (body.financeAccounts !== undefined) await tx.financeAccount.deleteMany();
+            if (body.financeBudgets !== undefined) await tx.financeBudget.deleteMany();
+            if (body.userMemories !== undefined) await tx.userMemory.deleteMany();
+            if (body.pendingActions !== undefined) await tx.pendingAction.deleteMany();
+            if (body.agentMessages !== undefined) await tx.agentMessage.deleteMany();
+
+            // Clear existing core tables (Reminder, TagOnItem, ReviewItem also cascade from Item/Tag/Review)
             await tx.habitLog.deleteMany();
             await tx.reviewItem.deleteMany();
             await tx.review.deleteMany();
@@ -57,46 +116,65 @@ export const Route = createFileRoute("/api/backup")({
             await tx.project.deleteMany();
             await tx.domain.deleteMany();
 
-            if (body.domains) {
-              for (const d of body.domains) {
-                await tx.domain.create({ data: d });
-              }
+            // Recreate parents before children
+            if (body.domains?.length) {
+              await tx.domain.createMany({ data: body.domains });
             }
-
-            if (body.tags) {
-              for (const t of body.tags) {
-                await tx.tag.create({ data: t });
-              }
+            if (body.tags?.length) {
+              await tx.tag.createMany({ data: body.tags });
             }
-
-            if (body.projects) {
-              for (const p of body.projects) {
-                await tx.project.create({ data: p });
-              }
+            if (body.projects?.length) {
+              await tx.project.createMany({ data: body.projects });
             }
-
-            if (body.items) {
-              for (const i of body.items) {
-                await tx.item.create({ data: i });
-              }
+            if (body.items?.length) {
+              await tx.item.createMany({ data: body.items });
             }
-
-            if (body.links) {
-              for (const l of body.links) {
-                await tx.link.create({ data: l });
-              }
+            if (body.links?.length) {
+              await tx.link.createMany({ data: body.links });
             }
-
-            if (body.reviews) {
-              for (const r of body.reviews) {
-                await tx.review.create({ data: r });
-              }
+            if (body.reviews?.length) {
+              await tx.review.createMany({ data: body.reviews });
             }
-
-            if (body.habitLogs) {
-              for (const h of body.habitLogs) {
-                await tx.habitLog.create({ data: h });
-              }
+            if (body.habitLogs?.length) {
+              await tx.habitLog.createMany({ data: body.habitLogs });
+            }
+            if (body.reminders?.length) {
+              await tx.reminder.createMany({ data: body.reminders });
+            }
+            if (body.tagOnItems?.length) {
+              await tx.tagOnItem.createMany({ data: body.tagOnItems });
+            }
+            if (body.reviewItems?.length) {
+              await tx.reviewItem.createMany({ data: body.reviewItems });
+            }
+            if (body.financeAccounts?.length) {
+              await tx.financeAccount.createMany({ data: body.financeAccounts });
+            }
+            if (body.financeTransactions?.length) {
+              await tx.financeTransaction.createMany({ data: body.financeTransactions });
+            }
+            if (body.financeBudgets?.length) {
+              await tx.financeBudget.createMany({ data: body.financeBudgets });
+            }
+            if (body.userMemories?.length) {
+              await tx.userMemory.createMany({ data: body.userMemories });
+            }
+            if (body.pendingActions?.length) {
+              await tx.pendingAction.createMany({
+                data: body.pendingActions.map((action) => ({
+                  ...action,
+                  channelRef: toNullableJsonInput(action.channelRef),
+                  payload: toRequiredJsonInput(action.payload),
+                })),
+              });
+            }
+            if (body.agentMessages?.length) {
+              await tx.agentMessage.createMany({
+                data: body.agentMessages.map((message) => ({
+                  ...message,
+                  toolCalls: toNullableJsonInput(message.toolCalls),
+                })),
+              });
             }
           });
 

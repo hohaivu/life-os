@@ -382,121 +382,6 @@ export const createLinkSchema = z.object({
   note: z.string().max(500).nullable().optional(),
 });
 
-const backupDateSchema = z.union([z.string(), z.date()]);
-const backupNullableDateSchema = z.union([z.string(), z.date()]).nullable().optional();
-
-export const backupDomainSchema = z.object({
-  id: z.string().min(1),
-  key: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().nullable().optional(),
-  icon: z.string().nullable().optional(),
-  color: z.string().optional(),
-  accent: z.string().nullable().optional(),
-  order: z.number().int().optional(),
-  createdAt: backupDateSchema.optional(),
-});
-
-export const backupTagSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  color: z.string().optional(),
-  createdAt: backupDateSchema.optional(),
-});
-
-export const backupProjectSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().nullable().optional(),
-  color: z.string().optional(),
-  icon: z.string().nullable().optional(),
-  domainId: z.string().nullable().optional(),
-  status: z.string().optional(),
-  progress: z.number().int().optional(),
-  startDate: backupNullableDateSchema,
-  targetDate: backupNullableDateSchema,
-  completedAt: backupNullableDateSchema,
-  createdAt: backupDateSchema.optional(),
-  updatedAt: backupDateSchema.optional(),
-});
-
-export const backupItemSchema = z.object({
-  id: z.string().min(1),
-  type: z.string().min(1),
-  title: z.string(),
-  content: z.string().nullable().optional(),
-  domainId: z.string().nullable().optional(),
-  projectId: z.string().nullable().optional(),
-  status: z.string().optional(),
-  priority: z.number().int().optional(),
-  energy: z.number().int().optional(),
-  startDate: backupNullableDateSchema,
-  dueDate: backupNullableDateSchema,
-  scheduledAt: backupNullableDateSchema,
-  completedAt: backupNullableDateSchema,
-  durationMinutes: z.number().int().nullable().optional(),
-  timeBlockStart: backupNullableDateSchema,
-  timeBlockEnd: backupNullableDateSchema,
-  rescheduleCount: z.number().int().optional(),
-  lastSlipReason: z.string().nullable().optional(),
-  recurrenceRule: z.string().nullable().optional(),
-  externalEventId: z.string().nullable().optional(),
-  externalCalendarId: z.string().nullable().optional(),
-  externalEtag: z.string().nullable().optional(),
-  metadata: z.string().nullable().optional(),
-  createdAt: backupDateSchema.optional(),
-  updatedAt: backupDateSchema.optional(),
-});
-
-export const backupLinkSchema = z.object({
-  id: z.string().min(1),
-  fromId: z.string().min(1),
-  toId: z.string().min(1),
-  type: z.string().optional(),
-  note: z.string().nullable().optional(),
-  createdAt: backupDateSchema.optional(),
-});
-
-export const backupReviewSchema = z.object({
-  id: z.string().min(1),
-  type: z.string().min(1),
-  date: backupDateSchema,
-  status: z.string().optional(),
-  weekStart: backupNullableDateSchema,
-  weekEnd: backupNullableDateSchema,
-  wins: z.string().nullable().optional(),
-  challenges: z.string().nullable().optional(),
-  learnings: z.string().nullable().optional(),
-  priorities: z.string().nullable().optional(),
-  gratitude: z.string().nullable().optional(),
-  mood: z.number().int().nullable().optional(),
-  energy: z.number().int().nullable().optional(),
-  notes: z.string().nullable().optional(),
-  createdAt: backupDateSchema.optional(),
-  updatedAt: backupDateSchema.optional(),
-});
-
-export const backupHabitLogSchema = z.object({
-  id: z.string().min(1),
-  itemId: z.string().min(1),
-  date: backupDateSchema,
-  value: z.number().int().optional(),
-  note: z.string().nullable().optional(),
-  createdAt: backupDateSchema.optional(),
-});
-
-export const backupPayloadSchema = z.object({
-  version: z.number().int().positive(),
-  exportedAt: z.string().optional(),
-  domains: z.array(backupDomainSchema).optional(),
-  tags: z.array(backupTagSchema).optional(),
-  projects: z.array(backupProjectSchema).optional(),
-  items: z.array(backupItemSchema).optional(),
-  links: z.array(backupLinkSchema).optional(),
-  reviews: z.array(backupReviewSchema).optional(),
-  habitLogs: z.array(backupHabitLogSchema).optional(),
-});
-
 export const loginSchema = z.object({
   email: z.string().trim().email("Valid email is required"),
   password: z.string().min(1, "Password is required"),
@@ -533,7 +418,6 @@ export type QuickCaptureInput = z.infer<typeof quickCaptureSchema>;
 export type CreateTagInput = z.infer<typeof createTagSchema>;
 export type ToggleHabitLogInput = z.infer<typeof toggleHabitLogSchema>;
 export type CreateLinkInput = z.infer<typeof createLinkSchema>;
-export type BackupPayloadInput = z.infer<typeof backupPayloadSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

@@ -30,7 +30,8 @@ import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
 import { fmtDate } from "@/lib/dates";
 import { getErrorMessage, parseJsonObject } from "@/lib/api";
-import { backupPayloadSchema, type UpdatePreferencesInput } from "@/lib/validators";
+import { backupPayloadSchema } from "@/lib/backup-schema";
+import type { UpdatePreferencesInput } from "@/lib/validators";
 import type {
   BackupPayload,
   PreferencesDTO,
