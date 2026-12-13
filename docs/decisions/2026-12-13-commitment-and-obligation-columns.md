@@ -8,7 +8,8 @@ Real obligations, such as a hard deadline or a promise to a person, were stored 
 
 - The items table gets `hardDeadline` (boolean, default `false`) and `promisedTo` (text, optional).
 - The items table gets a `commitment` value with four states: `idea`, `want`, `commit`, and `scheduled`.
-- Quick capture defaults to `idea`.
+- Quick capture defaults to `idea`, except when `status` is `active` and `commitment` is omitted.
+- Activating an `idea` item (`status: "active"`) without an explicit `commitment` promotes it to `commit`.
 - Every write runs `normalizeObligationFields`.
 - The assistant asks the owner before it changes an obligation field.
 

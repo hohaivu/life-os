@@ -37,18 +37,23 @@ Reason: the owner states that a quick capture is an idea until the owner decides
 | `commit`    | The owner commits to do the item.                                |
 | `scheduled` | The owner commits and sets a date or time block.                 |
 
-The defaults differ by path:
+The defaults and activation rules differ by path:
 
-- `POST /api/inbox` and `quickCaptureItem` default to `idea`.
+- `POST /api/inbox` defaults to `idea`.
+- `quickCaptureItem` defaults to `idea`, or to `commit` when `status` is `active` and `commitment` is omitted.
 - `POST /api/items` defaults to `commit` when the body omits `commitment`.
+- Activating an `idea` item (`status: "active"`) promotes `commitment` to `commit` when the request omits `commitment`.
+- An explicit `commitment` in the request always stays as sent.
+- Activating a `want`, `commit`, or `scheduled` item leaves its commitment unchanged.
 
-Reason: the inbox captures thoughts, and the items API creates work the caller chose to make.
+Reason: the inbox captures thoughts, and activating an idea commits the owner to act on it so next-task can suggest it.
 
 ## Obligation fields
 
 - `hardDeadline` is a boolean with default `false`.
 - `promisedTo` is optional text with at most 120 characters.
 - `normalizeObligationFields` runs on every write path. It clears both fields when the commitment is `idea` or `want`.
+- When `status` is `active` on an `idea` item and `commitment` is omitted, `normalizeObligationFields` promotes the item to `commit` before it checks the obligation fields.
 - On a committed item, the function trims `promisedTo` and stores a blank value as `null`.
 
 Reason: an idea or a want cannot carry an obligation, so the rule keeps the states consistent.
@@ -166,10 +171,10 @@ Reason: undo keeps any later edit the owner made after apply.
 - An idea or a want never stores `hardDeadline` or `promisedTo`. Reason: an obligation needs a commitment.
 - A write changes `hardDeadline` or `promisedTo` only when the request sets them. Reason: an obligation changes only by an owner decision.
 - Clean Slate state lives in the setting id `clean-slate`. Reason: the offer state needs no new table.
+- Writing `status: "active"` without an explicit `commitment` promotes an `idea` item to `commit`, and keeps any explicit `commitment` as sent. Reason: activating an inbox idea moves it into committed work without overriding explicit choices.
 
 ## Open questions
 
-- The inbox Activate action sends `PATCH /api/items/:id` with `{status: "active"}` only. The item keeps `commitment: "idea"` and next-task never suggests it. The code does not state whether activation should also set `commit`.
 - The `getTodayContext` text in `src/lib/ai/tools.ts` uses the word overdue. This is model-facing text, not a UI component. Confirm whether the face-safe rule covers model-facing text.
 
 ## Related decisions

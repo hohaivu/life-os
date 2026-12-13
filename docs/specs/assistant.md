@@ -153,11 +153,14 @@ Reason: the owner must see the cost of a move before confirming it.
 
 ## Capture
 
-- `quickCaptureItem` creates an item with commitment `idea` unless the caller passes another commitment.
-- The tool sets status `active` for a committed item. It sets status `inbox` for an idea.
-- The tool runs `normalizeObligationFields` before it writes.
+- `quickCaptureItem` defaults to commitment `idea` when `commitment` is omitted and `status` is not `active`.
+- When `status` is `active` and `commitment` is omitted, `quickCaptureItem` saves commitment `commit`.
+- When the caller passes an explicit `commitment`, `quickCaptureItem` keeps that value.
+- When `status` is omitted, the tool sets status `active` for a committed item and status `inbox` for `idea` or `want`.
+- The tool runs `normalizeObligationFields` with base commitment `idea` before it writes.
+- `manageTask` `update` passes `status` to `normalizeObligationFields` with the stored item. Setting `status` to `active` without an explicit `commitment` promotes an `idea` item to `commit`. An explicit `commitment` always stays as sent, and `want`, `commit`, and `scheduled` stay unchanged.
 
-Reason: a capture is a thought until the owner commits. See `docs/specs/items.md`.
+Reason: a capture starts as a thought until the owner commits or activates it. See `docs/specs/items.md`.
 
 ## Agent rules
 
