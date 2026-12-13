@@ -45,6 +45,7 @@ import { buildCaptureTools } from "./capture-tools";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
+import { buildPracticeTools } from "./practice-tools";
 import { buildReminderTools } from "./reminder-tools";
 import { buildSafeToSpendTools } from "./safe-to-spend-tools";
 import {
@@ -500,6 +501,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     ...buildLifeTools({ timezone }),
+    ...buildPracticeTools({ timezone }),
     ...buildReminderTools({ timezone }),
     ...buildItemTools(),
     ...buildFocusTools({ timezone }),

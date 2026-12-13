@@ -133,10 +133,10 @@ describe("MCP output schemas and structuredContent", () => {
     mockDb.domain.findUnique.mockResolvedValue({ id: LIFE.id });
   });
 
-  it("lists 35 tools, each with an object outputSchema and its annotations", async () => {
+  it("lists 36 tools, each with an object outputSchema and its annotations", async () => {
     const { tools } = (await rpc(1, "tools/list", {})) as { tools: ListedTool[] };
 
-    expect(tools).toHaveLength(35);
+    expect(tools).toHaveLength(36);
     for (const t of tools) {
       expect(t.outputSchema?.type, t.name).toBe("object");
       expect(t.annotations, t.name).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
