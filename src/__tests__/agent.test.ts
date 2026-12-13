@@ -272,6 +272,9 @@ describe("runManagerAgent tool-error handling", () => {
     const systemPrompt = model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system")?.content;
     expect(typeof systemPrompt).toBe("string");
     expect(systemPrompt).toContain("Bạn trả phần mình hay ứng cả bàn?");
+    expect(systemPrompt).toContain('action: "repay"');
+    expect(systemPrompt).toContain("balanceAsOf");
+    expect(systemPrompt).not.toContain("tuyệt đối không tạo giao dịch");
     expect(systemPrompt).toContain("getSafeToSpend");
     expect(systemPrompt).toContain("manageSafeToSpendSetup");
     expect(systemPrompt).toContain("findFinanceTransactions");

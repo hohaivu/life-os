@@ -9,6 +9,7 @@ import {
   parseStrictIsoDate,
   roundCurrency,
 } from "@/lib/finance-commitments";
+import { findSafeToSpendAnchor, resolveBillSplitRepayment } from "@/lib/finance-safe-to-spend";
 import {
   FINANCE_CURRENCY_ENUM,
   FINANCE_RECURRING_RULE_ENUM,
@@ -48,6 +49,17 @@ function serializeToolTransaction(
   };
 }
 
+function validateTransactionAmount(amount: number): void {
+  if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_FINANCE_DECIMAL_AMOUNT) {
+    throw new Error(
+      `Transaction 'amount' must be a positive number up to ${MAX_FINANCE_DECIMAL_AMOUNT}.`,
+    );
+  }
+  if (!hasLedgerDecimalPrecision(amount)) {
+    throw new Error("Transaction 'amount' must have at most 2 decimal places.");
+  }
+}
+
 /**
  * Build AI/MCP tools for creating, updating, and deleting ordinary FinanceTransaction rows.
  */
@@ -57,7 +69,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
   return {
     logFinanceTransaction: tool({
       description:
-        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category. For a shared bill, ask once 'Bạn trả phần mình hay ứng cả bàn?' first: if paying only your share, log your share; if fronting the whole table, log the full amount with note 'ứng cả bàn'.",
+        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category. For a shared bill, ask once 'Bạn trả phần mình hay ứng cả bàn?' first: if paying only your share, log your share; if fronting the whole table, log the full amount with note 'ứng cả bàn'. When friends repay later, prefer manageFinanceTransaction with action 'repay' (repayments arriving after balanceAsOf for bills dated at or before balanceAsOf count as income; repayments for bills dated after balanceAsOf lower the original expense without creating income).",
       inputSchema: z.object({
         kind: LOG_FINANCE_TRANSACTION_KIND_ENUM,
         amount: z.number().positive(),
@@ -138,7 +150,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
 
     findFinanceTransactions: tool({
       description:
-        "Read-only search over recent finance transactions (newest first) by keyword on note/category, kind, and lookback days (default 30, max 90). Useful for locating a fronted bill ('ứng cả bàn') before adjusting it on repayment.",
+        "Read-only search over recent finance transactions (newest first) by keyword on note/category, kind, and lookback days (default 30, max 90). Useful for locating a fronted bill ('ứng cả bàn') before recording a repayment with manageFinanceTransaction (action 'repay').",
       inputSchema: z.object({
         query: z
           .string()
@@ -214,12 +226,21 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
 
     manageFinanceTransaction: tool({
       description:
-        "Update or delete one logged finance transaction (expense, income, saving, transfer), including legacy recurring expense rows. When friends pay back a fronted bill ('ứng cả bàn'), use action 'update' to lower that expense's amount by the repaid sum (never below the user's own share; never create income for it). Use manageRecurringExpense for subscriptions.",
+        "Update, delete, or record a bill-split repayment for one logged finance transaction (expense, income, saving, transfer), including legacy recurring expense rows. For a fronted bill ('ứng cả bàn'), use action 'repay' with transactionId and repaid amount: if the original bill is dated at or before the latest account balance update (balanceAsOf) and the repayment arrives after balanceAsOf, it logs a new 'income' transaction so Safe-to-Spend counts the incoming money while keeping the pre-anchor expense unchanged; if the bill is dated after balanceAsOf (or no anchor applies), it lowers the original expense's amount with no 'income' row and no double count. Use manageRecurringExpense for subscriptions.",
       inputSchema: z.object({
-        action: z.enum(["update", "delete"]),
-        transactionId: z.string().min(1).describe("FinanceTransaction ID to update or delete"),
+        action: z.enum(["update", "delete", "repay"]),
+        transactionId: z
+          .string()
+          .min(1)
+          .describe(
+            "FinanceTransaction ID to update, delete, or record a bill-split repayment against",
+          ),
         kind: FINANCE_TRANSACTION_KIND_ENUM.optional(),
-        amount: z.number().positive().optional(),
+        amount: z
+          .number()
+          .positive()
+          .optional()
+          .describe("New transaction amount for 'update', or repaid amount for 'repay'"),
         currency: FINANCE_CURRENCY_ENUM.optional(),
         category: updateFinanceTransactionSchema.shape.category,
         note: z
@@ -229,7 +250,12 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           .nullable()
           .optional()
           .describe("Transaction note (max 500 chars; pass null to clear)"),
-        occurredAt: z.string().optional().describe("ISO date/datetime string"),
+        occurredAt: z
+          .string()
+          .optional()
+          .describe(
+            "ISO date/datetime string (new timestamp for 'update', or repayment arrival timestamp for 'repay', defaulting to now)",
+          ),
         recurringRule: FINANCE_RECURRING_RULE_ENUM.nullable()
           .optional()
           .describe(
@@ -258,21 +284,98 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           };
         }
 
+        if (args.action === "repay") {
+          if (existing.kind !== "expense") {
+            throw new Error("Bill-split repayment only applies to an expense transaction.");
+          }
+          if (args.amount === undefined) {
+            throw new Error("Recording a repayment requires 'amount'.");
+          }
+          validateTransactionAmount(args.amount);
+
+          const originalAmount = Number(existing.amount);
+          if (args.amount > originalAmount) {
+            throw new Error("Repaid amount cannot exceed the original expense amount.");
+          }
+
+          let repaymentOccurredAt = new Date();
+          if (args.occurredAt !== undefined) {
+            const parsedDate = parseStrictIsoDate(args.occurredAt);
+            if (!parsedDate) {
+              throw new Error("Invalid occurredAt date");
+            }
+            repaymentOccurredAt = parsedDate;
+          }
+
+          const accounts = await db.financeAccount.findMany({
+            select: { type: true, balance: true, currency: true, balanceAsOf: true },
+          });
+          const anchor = findSafeToSpendAnchor(accounts, existing.currency);
+          const plan = resolveBillSplitRepayment({
+            billAmount: originalAmount,
+            repaidAmount: args.amount,
+            billOccurredAt: existing.occurredAt,
+            repaymentOccurredAt,
+            anchor,
+          });
+
+          if (plan.mode === "income") {
+            const defaultNote = (
+              existing.note ? `Hoàn tiền chia bill: ${existing.note}` : "Hoàn tiền chia bill"
+            ).slice(0, 500);
+            const repaymentNote = args.note === undefined ? defaultNote : args.note;
+            const created = await db.financeTransaction.create({
+              data: {
+                kind: "income",
+                amount: plan.repaidAmount,
+                currency: existing.currency,
+                category: args.category ?? existing.category,
+                note: repaymentNote,
+                occurredAt: repaymentOccurredAt,
+                accountId: null,
+                projectId: existing.projectId ?? null,
+                recurringRule: null,
+              },
+            });
+
+            return {
+              action: "repay" as const,
+              mode: "income" as const,
+              anchor: anchor ? anchor.toISOString() : null,
+              repaidAmount: plan.repaidAmount,
+              originalTransaction: serializeToolTransaction(existing),
+              transaction: serializeToolTransaction(created),
+            };
+          }
+
+          if (plan.nextExpenseAmount === null || plan.nextExpenseAmount <= 0) {
+            throw new Error(
+              "Repaid amount must be less than the original expense amount (never lower below your own share; delete the expense only if your share was 0).",
+            );
+          }
+
+          const updated = await db.financeTransaction.update({
+            where: { id: existing.id },
+            data: {
+              amount: plan.nextExpenseAmount,
+              ...(args.note !== undefined ? { note: args.note } : {}),
+              ...(args.category !== undefined ? { category: args.category } : {}),
+            },
+          });
+
+          return {
+            action: "repay" as const,
+            mode: "lower_expense" as const,
+            anchor: anchor ? anchor.toISOString() : null,
+            repaidAmount: plan.repaidAmount,
+            transaction: serializeToolTransaction(updated),
+          };
+        }
+
         const data: Prisma.FinanceTransactionUncheckedUpdateInput = {};
         if (args.kind !== undefined) data.kind = args.kind;
         if (args.amount !== undefined) {
-          if (
-            !Number.isFinite(args.amount) ||
-            args.amount <= 0 ||
-            args.amount > MAX_FINANCE_DECIMAL_AMOUNT
-          ) {
-            throw new Error(
-              `Transaction 'amount' must be a positive number up to ${MAX_FINANCE_DECIMAL_AMOUNT}.`,
-            );
-          }
-          if (!hasLedgerDecimalPrecision(args.amount)) {
-            throw new Error("Transaction 'amount' must have at most 2 decimal places.");
-          }
+          validateTransactionAmount(args.amount);
           data.amount = args.amount;
         }
         if (args.currency !== undefined) data.currency = args.currency;

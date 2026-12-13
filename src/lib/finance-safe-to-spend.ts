@@ -161,6 +161,59 @@ export function findSafeToSpendAnchor(
   return latestMs === null ? null : new Date(latestMs);
 }
 
+export type BillSplitRepaymentMode = "income" | "lower_expense";
+
+export interface ResolveBillSplitRepaymentInput {
+  billAmount: number | string | { toNumber(): number };
+  repaidAmount: number | string | { toNumber(): number };
+  billOccurredAt: Date | string;
+  repaymentOccurredAt: Date | string;
+  anchor: Date | string | null;
+}
+
+export interface BillSplitRepaymentResolution {
+  mode: BillSplitRepaymentMode;
+  repaidAmount: number;
+  nextExpenseAmount: number | null;
+}
+
+/**
+ * Resolve how a bill-split repayment applies relative to the Safe-to-Spend balance anchor:
+ * - Bill dated at or before `anchor` and repayment arrives after `anchor` -> `income`
+ *   (counts as new incoming money in Safe-to-Spend; pre-anchor expense stays untouched).
+ * - Bill dated after `anchor` (or no anchor, or repayment at/before anchor) -> `lower_expense`
+ *   (lowers the original expense by `repaidAmount`, with no `income` row and no double count).
+ */
+export function resolveBillSplitRepayment(
+  input: ResolveBillSplitRepaymentInput,
+): BillSplitRepaymentResolution {
+  const billAmount = roundCurrency(toFinanceNumber(input.billAmount));
+  const repaidAmount = roundCurrency(toFinanceNumber(input.repaidAmount));
+  const billDate = parseDateOrNull(input.billOccurredAt);
+  const repaymentDate = parseDateOrNull(input.repaymentOccurredAt);
+  const anchorDate = parseDateOrNull(input.anchor);
+
+  if (
+    anchorDate !== null &&
+    billDate !== null &&
+    repaymentDate !== null &&
+    billDate.getTime() <= anchorDate.getTime() &&
+    repaymentDate.getTime() > anchorDate.getTime()
+  ) {
+    return {
+      mode: "income",
+      repaidAmount,
+      nextExpenseAmount: null,
+    };
+  }
+
+  return {
+    mode: "lower_expense",
+    repaidAmount,
+    nextExpenseAmount: roundCurrency(billAmount - repaidAmount),
+  };
+}
+
 function roundPerDay(rawPerDay: number, currency: string): number {
   return currency === "VND" ? Math.round(rawPerDay) : roundCurrency(rawPerDay);
 }

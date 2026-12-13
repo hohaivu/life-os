@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   computeSafeToSpend,
   formatSafeToSpendMessage,
+  resolveBillSplitRepayment,
   type SafeToSpendResult,
 } from "@/lib/finance-safe-to-spend";
 import type { FinanceInstallmentItem, FinanceSubscriptionItem } from "@/types/life-os";
@@ -647,5 +648,173 @@ describe("computeSafeToSpend pure engine", () => {
     expect(result.commitments.installments[0]?.periodsDue).toBe(0);
     expect(result.commitments.total).toBe(60);
     expect(result.safeToSpend).toBe(940);
+  });
+
+  it("counts post-anchor bill-split repayment of a pre-anchor bill as income without altering pre-anchor expenses", () => {
+    const anchor = "2026-12-14T10:00:00.000Z";
+    const beforeRepayment = resolveBillSplitRepayment({
+      billAmount: 1_200_000,
+      repaidAmount: 900_000,
+      billOccurredAt: "2026-12-13T19:00:00.000Z",
+      repaymentOccurredAt: "2026-12-15T09:00:00.000Z",
+      anchor,
+    });
+    expect(beforeRepayment).toEqual({
+      mode: "income",
+      repaidAmount: 900_000,
+      nextExpenseAmount: null,
+    });
+
+    // Exact anchor boundary on the fronted bill is still pre-anchor (<= anchor)
+    const exactAnchorBill = resolveBillSplitRepayment({
+      billAmount: 1_200_000,
+      repaidAmount: 900_000,
+      billOccurredAt: anchor,
+      repaymentOccurredAt: "2026-12-15T09:00:00.000Z",
+      anchor,
+    });
+    expect(exactAnchorBill).toEqual({
+      mode: "income",
+      repaidAmount: 900_000,
+      nextExpenseAmount: null,
+    });
+
+    const baseInput = {
+      now: new Date("2026-12-15T10:00:00.000Z"),
+      timeZone: "Asia/Ho_Chi_Minh",
+      currency: "VND",
+      settings: { paydayDayOfMonth: 25, essentialsPerDay: 0, minimumBuffer: 0 },
+      accounts: [{ type: "bank", balance: 8_800_000, currency: "VND", balanceAsOf: anchor }],
+      subscriptions: [],
+      installments: [],
+    };
+
+    const preRepaymentSts = computeSafeToSpend({
+      ...baseInput,
+      transactionsSinceAnchor: [
+        // Pre-anchor fronted bill (already baked into the 8.8M balance at anchor)
+        {
+          kind: "expense",
+          amount: 1_200_000,
+          currency: "VND",
+          occurredAt: "2026-12-13T19:00:00.000Z",
+        },
+      ],
+    });
+    expect(preRepaymentSts.available).toEqual({
+      accountsTotal: 8_800_000,
+      sinceUpdateNet: 0,
+      total: 8_800_000,
+      anchor,
+    });
+    expect(preRepaymentSts.safeToSpend).toBe(8_800_000);
+
+    const postRepaymentSts = computeSafeToSpend({
+      ...baseInput,
+      transactionsSinceAnchor: [
+        {
+          kind: "expense",
+          amount: 1_200_000,
+          currency: "VND",
+          occurredAt: "2026-12-13T19:00:00.000Z",
+        },
+        {
+          kind: "income",
+          amount: beforeRepayment.repaidAmount,
+          currency: "VND",
+          occurredAt: "2026-12-15T09:00:00.000Z",
+        },
+      ],
+    });
+    expect(postRepaymentSts.available).toEqual({
+      accountsTotal: 8_800_000,
+      sinceUpdateNet: 900_000,
+      total: 9_700_000,
+      anchor,
+    });
+    expect(postRepaymentSts.safeToSpend).toBe(9_700_000);
+  });
+
+  it("lowers the original expense without income when the fronted bill is dated after the anchor (or no post-anchor anchor applies)", () => {
+    const anchor = "2026-12-14T10:00:00.000Z";
+    const resolution = resolveBillSplitRepayment({
+      billAmount: 1_200_000,
+      repaidAmount: 900_000,
+      billOccurredAt: "2026-12-14T19:00:00.000Z",
+      repaymentOccurredAt: "2026-12-15T09:00:00.000Z",
+      anchor,
+    });
+    expect(resolution).toEqual({
+      mode: "lower_expense",
+      repaidAmount: 900_000,
+      nextExpenseAmount: 300_000,
+    });
+
+    // Missing anchor or pre-anchor repayment also keeps the lower_expense rule
+    expect(
+      resolveBillSplitRepayment({
+        billAmount: 1_200_000,
+        repaidAmount: 900_000,
+        billOccurredAt: "2026-12-13T19:00:00.000Z",
+        repaymentOccurredAt: "2026-12-14T09:00:00.000Z",
+        anchor,
+      }),
+    ).toEqual({
+      mode: "lower_expense",
+      repaidAmount: 900_000,
+      nextExpenseAmount: 300_000,
+    });
+    expect(
+      resolveBillSplitRepayment({
+        billAmount: 1_200_000,
+        repaidAmount: 900_000,
+        billOccurredAt: "2026-12-13T19:00:00.000Z",
+        repaymentOccurredAt: "2026-12-15T09:00:00.000Z",
+        anchor: null,
+      }),
+    ).toEqual({
+      mode: "lower_expense",
+      repaidAmount: 900_000,
+      nextExpenseAmount: 300_000,
+    });
+
+    const baseInput = {
+      now: new Date("2026-12-15T10:00:00.000Z"),
+      timeZone: "Asia/Ho_Chi_Minh",
+      currency: "VND",
+      settings: { paydayDayOfMonth: 25, essentialsPerDay: 0, minimumBuffer: 0 },
+      accounts: [{ type: "bank", balance: 10_000_000, currency: "VND", balanceAsOf: anchor }],
+      subscriptions: [],
+      installments: [],
+    };
+
+    const beforeRepay = computeSafeToSpend({
+      ...baseInput,
+      transactionsSinceAnchor: [
+        {
+          kind: "expense",
+          amount: 1_200_000,
+          currency: "VND",
+          occurredAt: "2026-12-14T19:00:00.000Z",
+        },
+      ],
+    });
+    expect(beforeRepay.available.sinceUpdateNet).toBe(-1_200_000);
+    expect(beforeRepay.available.total).toBe(8_800_000);
+
+    const afterLoweredExpense = computeSafeToSpend({
+      ...baseInput,
+      transactionsSinceAnchor: [
+        {
+          kind: "expense",
+          amount: resolution.nextExpenseAmount!,
+          currency: "VND",
+          occurredAt: "2026-12-14T19:00:00.000Z",
+        },
+      ],
+    });
+    expect(afterLoweredExpense.available.sinceUpdateNet).toBe(-300_000);
+    expect(afterLoweredExpense.available.total).toBe(9_700_000);
+    expect(afterLoweredExpense.safeToSpend).toBe(9_700_000);
   });
 });

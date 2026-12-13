@@ -19,6 +19,9 @@ interface StoredTx {
   category: string;
   note: string | null;
   occurredAt: Date;
+  recurringRule?: string | null;
+  accountId?: string | null;
+  projectId?: string | null;
 }
 
 const { mockDb } = vi.hoisted(() => ({
@@ -39,6 +42,10 @@ const { mockDb } = vi.hoisted(() => ({
     },
     financeTransaction: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
     },
     item: {
       findMany: vi.fn(),
@@ -357,5 +364,228 @@ describe("Safe-to-Spend & transaction search AI tools", () => {
       accountId: "acc-1",
     });
     expect(deleted).toMatchObject({ action: "deleteAccount", deleted: true });
+  });
+
+  it("manageFinanceTransaction action 'repay' creates income for pre-anchor bills and lowers expense for post-anchor bills", async () => {
+    const anchor = new Date("2026-12-14T10:00:00.000Z");
+    const prefsValue = JSON.stringify({
+      currency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+      paydayDayOfMonth: 25,
+      essentialsPerDay: 0,
+      minimumBuffer: 0,
+    });
+    mockDb.setting.findUnique.mockResolvedValue({
+      id: "prefs-user-1",
+      value: prefsValue,
+    });
+    mockDb.item.findMany.mockResolvedValue([]);
+
+    let accounts: StoredAccount[] = [];
+    const txMap = new Map<string, StoredTx>();
+    let seq = 0;
+
+    mockDb.financeAccount.findMany.mockImplementation(async () => accounts);
+    mockDb.financeTransaction.findUnique.mockImplementation(
+      async ({ where }: { where: { id: string } }) => txMap.get(where.id) ?? null,
+    );
+    mockDb.financeTransaction.findMany.mockImplementation(
+      async ({ where }: { where?: { occurredAt?: { gt?: Date } } }) => {
+        const all = Array.from(txMap.values());
+        if (where?.occurredAt?.gt) {
+          const gtMs = where.occurredAt.gt.getTime();
+          return all.filter((tx) => tx.occurredAt.getTime() > gtMs);
+        }
+        return all;
+      },
+    );
+    mockDb.financeTransaction.create.mockImplementation(
+      async ({ data }: { data: Omit<StoredTx, "id"> }) => {
+        const created: StoredTx = {
+          id: `tx-created-${++seq}`,
+          kind: data.kind,
+          amount: data.amount,
+          currency: data.currency,
+          category: data.category,
+          note: data.note ?? null,
+          occurredAt: data.occurredAt,
+          recurringRule: data.recurringRule ?? null,
+          accountId: data.accountId ?? null,
+          projectId: data.projectId ?? null,
+        };
+        txMap.set(created.id, created);
+        return created;
+      },
+    );
+    mockDb.financeTransaction.update.mockImplementation(
+      async ({ where, data }: { where: { id: string }; data: Partial<StoredTx> }) => {
+        const existing = txMap.get(where.id)!;
+        const updated: StoredTx = { ...existing, ...data };
+        txMap.set(where.id, updated);
+        return updated;
+      },
+    );
+
+    const txTools = buildFinanceTransactionTools({
+      defaultCurrency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    const stsTools = buildSafeToSpendTools({
+      defaultCurrency: "VND",
+    });
+
+    // Case 1: Fronted bill dated before anchor, repayment arrives after anchor -> income
+    accounts = [
+      {
+        id: "acc-bank",
+        name: "VCB",
+        type: "bank",
+        balance: 8_800_000,
+        currency: "VND",
+        balanceAsOf: anchor,
+        createdAt: anchor,
+        updatedAt: anchor,
+      },
+      // Excluded savings account with newer balanceAsOf must not shift the anchor
+      {
+        id: "acc-savings",
+        name: "Savings",
+        type: "savings",
+        balance: 50_000_000,
+        currency: "VND",
+        balanceAsOf: new Date("2026-12-16T00:00:00.000Z"),
+        createdAt: anchor,
+        updatedAt: anchor,
+      },
+    ];
+    txMap.set("bill-pre", {
+      id: "bill-pre",
+      kind: "expense",
+      amount: 1_200_000,
+      currency: "VND",
+      category: "Ăn uống",
+      note: "Lẩu - ứng cả bàn",
+      occurredAt: new Date("2026-12-13T19:00:00.000Z"),
+      recurringRule: null,
+    });
+
+    const stsBeforePre = await runTool(stsTools.getSafeToSpend, {});
+    expect(stsBeforePre.available.total).toBe(8_800_000);
+
+    const repayPre = await runTool(txTools.manageFinanceTransaction, {
+      action: "repay",
+      transactionId: "bill-pre",
+      amount: 900_000,
+      occurredAt: "2026-12-15T09:00:00.000Z",
+    });
+    expect(repayPre).toMatchObject({
+      action: "repay",
+      mode: "income",
+      anchor: anchor.toISOString(),
+      repaidAmount: 900_000,
+      originalTransaction: { id: "bill-pre", kind: "expense", amount: 1_200_000 },
+      transaction: {
+        kind: "income",
+        amount: 900_000,
+        category: "Ăn uống",
+        note: "Hoàn tiền chia bill: Lẩu - ứng cả bàn",
+        occurredAt: "2026-12-15T09:00:00.000Z",
+      },
+    });
+    expect(txMap.get("bill-pre")?.amount).toBe(1_200_000);
+    expect(txMap.size).toBe(2);
+
+    const stsAfterPre = await runTool(stsTools.getSafeToSpend, {});
+    expect(stsAfterPre.available.sinceUpdateNet).toBe(900_000);
+    expect(stsAfterPre.available.total).toBe(9_700_000);
+
+    // Case 2: Fronted bill dated after anchor, repayment arrives after anchor -> lower_expense (no income)
+    txMap.clear();
+    accounts = [
+      {
+        id: "acc-bank",
+        name: "VCB",
+        type: "bank",
+        balance: 10_000_000,
+        currency: "VND",
+        balanceAsOf: anchor,
+        createdAt: anchor,
+        updatedAt: anchor,
+      },
+    ];
+    txMap.set("bill-post", {
+      id: "bill-post",
+      kind: "expense",
+      amount: 1_200_000,
+      currency: "VND",
+      category: "Ăn uống",
+      note: "Bún chả - ứng cả bàn",
+      occurredAt: new Date("2026-12-14T19:00:00.000Z"),
+      recurringRule: null,
+    });
+
+    const stsBeforePost = await runTool(stsTools.getSafeToSpend, {});
+    expect(stsBeforePost.available.sinceUpdateNet).toBe(-1_200_000);
+    expect(stsBeforePost.available.total).toBe(8_800_000);
+
+    const repayPost = await runTool(txTools.manageFinanceTransaction, {
+      action: "repay",
+      transactionId: "bill-post",
+      amount: 900_000,
+      occurredAt: "2026-12-15T09:00:00.000Z",
+    });
+    expect(repayPost).toMatchObject({
+      action: "repay",
+      mode: "lower_expense",
+      anchor: anchor.toISOString(),
+      repaidAmount: 900_000,
+      transaction: {
+        id: "bill-post",
+        kind: "expense",
+        amount: 300_000,
+        note: "Bún chả - ứng cả bàn",
+      },
+    });
+    expect(txMap.size).toBe(1);
+    expect(txMap.get("bill-post")?.amount).toBe(300_000);
+
+    const stsAfterPost = await runTool(stsTools.getSafeToSpend, {});
+    expect(stsAfterPost.available.sinceUpdateNet).toBe(-300_000);
+    expect(stsAfterPost.available.total).toBe(9_700_000);
+
+    // Validation guards
+    txMap.set("income-tx", {
+      id: "income-tx",
+      kind: "income",
+      amount: 500_000,
+      currency: "VND",
+      category: "Lương",
+      note: null,
+      occurredAt: new Date("2026-12-15T08:00:00.000Z"),
+      recurringRule: null,
+    });
+    await expect(
+      runTool(txTools.manageFinanceTransaction, {
+        action: "repay",
+        transactionId: "income-tx",
+        amount: 100_000,
+      }),
+    ).rejects.toThrow("Bill-split repayment only applies to an expense transaction.");
+
+    await expect(
+      runTool(txTools.manageFinanceTransaction, {
+        action: "repay",
+        transactionId: "bill-post",
+        amount: 400_000,
+      }),
+    ).rejects.toThrow("Repaid amount cannot exceed the original expense amount.");
+
+    await expect(
+      runTool(txTools.manageFinanceTransaction, {
+        action: "repay",
+        transactionId: "bill-post",
+        amount: 300_000,
+      }),
+    ).rejects.toThrow("Repaid amount must be less than the original expense amount");
   });
 });
