@@ -1,11 +1,15 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { suggestNextTaskOutputSchema, unstickMeOutputSchema } from "./output-schemas/core";
 import {
+  computeFreeMinutes,
   type EnergyLevel,
+  type FreeMinutesResult,
   loadNextTaskCandidates,
+  loadTodayEvents,
   type NextTaskCandidate,
   pickMainAndLight,
   type TaskIntensity,
@@ -112,9 +116,23 @@ function serializeSuggestedTask(task: NextTaskCandidate | null) {
   };
 }
 
-function buildSuggestNote(hasMain: boolean, hasLight: boolean, intensity: TaskIntensity): string {
+function buildSuggestNote(
+  hasMain: boolean,
+  hasLight: boolean,
+  intensity: TaskIntensity,
+  { freeMinutes, nextEvent }: FreeMinutesResult,
+): string {
   if (!hasMain) {
     return "Không có việc nào đang mở lúc này. Bạn có thể nghỉ ngơi hoặc ghi nhanh một việc nhỏ khi sẵn sàng.";
+  }
+  if (typeof freeMinutes === "number" && freeMinutes < 30 && nextEvent) {
+    const gap =
+      freeMinutes === 0
+        ? `Bạn đang trong lịch "${nextEvent.title}"`
+        : `Còn khoảng ${freeMinutes} phút trước "${nextEvent.title}"`;
+    return hasLight
+      ? `Chỉ gợi ý đúng hai việc này, không liệt kê thêm danh sách. ${gap}, nên đưa phương án nhẹ trước cho vừa khoảng trống, rồi nhắc việc chính để làm sau lịch.`
+      : `Chỉ gợi ý đúng việc chính này, không liệt kê thêm danh sách. ${gap}, nên gợi ý chỉ bắt đầu một bước nhỏ nhẹ nhàng; hiện không có phương án nhẹ phù hợp.`;
   }
   if (hasLight) {
     return intensity === "light"
@@ -152,7 +170,7 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
   return {
     suggestNextTask: tool({
       description:
-        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Optional energy adjusts intensity only without changing the main task.",
+        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Reads today's Calendar: returns free minutes until the next event and the event itself. Optional energy (1) or fewer than 30 free minutes makes intensity light without changing the main task.",
       inputSchema: z.object({
         energy: z
           .number()
@@ -166,25 +184,30 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
       }),
       outputSchema: suggestNextTaskOutputSchema,
       execute: async ({ energy }): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
-        const { candidates, todayStart, todayEnd } = await loadNextTaskCandidates(db, {
-          now: new Date(),
-          timezone,
-        });
+        const now = new Date();
+        const { end: todayEnd } = getDayBoundsInTimezone(now, timezone);
+        const [{ candidates, todayStart }, events] = await Promise.all([
+          loadNextTaskCandidates(db, { now, timezone }),
+          loadTodayEvents(db, { now, todayEnd }),
+        ]);
+        const calendar = computeFreeMinutes(events, now);
         const picked = pickMainAndLight(candidates, {
           todayStart,
           todayEnd,
           energy: toEnergyLevel(energy),
+          freeMinutes: calendar.freeMinutes,
         });
 
         const main = serializeSuggestedTask(picked.main);
         const light = serializeSuggestedTask(picked.light);
-        const note = buildSuggestNote(main !== null, light !== null, picked.intensity);
+        const note = buildSuggestNote(main !== null, light !== null, picked.intensity, calendar);
 
         return {
           main,
           light,
           intensity: picked.intensity,
           note,
+          ...calendar,
         };
       },
     }),

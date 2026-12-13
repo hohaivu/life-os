@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import {
+  type CalendarEventRow,
+  type CalendarEventsDbClient,
+  computeFreeMinutes,
   loadNextTaskCandidates,
+  loadTodayEvents,
   type NextTaskCandidate,
   type NextTaskDbClient,
   type NextTaskDbRow,
@@ -356,6 +360,109 @@ describe("pickMainAndLight", () => {
       todayEnd,
     });
     expect(futureHardVsTodaySoft.main?.id).toBe("soft-urgent-today");
+  });
+});
+
+describe("pickMainAndLight with calendar free minutes", () => {
+  const { start: todayStart, end: todayEnd } = getDayBoundsInTimezone(
+    new Date("2026-12-13T03:00:00.000Z"),
+    "Asia/Ho_Chi_Minh",
+  );
+  const tasks = [
+    makeCandidate({ id: "main", priority: 4, energy: 3, durationMinutes: 60 }),
+    makeCandidate({ id: "light", priority: 1, energy: 1, durationMinutes: 10 }),
+  ];
+
+  it("is light below 30 free minutes, normal at 30 or with no event, and never changes main or light", () => {
+    for (const energy of [1, 2, 3, undefined] as const) {
+      const before = pickMainAndLight(tasks, { todayStart, todayEnd, energy });
+      expect(pickMainAndLight(tasks, { todayStart, todayEnd, energy, freeMinutes: null })).toEqual(
+        before,
+      );
+      for (const freeMinutes of [0, 29, 30, 120]) {
+        const res = pickMainAndLight(tasks, { todayStart, todayEnd, energy, freeMinutes });
+        expect(res.main?.id).toBe("main");
+        expect(res.light?.id).toBe("light");
+        expect(res.intensity).toBe(energy === 1 || freeMinutes < 30 ? "light" : "normal");
+      }
+    }
+  });
+});
+
+describe("computeFreeMinutes", () => {
+  const now = new Date("2026-12-13T03:00:00.000Z");
+  const event = (id: string, start: string, end: string | null): CalendarEventRow => ({
+    id,
+    title: `Event ${id}`,
+    timeBlockStart: new Date(start),
+    timeBlockEnd: end ? new Date(end) : null,
+  });
+
+  it("returns 0 and the current event while now is inside an event", () => {
+    expect(
+      computeFreeMinutes(
+        [
+          event("later", "2026-12-13T03:10:00.000Z", "2026-12-13T03:30:00.000Z"),
+          event("now", "2026-12-13T02:30:00.000Z", "2026-12-13T03:30:00.000Z"),
+        ],
+        now,
+      ),
+    ).toEqual({
+      freeMinutes: 0,
+      nextEvent: { id: "now", title: "Event now", startsAt: "2026-12-13T02:30:00.000Z" },
+    });
+  });
+
+  it("returns whole minutes until the earliest upcoming event and ignores ended events", () => {
+    const res = computeFreeMinutes(
+      [
+        event("ended", "2026-12-13T02:00:00.000Z", "2026-12-13T02:59:00.000Z"),
+        event("far", "2026-12-13T05:00:00.000Z", null),
+        event("soon", "2026-12-13T03:20:30.000Z", "2026-12-13T04:00:00.000Z"),
+      ],
+      now,
+    );
+    expect(res.freeMinutes).toBe(20);
+    expect(res.nextEvent?.id).toBe("soon");
+  });
+
+  it("returns null when no event is left and 0 for a zero-length event starting now", () => {
+    expect(computeFreeMinutes([], now)).toEqual({ freeMinutes: null, nextEvent: null });
+    expect(
+      computeFreeMinutes(
+        [event("ended", "2026-12-13T02:00:00.000Z", "2026-12-13T02:30:00.000Z")],
+        now,
+      ),
+    ).toEqual({ freeMinutes: null, nextEvent: null });
+    expect(
+      computeFreeMinutes([event("point", "2026-12-13T03:00:00.000Z", null)], now).freeMinutes,
+    ).toBe(0);
+  });
+});
+
+describe("loadTodayEvents", () => {
+  it("queries only active/inbox events with a time block left today", async () => {
+    const now = new Date("2026-12-13T03:00:00.000Z");
+    const todayEnd = new Date("2026-12-13T16:59:59.999Z");
+    const findMany = vi.fn<CalendarEventsDbClient["item"]["findMany"]>().mockResolvedValue([
+      { id: "ev-1", title: "Họp", timeBlockStart: now, timeBlockEnd: null },
+      { id: "ev-bad", title: "No start", timeBlockStart: null, timeBlockEnd: null },
+    ]);
+
+    const rows = await loadTodayEvents({ item: { findMany } }, { now, todayEnd });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        type: "event",
+        status: { in: ["active", "inbox"] },
+        timeBlockStart: { not: null, lt: todayEnd },
+        OR: [{ timeBlockEnd: { gt: now } }, { timeBlockEnd: null, timeBlockStart: { gte: now } }],
+      },
+      select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true },
+      orderBy: { timeBlockStart: "asc" },
+      take: 20,
+    });
+    expect(rows).toEqual([{ id: "ev-1", title: "Họp", timeBlockStart: now, timeBlockEnd: null }]);
   });
 });
 

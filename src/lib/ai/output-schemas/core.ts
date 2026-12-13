@@ -207,6 +207,8 @@ export const suggestNextTaskOutputSchema = z.object({
   light: suggestedTaskOutputSchema.nullable(),
   intensity: z.enum(["normal", "light"]),
   note: z.string(),
+  freeMinutes: z.number().int().nonnegative().nullable(),
+  nextEvent: z.object({ id: z.string(), title: z.string(), startsAt: z.string() }).nullable(),
 });
 
 const unstickFoundBaseOutputSchema = z.object({

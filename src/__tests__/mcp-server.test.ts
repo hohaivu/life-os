@@ -345,9 +345,9 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     const resourcesRes = await POST(
       makeJsonRpcPost({ id: 4, method: "resources/list", params: {} }),
     );
-    expect((await resourcesRes.json()).result.resources).toHaveLength(4);
+    expect((await resourcesRes.json()).result.resources).toHaveLength(6);
     const promptsRes = await POST(makeJsonRpcPost({ id: 5, method: "prompts/list", params: {} }));
-    expect((await promptsRes.json()).result.prompts).toHaveLength(4);
+    expect((await promptsRes.json()).result.prompts).toHaveLength(6);
   });
 
   it("returns structuredContent equal to the parsed text for object results", async () => {
@@ -375,38 +375,145 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.structuredContent).toEqual(JSON.parse(json.result.content[0].text));
   });
 
-  it("lists all 4 resources via resources/list", async () => {
+  it("lists all 6 resources via resources/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 3, method: "resources/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const uris = (json.result.resources as Array<{ uri: string }>).map((r) => r.uri);
-    expect(uris).toHaveLength(4);
+    expect(uris).toHaveLength(6);
     expect(uris).toEqual(
       expect.arrayContaining([
         "lifeos://context/today",
         "lifeos://finance/summary",
         "lifeos://actions/pending",
         "lifeos://domains",
+        "lifeos://context/now",
+        "lifeos://goals/north-star",
       ]),
     );
   });
 
-  it("lists all 4 prompts via prompts/list", async () => {
+  it("lists all 6 prompts via prompts/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 4, method: "prompts/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const promptNames = (json.result.prompts as Array<{ name: string }>).map((p) => p.name);
-    expect(promptNames).toHaveLength(4);
+    expect(promptNames).toHaveLength(6);
     expect(promptNames).toEqual(
       expect.arrayContaining([
         "morning_briefing",
         "evening_checkin",
         "goal_breakdown",
         "procrastination_rescue",
+        "weekly_retrospective",
+        "soft_decline_or_catchup",
       ]),
     );
+  });
+
+  it("reads lifeos://context/now with time, timezone and the calendar-aware suggestion", async () => {
+    mockDb.item.findMany.mockResolvedValue([]);
+    const res = await POST(
+      makeJsonRpcPost({ id: 5, method: "resources/read", params: { uri: "lifeos://context/now" } }),
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.result.contents[0].mimeType).toBe("application/json");
+    const payload = JSON.parse(json.result.contents[0].text);
+    expect(payload).toMatchObject({
+      timezone: "Asia/Ho_Chi_Minh",
+      main: null,
+      light: null,
+      intensity: "normal",
+      freeMinutes: null,
+      nextEvent: null,
+    });
+    expect(Number.isNaN(Date.parse(payload.now))).toBe(false);
+  });
+
+  it("reads lifeos://goals/north-star: top 3 goals and the projects in their domains", async () => {
+    const goal = (id: string, key: string, priority: number) => ({
+      id,
+      title: `Goal ${id}`,
+      content: null,
+      domain: { key, name: key },
+      project: null,
+      priority,
+      dueDate: null,
+    });
+    const project = (id: string, key: string) => ({
+      id,
+      name: `Project ${id}`,
+      description: null,
+      domain: { key, name: key },
+      status: "active",
+      progress: 0,
+      _count: { items: 0 },
+      targetDate: null,
+    });
+    mockDb.project.findMany.mockResolvedValueOnce([
+      project("p-work", "work"),
+      project("p-finance", "finance"),
+    ]);
+    // Already ordered priority desc by the query
+    mockDb.item.findMany.mockResolvedValueOnce([
+      goal("g1", "work", 4),
+      goal("g2", "life", 3),
+      goal("g3", "work", 2),
+      goal("g4", "finance", 1),
+    ]);
+
+    const res = await POST(
+      makeJsonRpcPost({
+        id: 6,
+        method: "resources/read",
+        params: { uri: "lifeos://goals/north-star" },
+      }),
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.result.contents[0].mimeType).toBe("application/json");
+    const payload = JSON.parse(json.result.contents[0].text);
+    expect(payload.goals.map((g: { id: string }) => g.id)).toEqual(["g1", "g2", "g3"]);
+    expect(payload.projects.map((p: { id: string }) => p.id)).toEqual(["p-work"]);
+    expect(mockDb.item.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { type: "goal", status: "active" },
+        orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
+      }),
+    );
+  });
+
+  it("returns weekly_retrospective and soft_decline_or_catchup naming only registered tools", async () => {
+    // Backticked action and argument names, not tools
+    const nonToolNames = new Set(["list", "dateFrom", "dateTo", "log_contact"]);
+    const texts: string[] = [];
+    for (const [id, name, args] of [
+      [7, "weekly_retrospective", {}],
+      [8, "soft_decline_or_catchup", { person: "chị Lan", situation: "lỡ hẹn cà phê" }],
+    ] as const) {
+      const res = await POST(
+        makeJsonRpcPost({ id, method: "prompts/get", params: { name, arguments: args } }),
+      );
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      texts.push(json.result.messages[0].content.text);
+    }
+
+    expect(texts[0]).toContain("saveUserMemory");
+    expect(texts[1]).toContain("chị Lan");
+    expect(texts[1]).toContain("lỡ hẹn cà phê");
+    for (const text of texts) {
+      const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+      expect(named.length).toBeGreaterThan(0);
+      for (const toolName of named.filter((n) => !nonToolNames.has(n))) {
+        expect(Object.keys(MCP_TOOL_ANNOTATIONS)).toContain(toolName);
+      }
+    }
   });
 
   it("executes tools/call listPendingActions cleanly", async () => {

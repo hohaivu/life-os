@@ -284,7 +284,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     registerManagerTool(server, toolName, managerTool as unknown as ManagerToolLike);
   }
 
-  // Register 4 MCP Resources
+  // Register 6 MCP Resources
   server.registerResource(
     "today-context",
     "lifeos://context/today",
@@ -350,7 +350,57 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     async (uri) => formatResourceJsonResult(uri, await queryDomains()),
   );
 
-  // Register 4 MCP Prompts
+  server.registerResource(
+    "now-context",
+    "lifeos://context/now",
+    {
+      title: "What To Do Now",
+      description:
+        "Current time, timezone, one main task and one light option, free minutes until the next calendar event, and that event.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const executeSuggest = managerTools.suggestNextTask.execute;
+      if (!executeSuggest) {
+        throw new Error("suggestNextTask tool handler is unavailable.");
+      }
+      const suggestion = await executeSuggest(
+        {},
+        {
+          toolCallId: "resource:context/now",
+          messages: [],
+          context: {},
+        },
+      );
+      return formatResourceJsonResult(uri, {
+        now: new Date().toISOString(),
+        timezone: opts.timezone,
+        ...suggestion,
+      });
+    },
+  );
+
+  server.registerResource(
+    "north-star",
+    "lifeos://goals/north-star",
+    {
+      title: "North-Star Goals",
+      description:
+        "Top 3 active goals by priority and the active projects in those goals' domains.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const { goals, projects } = await queryGoalsAndProjects();
+      const topGoals = goals.slice(0, 3);
+      const goalDomains = new Set(topGoals.map((goal) => goal.domain).filter(Boolean));
+      return formatResourceJsonResult(uri, {
+        goals: topGoals,
+        projects: projects.filter((project) => goalDomains.has(project.domain)),
+      });
+    },
+  );
+
+  // Register 6 MCP Prompts
   server.registerPrompt(
     "morning_briefing",
     {
@@ -418,6 +468,48 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         `1. Call \`unstickMe\` with \`query: "${task}"\` (or \`itemId\` if known) without guessing a \`reason\` first.`,
         "2. Ask at most one short question using the options returned (never ask why I was away, and never mention days-late or total backlog counts).",
         "3. Once I share the obstacle, call `unstickMe` again with the matching `reason` and return one tiny first step with its timebox. Never archive or reschedule without confirmation.",
+      ]),
+  );
+
+  server.registerPrompt(
+    "weekly_retrospective",
+    {
+      title: "Weekly Retrospective",
+      description:
+        "Look back at the last 7 days: name wins first, then suggest at most 3 small changes for next week.",
+    },
+    () =>
+      buildUserPromptMessage([
+        "Guide me through a gentle retrospective of the last 7 days in Life OS.",
+        "1. Read the week with `getTodayContext`, `manageJournal` (action `list` with `dateFrom`/`dateTo` covering the last 7 days), `manageHabit` (action `list`), and `getFinanceSummary`.",
+        "2. Name my wins first: finished tasks, habit streaks, journal moments, and spending that stayed on plan.",
+        "3. No guilt: never mention days-late or total backlog counts, and never ask why I missed something.",
+        "4. Suggest at most 3 small, concrete changes for next week.",
+        "5. Only after I agree with an insight, save it with `saveUserMemory`.",
+      ]),
+  );
+
+  server.registerPrompt(
+    "soft_decline_or_catchup",
+    {
+      title: "Soft Decline or Catch-up",
+      description:
+        "Draft one short, warm Vietnamese message to softly decline or propose a catch-up with a person. Never sends anything.",
+      argsSchema: z.object({
+        person: z.string().min(1).describe("The person to message"),
+        situation: z
+          .string()
+          .optional()
+          .describe("Optional context, e.g. an invitation to decline or a promise running late"),
+      }),
+    },
+    ({ person, situation }) =>
+      buildUserPromptMessage([
+        `Help me write to ${person}${situation ? ` about: "${situation}"` : ""}.`,
+        `1. Call \`manageContact\` (action \`list\`) to see my relationship cadence and any overdue follow-up with ${person}, and \`searchItems\` for tasks I promised to ${person}.`,
+        "2. Draft exactly one short, warm Vietnamese message with the right pronouns and no over-apology. It either declines softly or proposes a catch-up, whichever fits.",
+        "3. Never send anything yourself; I send it.",
+        "4. After I say I sent it, offer to record it with `manageContact` action `log_contact`.",
       ]),
   );
 

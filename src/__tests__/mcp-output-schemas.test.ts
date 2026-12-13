@@ -19,6 +19,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
+import { suggestNextTaskOutputSchema } from "@/lib/ai/output-schemas/core";
 import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { POST } from "@/routes/api/mcp";
 
@@ -310,6 +311,41 @@ describe("MCP output schemas and structuredContent", () => {
       expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
     },
   );
+
+  it("returns suggestNextTask with calendar fields matching its outputSchema", async () => {
+    const eventStart = new Date(Date.now() + 20 * 60_000 + 30_000);
+    mockDb.item.findMany.mockImplementation(async (args: { where: { type: string } }) =>
+      args.where.type === "event"
+        ? [{ id: "ev-1", title: "Họp nhóm", timeBlockStart: eventStart, timeBlockEnd: null }]
+        : [
+            {
+              id: "task-1",
+              title: "Call the bank",
+              dueDate: T1,
+              priority: 2,
+              energy: 2,
+              durationMinutes: 30,
+              rescheduleCount: 0,
+              commitment: "commit",
+              hardDeadline: false,
+              promisedTo: null,
+              domain: LIFE,
+            },
+          ],
+    );
+    const result = await rpc(30, "tools/call", { name: "suggestNextTask", arguments: {} });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = suggestNextTaskOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed.freeMinutes).toBe(20);
+    expect(parsed.nextEvent).toEqual({
+      id: "ev-1",
+      title: "Họp nhóm",
+      startsAt: eventStart.toISOString(),
+    });
+    expect(parsed.intensity).toBe("light");
+  });
 
   it("returns a thrown tool error as isError text without structuredContent", async () => {
     mockDb.item.findUnique.mockResolvedValue(null);
