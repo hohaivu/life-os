@@ -23,7 +23,10 @@ export function BedtimeSetting() {
     <div className="border-b border-border">
       <div className="flex items-center justify-between gap-4 py-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <label htmlFor="bedtime-enabled" className="cursor-pointer text-sm font-medium text-foreground">
+          <label
+            htmlFor="bedtime-enabled"
+            className="cursor-pointer text-sm font-medium text-foreground"
+          >
             Giờ đi ngủ
           </label>
           <span className="text-xs leading-[1.5] text-muted-foreground">

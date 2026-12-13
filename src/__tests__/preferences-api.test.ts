@@ -179,7 +179,11 @@ describe("/api/preferences bedtime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedRowValue = JSON.stringify({ currency: "VND" });
-    mockRequireAuth.mockResolvedValue({ userId: "user-1", twoFactorVerified: true, via: "session" });
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
     mockDb.setting.findUnique.mockImplementation(async () =>
       storedRowValue ? { id: "prefs-user-1", value: storedRowValue } : null,
     );
