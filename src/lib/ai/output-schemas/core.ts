@@ -241,3 +241,23 @@ export const unstickMeOutputSchema = z.union([
     }),
   }),
 ]);
+
+// MCP-native `listPendingActions` (src/lib/mcp/server.ts queryPendingActions).
+export const listPendingActionsOutputSchema = z.object({
+  count: z.number(),
+  note: z.string(),
+  actions: z.array(
+    z.object({
+      id: z.string(),
+      source: z.string(),
+      actionType: z.string(),
+      summary: z.string(),
+      payload: z.json(), // PendingAction.payload is a Prisma Json column
+      status: z.string(),
+      expiresAt: z.string().nullable(),
+      resolvedAt: z.string().nullable(),
+      resolvedBy: z.string().nullable(),
+      createdAt: z.string().nullable(),
+    }),
+  ),
+});

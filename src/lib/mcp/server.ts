@@ -1,6 +1,9 @@
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { ToolExecutionOptions } from "ai";
 import { z } from "zod";
+import { listPendingActionsOutputSchema } from "@/lib/ai/output-schemas/core";
+import { getFinanceSummaryOutputSchema } from "@/lib/ai/output-schemas/finance";
+import { listGoalsAndProjectsOutputSchema } from "@/lib/ai/output-schemas/life";
 import { buildManagerTools } from "@/lib/ai/tools";
 import { DOMAINS, type DomainKey } from "@/lib/constants";
 import { toIsoOrNull } from "@/lib/dates";
@@ -85,7 +88,7 @@ async function queryPendingActions(
     status?: "pending" | "approved" | "rejected";
     limit?: number;
   } = {},
-) {
+): Promise<z.infer<typeof listPendingActionsOutputSchema>> {
   const limit = opts.limit ?? 20;
   const actions = await db.pendingAction.findMany({
     where: pendingActionListWhere(opts.status),
@@ -101,7 +104,7 @@ async function queryPendingActions(
       source: action.source,
       actionType: action.actionType,
       summary: action.summary,
-      payload: action.payload,
+      payload: action.payload as z.infer<ReturnType<typeof z.json>>, // type-only: Prisma JsonObject allows undefined values that never come from the DB
       status: action.status,
       expiresAt: toIsoOrNull(action.expiresAt),
       resolvedAt: toIsoOrNull(action.resolvedAt),
@@ -111,7 +114,9 @@ async function queryPendingActions(
   };
 }
 
-async function queryGoalsAndProjects(domainKey?: DomainKey) {
+async function queryGoalsAndProjects(
+  domainKey?: DomainKey,
+): Promise<z.infer<typeof listGoalsAndProjectsOutputSchema>> {
   const domainFilter =
     domainKey !== undefined ? { domainId: await requireCanonicalDomainId(domainKey) } : {};
 
@@ -258,9 +263,11 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
             .optional()
             .describe("Target month in YYYY-MM format; defaults to current month"),
         }),
+        outputSchema: getFinanceSummaryOutputSchema,
       },
-      wrapJsonTool(({ month }: { month?: string }) =>
-        getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
+      wrapJsonTool(
+        ({ month }: { month?: string }): Promise<z.infer<typeof getFinanceSummaryOutputSchema>> =>
+          getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
       ),
     );
   }
@@ -276,6 +283,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
           status: PENDING_STATUS_ENUM.optional(),
           limit: z.number().int().min(1).max(50).optional(),
         }),
+        outputSchema: listPendingActionsOutputSchema,
       },
       wrapJsonTool(
         ({ status, limit }: { status?: "pending" | "approved" | "rejected"; limit?: number }) =>
@@ -294,6 +302,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         inputSchema: z.object({
           domainKey: CANONICAL_DOMAIN_ENUM.optional(),
         }),
+        outputSchema: listGoalsAndProjectsOutputSchema,
       },
       wrapJsonTool(({ domainKey }: { domainKey?: DomainKey }) => queryGoalsAndProjects(domainKey)),
     );
