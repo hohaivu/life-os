@@ -12,7 +12,7 @@ import type {
 } from "@prisma/client";
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
-import type { BackupPayloadInput } from "@/lib/validators";
+import type { BackupPayloadInput } from "@/lib/backup-schema";
 
 export type { DomainKey, ItemType, ItemStatus, ItemTypeMeta };
 export type BackupPayload = BackupPayloadInput;
