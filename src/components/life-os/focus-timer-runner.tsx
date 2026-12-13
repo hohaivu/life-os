@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getErrorMessage } from "@/lib/api";
 import { qk, useFocusToday, useItems, useRecordFocusSession, useToggleHabit } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { useLifeOS } from "@/store/life-os";
@@ -49,12 +48,21 @@ export function FocusTimerRunner() {
 
       if (cur.mode === "focus" || cur.mode === "custom") {
         const elapsedMins = Math.round(cur.durationSeconds / 60);
-        const sessionsToday =
-          (queryClient.getQueryData<FocusTodayDTO>(qk.focusToday)?.sessions ?? 0) + 1;
-        recordFocus.mutate(
-          { itemId: cur.selectedItemId || null, durationMinutes: elapsedMins },
-          { onError: (e) => notify.error(getErrorMessage(e, "Could not save focus session")) },
-        );
+        // The server count includes other tabs and devices; the cache is only a fallback.
+        const sessionsToday = recordFocus
+          .mutateAsync({ itemId: cur.selectedItemId || null, durationMinutes: elapsedMins })
+          .then(
+            (totals) => totals.sessions,
+            () => {
+              notify.error(
+                "Focus session not confirmed",
+                "The timer finished, but the session may not be in Today's totals. Reconnect, then check Today's totals on Focus.",
+              );
+              // Re-read totals now, and again on reconnect, so Focus shows what the server has.
+              void queryClient.invalidateQueries({ queryKey: qk.focusToday });
+              return (queryClient.getQueryData<FocusTodayDTO>(qk.focusToday)?.sessions ?? 0) + 1;
+            },
+          );
 
         if (cur.selectedItemType === "habit" && cur.selectedItemId) {
           toggleHabit.mutate({ id: cur.selectedItemId });
@@ -73,7 +81,13 @@ export function FocusTimerRunner() {
           notify.success(`Focus complete! ${elapsedMins} min`, "Take a short break.");
         }
 
-        setTimeout(() => switchFocusMode(sessionsToday % 4 === 0 ? "long" : "short"), 800);
+        const pause = new Promise((resolve) => setTimeout(resolve, 800));
+        void Promise.all([sessionsToday, pause]).then(([n]) => {
+          // Leave the timer alone if the owner moved on while the save was in flight.
+          const now = useLifeOS.getState().focusTimer;
+          if (now.mode !== cur.mode || now.running || now.remainingSeconds !== 0) return;
+          switchFocusMode(n % 4 === 0 ? "long" : "short");
+        });
       } else {
         notify.success("Break over — back to focus!", "You've got this.");
         setTimeout(() => switchFocusMode("focus"), 800);

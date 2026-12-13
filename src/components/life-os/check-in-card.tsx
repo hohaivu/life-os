@@ -2,10 +2,13 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { getErrorMessage } from "@/lib/api";
 import { useRecordCheckIn, useTodayCheckIn } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { useLifeOS } from "@/store/life-os";
+import { Button } from "@/components/ui/button";
 import { Icon } from "./icon";
 
 const VALENCE = [
@@ -22,18 +25,33 @@ const ENERGY = [
   { value: 3, label: "Strong", color: "#10b981" },
 ];
 
-const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
-
 export function CheckInCard() {
   const today = useTodayCheckIn();
   const record = useRecordCheckIn();
-  const [valence, setValence] = useState<number | null>(null);
+  const timezone = useLifeOS((s) => s.timezone);
+  // The mood draft belongs to the local day it was picked on, so a card left open
+  // past midnight never sends yesterday's mood with today's energy.
+  const [draft, setDraft] = useState<{ day: string; valence: number } | null>(null);
+  const dayKey = () => formatDateKeyInTimezone(new Date(), timezone);
+  const valence = draft?.day === dayKey() ? draft.valence : null;
 
   // Never flash the form for a day that is already checked in.
   if (today.isPending) return null;
 
+  // Only a successful answer can confirm there is no check-in yet today.
+  if (!today.data) {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-border/60 p-4 text-sm text-muted-foreground">
+        <span>Couldn&apos;t load today&apos;s check-in.</span>
+        <Button size="sm" variant="outline" onClick={() => void today.refetch()}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
   const saving = record.isPending ? record.variables?.energy : null;
-  const checkIn = today.data?.checkIn;
+  const checkIn = today.data.checkIn;
   if (checkIn) {
     const mood = VALENCE.find((v) => v.value === checkIn.valence);
     const energy = ENERGY.find((e) => e.value === checkIn.energy);
@@ -63,7 +81,8 @@ export function CheckInCard() {
 
   async function save(energy: number) {
     try {
-      await record.mutateAsync({ energy, valence });
+      const mood = draft?.day === dayKey() ? draft.valence : null;
+      await record.mutateAsync({ energy, valence: mood });
       notify.success("Check-in saved");
     } catch (err) {
       notify.error(getErrorMessage(err, "Could not save check-in"));
@@ -82,11 +101,13 @@ export function CheckInCard() {
           <motion.button
             key={m.value}
             type="button"
-            aria-label={`Mood ${signed(m.value)}`}
+            aria-label={`${m.label} mood`}
             aria-pressed={valence === m.value}
             whileHover={{ scale: 1.15 }}
             whileTap={{ scale: 0.9 }}
-            onClick={() => setValence(valence === m.value ? null : m.value)}
+            onClick={() =>
+              setDraft(valence === m.value ? null : { day: dayKey(), valence: m.value })
+            }
             className={cn(
               "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 transition-all",
               valence === m.value

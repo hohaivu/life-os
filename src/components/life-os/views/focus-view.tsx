@@ -68,7 +68,10 @@ export function FocusView() {
     selectedItemType,
     soundEnabled,
   } = focusTimer;
-  const { sessions, minutes } = useFocusToday().data ?? { sessions: 0, minutes: 0 };
+  const focusToday = useFocusToday();
+  // No server answer yet (loading or failed) is shown as "–", never as a confirmed zero.
+  const totals = focusToday.data;
+  const sessions = totals?.sessions ?? 0;
 
   function toggleSound() {
     const v = !soundEnabled;
@@ -314,13 +317,15 @@ export function FocusView() {
           <SectionCard title="Today" icon="Flame">
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-amber-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-amber-500">{sessions}</div>
+                <div className="text-3xl font-bold text-amber-500">{totals ? sessions : "–"}</div>
                 <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
                   sessions
                 </div>
               </div>
               <div className="rounded-xl bg-emerald-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-emerald-500">{minutes}</div>
+                <div className="text-3xl font-bold text-emerald-500">
+                  {totals ? totals.minutes : "–"}
+                </div>
                 <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
                   focus minutes
                 </div>
@@ -342,6 +347,14 @@ export function FocusView() {
                 {sessions > 8 && (
                   <span className="text-sm text-muted-foreground">+{sessions - 8}</span>
                 )}
+              </div>
+            )}
+            {focusToday.isError && (
+              <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>Couldn&apos;t load today&apos;s totals.</span>
+                <Button size="sm" variant="outline" onClick={() => void focusToday.refetch()}>
+                  Retry
+                </Button>
               </div>
             )}
           </SectionCard>

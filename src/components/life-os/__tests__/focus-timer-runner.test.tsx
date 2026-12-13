@@ -7,14 +7,14 @@ import { notify } from "@/lib/toast";
 import { FOCUS_PRESETS, useLifeOS, type FocusMode } from "@/store/life-os";
 import { FocusTimerRunner } from "../focus-timer-runner";
 
-const recordMutate = vi.fn();
+const recordMutate = vi.fn<(body: unknown) => Promise<{ sessions: number; minutes: number }>>();
 const toggleMutate = vi.fn();
 
 vi.mock("@/lib/hooks", () => ({
   qk: { focusToday: ["focus", "today"] },
   useFocusToday: () => ({}),
   useItems: () => ({ data: { items: [{ id: "habit-1", title: "Read" }] } }),
-  useRecordFocusSession: () => ({ mutate: recordMutate }),
+  useRecordFocusSession: () => ({ mutateAsync: recordMutate }),
   useToggleHabit: () => ({ mutate: toggleMutate }),
 }));
 
@@ -55,19 +55,20 @@ function renderRunner(sessionsToday?: number) {
   );
 }
 
-function finishSession() {
-  act(() => {
-    vi.advanceTimersByTime(1000);
+async function finishSession() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
   });
-  act(() => {
-    vi.advanceTimersByTime(800);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(800);
   });
 }
 
-describe("FocusTimerRunner", () => {
+describe("FocusTimerRunner", async () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    recordMutate.mockResolvedValue({ sessions: 1, minutes: 25 });
     localStorage.clear();
   });
 
@@ -77,47 +78,64 @@ describe("FocusTimerRunner", () => {
     useLifeOS.setState({ focusTimer: initialTimer });
   });
 
-  it("records one session on focus completion and writes no day key to localStorage", () => {
+  it("records one session on focus completion and writes no day key to localStorage", async () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     startAtLastSecond("focus", { id: "task-1", type: "task" });
     renderRunner(0);
-    finishSession();
+    await finishSession();
 
     expect(recordMutate).toHaveBeenCalledTimes(1);
-    expect(recordMutate).toHaveBeenCalledWith(
-      { itemId: "task-1", durationMinutes: 25 },
-      expect.objectContaining({ onError: expect.any(Function) }),
-    );
+    expect(recordMutate).toHaveBeenCalledWith({ itemId: "task-1", durationMinutes: 25 });
     expect(setItem.mock.calls.some(([key]) => key.startsWith("lifeos-focus-2"))).toBe(false);
     expect(useLifeOS.getState().focusTimer.mode).toBe("short");
     setItem.mockRestore();
   });
 
-  it("records nothing when a short break completes and switches back to focus", () => {
+  it("records nothing when a short break completes and switches back to focus", async () => {
     startAtLastSecond("short");
     renderRunner(0);
-    finishSession();
+    await finishSession();
 
     expect(recordMutate).not.toHaveBeenCalled();
     expect(useLifeOS.getState().focusTimer.mode).toBe("focus");
   });
 
-  it("starts a long break when this is the 4th session of the day", () => {
+  it("starts a long break when the server counts this as the 4th session", async () => {
+    // Another tab recorded a session, so this tab's cache (2) is stale.
+    recordMutate.mockResolvedValue({ sessions: 4, minutes: 100 });
     startAtLastSecond("focus");
-    renderRunner(3);
-    finishSession();
+    renderRunner(2);
+    await finishSession();
 
-    expect(recordMutate).toHaveBeenCalledWith(
-      { itemId: null, durationMinutes: 25 },
-      expect.anything(),
-    );
+    expect(recordMutate).toHaveBeenCalledWith({ itemId: null, durationMinutes: 25 });
     expect(useLifeOS.getState().focusTimer.mode).toBe("long");
   });
 
-  it("still logs a selected habit", () => {
+  it("falls back to the cached count when saving fails", async () => {
+    recordMutate.mockRejectedValue(new Error("offline"));
+    startAtLastSecond("focus");
+    renderRunner(3);
+    await finishSession();
+
+    expect(useLifeOS.getState().focusTimer.mode).toBe("long");
+  });
+
+  it("does not override a mode the owner picked while the save was in flight", async () => {
+    let resolve!: (v: { sessions: number; minutes: number }) => void;
+    recordMutate.mockReturnValue(new Promise((r) => (resolve = r)));
+    startAtLastSecond("focus");
+    renderRunner(0);
+    await finishSession();
+    act(() => useLifeOS.getState().switchFocusMode("custom", 10));
+    await act(async () => resolve({ sessions: 4, minutes: 100 }));
+
+    expect(useLifeOS.getState().focusTimer.mode).toBe("custom");
+  });
+
+  it("still logs a selected habit", async () => {
     startAtLastSecond("focus", { id: "habit-1", type: "habit" });
     renderRunner(0);
-    finishSession();
+    await finishSession();
 
     expect(toggleMutate).toHaveBeenCalledWith({ id: "habit-1" });
     expect(notify.success).toHaveBeenCalledWith(
@@ -126,15 +144,16 @@ describe("FocusTimerRunner", () => {
     );
   });
 
-  it("shows an error toast when saving fails and still starts the break", () => {
-    recordMutate.mockImplementation((_body, opts: { onError: (e: unknown) => void }) =>
-      opts.onError(new Error("offline")),
-    );
+  it("names the unconfirmed session in the toast when saving fails and still starts the break", async () => {
+    recordMutate.mockRejectedValue(new Error("Failed to fetch"));
     startAtLastSecond("focus");
     renderRunner(0);
-    finishSession();
+    await finishSession();
 
-    expect(notify.error).toHaveBeenCalledWith("offline");
+    expect(notify.error).toHaveBeenCalledWith(
+      "Focus session not confirmed",
+      expect.stringContaining("check Today's totals on Focus"),
+    );
     expect(useLifeOS.getState().focusTimer.mode).toBe("short");
   });
 });

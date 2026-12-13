@@ -4,14 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CheckInDTO } from "@/types/life-os";
 import { notify } from "@/lib/toast";
+import { useLifeOS } from "@/store/life-os";
 import { CheckInCard } from "../check-in-card";
 
 const todayMock = vi.fn<() => { isPending: boolean; data?: { checkIn: CheckInDTO | null } }>();
+const refetch = vi.fn();
 const mutateAsync = vi.fn();
 
 // No useCreateReview here: a Review write from the card would throw.
 vi.mock("@/lib/hooks", () => ({
-  useTodayCheckIn: () => todayMock(),
+  useTodayCheckIn: () => ({ ...todayMock(), refetch }),
   useRecordCheckIn: () => ({ mutateAsync, isPending: false, variables: undefined }),
 }));
 
@@ -26,7 +28,10 @@ describe("CheckInCard", () => {
     mutateAsync.mockResolvedValue({ checkIn: null });
   });
 
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("renders nothing while today's check-in is loading", () => {
     todayMock.mockReturnValue({ isPending: true });
@@ -48,8 +53,8 @@ describe("CheckInCard", () => {
 
   it("sends the selected mood with the energy tap", async () => {
     render(<CheckInCard />);
-    fireEvent.click(screen.getByRole("button", { name: "Mood +1" }));
-    expect(screen.getByRole("button", { name: "Mood +1" }).getAttribute("aria-pressed")).toBe(
+    fireEvent.click(screen.getByRole("button", { name: "Good mood" }));
+    expect(screen.getByRole("button", { name: "Good mood" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
     fireEvent.click(screen.getByRole("button", { name: "Energy Strong" }));
@@ -59,7 +64,7 @@ describe("CheckInCard", () => {
 
   it("tapping the selected mood again clears it", async () => {
     render(<CheckInCard />);
-    const mood = screen.getByRole("button", { name: "Mood -2" });
+    const mood = screen.getByRole("button", { name: "Low mood" });
     fireEvent.click(mood);
     fireEvent.click(mood);
     expect(mood.getAttribute("aria-pressed")).toBe("false");
@@ -88,5 +93,28 @@ describe("CheckInCard", () => {
 
     await waitFor(() => expect(notify.error).toHaveBeenCalledWith("boom"));
     expect(screen.getAllByRole("button", { name: /^Energy / })).toHaveLength(3);
+  });
+
+  it("drops a mood picked on a previous local day when energy is tapped after midnight", async () => {
+    useLifeOS.setState({ timezone: "UTC" });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T23:59:00.000Z"));
+    render(<CheckInCard />);
+    fireEvent.click(screen.getByRole("button", { name: "Good mood" }));
+
+    vi.setSystemTime(new Date("2026-12-14T00:01:00.000Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Energy Low" }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ energy: 1, valence: null }));
+  });
+
+  it("shows a load error with Retry instead of the form when today's check-in fails to load", () => {
+    todayMock.mockReturnValue({ isPending: false, data: undefined });
+    render(<CheckInCard />);
+
+    screen.getByText("Couldn't load today's check-in.");
+    expect(screen.queryByRole("button", { name: /^Energy / })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
