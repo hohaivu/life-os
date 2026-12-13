@@ -1,5 +1,5 @@
 import { McpServer, type StandardSchemaWithJSON } from "@modelcontextprotocol/server";
-import type { ToolExecutionOptions } from "ai";
+import { type ToolExecutionOptions, tool } from "ai";
 import { z } from "zod";
 import { listPendingActionsOutputSchema } from "@/lib/ai/output-schemas/core";
 import { getFinanceSummaryOutputSchema } from "@/lib/ai/output-schemas/finance";
@@ -241,71 +241,47 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     timezone: opts.timezone,
   });
 
-  // Register all core manager tools from buildManagerTools without duplicating schemas or handlers
-  for (const [name, managerTool] of Object.entries(managerTools)) {
+  // 3 MCP-native read tools sharing query helpers with resources, registered like the manager tools
+  const nativeTools = {
+    getFinanceSummary: tool({
+      description:
+        "Fetch the monthly finance summary (income, expense, saving, net, fixedMonthly, budgets, subscriptions, installments, savings goals, and accounts) in VND or USD.",
+      inputSchema: z.object({
+        month: z
+          .string()
+          .regex(/^\d{4}-\d{2}$/)
+          .optional()
+          .describe("Target month in YYYY-MM format; defaults to current month"),
+      }),
+      outputSchema: getFinanceSummaryOutputSchema,
+      execute: ({ month }): Promise<z.infer<typeof getFinanceSummaryOutputSchema>> =>
+        getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
+    }),
+    listPendingActions: tool({
+      description:
+        "Read-only list of HITL PendingAction rows (approval or rejection is human-only in the Life OS UI or Slack).",
+      inputSchema: z.object({
+        status: PENDING_STATUS_ENUM.optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      outputSchema: listPendingActionsOutputSchema,
+      execute: ({ status, limit }) => queryPendingActions({ status, limit }),
+    }),
+    listGoalsAndProjects: tool({
+      description:
+        "List active Projects and active goal Items with counts, optionally filtered by canonical domain (life, work, growth, finance).",
+      inputSchema: z.object({
+        domainKey: CANONICAL_DOMAIN_ENUM.optional(),
+      }),
+      outputSchema: listGoalsAndProjectsOutputSchema,
+      execute: ({ domainKey }) => queryGoalsAndProjects(domainKey),
+    }),
+  };
+
+  for (const [name, managerTool] of Object.entries({ ...managerTools, ...nativeTools })) {
     const toolName = name as McpToolName;
     if (!isToolAllowed(toolName, opts.scope)) continue;
     registerManagerTool(server, toolName, managerTool as unknown as ManagerToolLike);
-  }
-
-  // Register 3 additional MCP-native read tools sharing query helpers with resources
-  if (isToolAllowed("getFinanceSummary", opts.scope)) {
-    server.registerTool(
-      "getFinanceSummary",
-      {
-        annotations: MCP_TOOL_ANNOTATIONS.getFinanceSummary,
-        description:
-          "Fetch the monthly finance summary (income, expense, saving, net, fixedMonthly, budgets, subscriptions, installments, savings goals, and accounts) in VND or USD.",
-        inputSchema: z.object({
-          month: z
-            .string()
-            .regex(/^\d{4}-\d{2}$/)
-            .optional()
-            .describe("Target month in YYYY-MM format; defaults to current month"),
-        }),
-        outputSchema: getFinanceSummaryOutputSchema,
-      },
-      wrapJsonTool(
-        ({ month }: { month?: string }): Promise<z.infer<typeof getFinanceSummaryOutputSchema>> =>
-          getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
-      ),
-    );
-  }
-
-  if (isToolAllowed("listPendingActions", opts.scope)) {
-    server.registerTool(
-      "listPendingActions",
-      {
-        annotations: MCP_TOOL_ANNOTATIONS.listPendingActions,
-        description:
-          "Read-only list of HITL PendingAction rows (approval or rejection is human-only in the Life OS UI or Slack).",
-        inputSchema: z.object({
-          status: PENDING_STATUS_ENUM.optional(),
-          limit: z.number().int().min(1).max(50).optional(),
-        }),
-        outputSchema: listPendingActionsOutputSchema,
-      },
-      wrapJsonTool(
-        ({ status, limit }: { status?: "pending" | "approved" | "rejected"; limit?: number }) =>
-          queryPendingActions({ status, limit }),
-      ),
-    );
-  }
-
-  if (isToolAllowed("listGoalsAndProjects", opts.scope)) {
-    server.registerTool(
-      "listGoalsAndProjects",
-      {
-        annotations: MCP_TOOL_ANNOTATIONS.listGoalsAndProjects,
-        description:
-          "List active Projects and active goal Items with counts, optionally filtered by canonical domain (life, work, growth, finance).",
-        inputSchema: z.object({
-          domainKey: CANONICAL_DOMAIN_ENUM.optional(),
-        }),
-        outputSchema: listGoalsAndProjectsOutputSchema,
-      },
-      wrapJsonTool(({ domainKey }: { domainKey?: DomainKey }) => queryGoalsAndProjects(domainKey)),
-    );
   }
 
   // Register 4 MCP Resources

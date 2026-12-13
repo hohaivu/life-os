@@ -2,8 +2,6 @@ import crypto from "node:crypto";
 import { db } from "@/lib/db";
 import type { ApiTokenScope } from "@/lib/validators";
 
-export { API_TOKEN_SCOPES, type ApiTokenScope } from "@/lib/validators";
-
 export interface ApiTokenSummary {
   id: string;
   name: string;
