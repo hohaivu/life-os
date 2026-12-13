@@ -11,6 +11,7 @@ import {
 import { loadSafeToSpend } from "@/lib/services/finance-safe-to-spend";
 import { updateStoredPrefs } from "@/lib/services/preferences";
 import {
+  createFinanceAccountSchema,
   FINANCE_ACCOUNT_TYPE_ENUM,
   FINANCE_CURRENCY_ENUM,
   updatePreferencesSchema,
@@ -18,7 +19,6 @@ import {
 
 export interface BuildSafeToSpendToolsOptions {
   defaultCurrency: "VND" | "USD";
-  timezone: string;
 }
 
 export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
@@ -59,11 +59,7 @@ export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
           "updateSettings",
         ]),
         accountId: z.string().min(1).optional().describe("Existing FinanceAccount ID"),
-        name: z
-          .string()
-          .trim()
-          .min(1)
-          .max(100)
+        name: createFinanceAccountSchema.shape.name
           .optional()
           .describe("Account name (required for createAccount)"),
         type: FINANCE_ACCOUNT_TYPE_ENUM.optional().describe(
@@ -77,26 +73,15 @@ export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
           .optional()
           .describe("Current account balance; updating it advances balanceAsOf to now"),
         currency: FINANCE_CURRENCY_ENUM.optional(),
-        paydayDayOfMonth: z
-          .number()
-          .int()
-          .min(1)
-          .max(31)
-          .nullable()
-          .optional()
-          .describe("Monthly payday day of month (1-31, or null to clear)"),
-        essentialsPerDay: z
-          .number()
-          .min(0)
-          .max(MAX_FINANCE_DECIMAL_AMOUNT)
-          .optional()
-          .describe("Estimated daily essential spending until payday"),
-        minimumBuffer: z
-          .number()
-          .min(0)
-          .max(MAX_FINANCE_DECIMAL_AMOUNT)
-          .optional()
-          .describe("Minimum safety buffer to hold back until payday"),
+        paydayDayOfMonth: updatePreferencesSchema.shape.paydayDayOfMonth.describe(
+          "Monthly payday day of month (1-31, or null to clear)",
+        ),
+        essentialsPerDay: updatePreferencesSchema.shape.essentialsPerDay.describe(
+          "Estimated daily essential spending until payday",
+        ),
+        minimumBuffer: updatePreferencesSchema.shape.minimumBuffer.describe(
+          "Minimum safety buffer to hold back until payday",
+        ),
       }),
       execute: async (args) => {
         switch (args.action) {

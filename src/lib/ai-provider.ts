@@ -1,7 +1,6 @@
 // AI Provider abstraction — supports z-ai-sdk, OpenAI-compatible, and custom endpoints
 import ZAI, { type ChatMessage } from "z-ai-web-dev-sdk";
-import { parseJsonObject } from "@/lib/api";
-import { db } from "@/lib/db";
+import { loadStoredPrefs } from "@/lib/services/preferences";
 import { getUserFromRequest } from "./auth-utils";
 
 export interface AIPrefs {
@@ -32,11 +31,14 @@ export async function getAIPrefs(req: Request): Promise<AIPrefs> {
   const session = await getUserFromRequest(req);
   if (!session) return DEFAULT_PREFS;
 
-  const setting = await db.setting.findUnique({ where: { id: `prefs-${session.userId}` } });
-  if (!setting) return DEFAULT_PREFS;
-
-  const parsed = parseJsonObject<Partial<AIPrefs>>(setting.value);
-  return parsed ? { ...DEFAULT_PREFS, ...parsed } : DEFAULT_PREFS;
+  const prefs = await loadStoredPrefs(session.userId);
+  return {
+    aiEnabled: prefs.aiEnabled,
+    aiProvider: prefs.aiProvider as AIPrefs["aiProvider"],
+    aiApiKey: prefs.aiApiKey,
+    aiBaseUrl: prefs.aiBaseUrl,
+    aiModel: prefs.aiModel,
+  };
 }
 
 export async function aiChatCompletion(prefs: AIPrefs, messages: ChatMessage[]): Promise<string> {

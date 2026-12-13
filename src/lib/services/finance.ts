@@ -27,6 +27,16 @@ import type {
   ItemMetadata,
 } from "@/types/life-os";
 
+export class FinanceServiceError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "FinanceServiceError";
+    this.status = status;
+  }
+}
+
 export type FinanceTransactionLike = {
   id: string;
   kind: string;

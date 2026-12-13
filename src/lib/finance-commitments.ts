@@ -130,7 +130,7 @@ export function defaultInstallmentAmount(total: number, months: number, currency
   return currency.trim().toUpperCase() === "VND" ? Math.round(raw) : roundCurrency(raw);
 }
 
-function parseDateOrNull(value: Date | string | null | undefined): Date | null {
+export function parseDateOrNull(value: Date | string | null | undefined): Date | null {
   if (!value) return null;
   const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -187,6 +187,38 @@ export function installmentState(
     nextDueDate,
     finished,
   };
+}
+
+/**
+ * Count remaining unpaid installment periods whose scheduled due date falls strictly before `before`.
+ */
+export function countInstallmentPeriodsDueBefore(
+  inst: {
+    months: number;
+    paidCount: number;
+    startDate?: Date | string | null;
+    dueDate?: Date | string | null;
+  },
+  before: Date,
+): number {
+  const months = Math.max(0, Math.floor(toFinanceNumber(inst.months)));
+  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
+  const parsedStart = parseDateOrNull(inst.startDate);
+  const fallbackDue = parseDateOrNull(inst.dueDate);
+  let periodsDue = 0;
+
+  for (let j = paidCount; j < months; j++) {
+    const due = parsedStart
+      ? addUtcMonths(parsedStart, j)
+      : fallbackDue
+        ? addUtcMonths(fallbackDue, j - paidCount)
+        : null;
+    if (due && due.getTime() < before.getTime()) {
+      periodsDue++;
+    }
+  }
+
+  return periodsDue;
 }
 
 export interface InstallmentItemFields {

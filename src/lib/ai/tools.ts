@@ -348,7 +348,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     ...buildFinanceTools({ defaultCurrency }),
 
-    ...buildSafeToSpendTools({ defaultCurrency, timezone }),
+    ...buildSafeToSpendTools({ defaultCurrency }),
 
     completeTask: tool({
       description: "Mark a task item as done right away.",

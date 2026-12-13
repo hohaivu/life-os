@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ok, bad, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { FinanceServiceError } from "@/lib/services/finance";
 import { createFinanceAccount, listFinanceAccounts } from "@/lib/services/finance-accounts";
-import { FinanceServiceError } from "@/lib/services/finance-installments";
 
 export const Route = createFileRoute("/api/finance/accounts/")({
   server: {

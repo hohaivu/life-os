@@ -1,7 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { serializeAccount } from "@/lib/services/finance";
-import { FinanceServiceError } from "@/lib/services/finance-installments";
+import { FinanceServiceError, serializeAccount } from "@/lib/services/finance";
 import { createFinanceAccountSchema, updateFinanceAccountSchema } from "@/lib/validators";
 
 export async function listFinanceAccounts() {

@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-  advanceRecurringDate,
-  computeSevenDayConsistency,
-  runScheduler,
-  stepRecurrenceDate,
-} from "@/lib/services/scheduler";
+import { advanceRecurringDate, stepRecurrenceDate } from "@/lib/recurrence";
+import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
 
 describe("scheduler service", () => {
   it("uses date-fns calendar-accurate monthly, weekly, and yearly rollovers", () => {

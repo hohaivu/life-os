@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ok, bad, notFound, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
+import { FinanceServiceError } from "@/lib/services/finance";
 import { deleteFinanceAccount, updateFinanceAccount } from "@/lib/services/finance-accounts";
-import { FinanceServiceError } from "@/lib/services/finance-installments";
 
 function handleAccountServiceError(err: unknown): Response {
   if (err instanceof FinanceServiceError) {

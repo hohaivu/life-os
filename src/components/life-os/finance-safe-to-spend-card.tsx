@@ -8,6 +8,7 @@ import type { SafeToSpendSettings } from "@/types/life-os";
 import type { FinanceQueryState } from "./finance-commitment-shared";
 import { FinanceSafeToSpendSetup, SafeToSpendActionButton } from "./finance-safe-to-spend-setup";
 import { Icon } from "./icon";
+import { SectionCard } from "./layout";
 
 function SafeToSpendBreakdownRow({ label, value }: { label: string; value: string }) {
   return (
@@ -24,11 +25,7 @@ const DEFAULT_SETTINGS: SafeToSpendSettings = {
   minimumBuffer: 0,
 };
 
-export interface FinanceSafeToSpendCardProps {
-  onReviewCommitments?: () => void;
-}
-
-export function FinanceSafeToSpendCard({ onReviewCommitments }: FinanceSafeToSpendCardProps) {
+export function FinanceSafeToSpendCard() {
   const { data, isLoading, isError, refetch } = useSafeToSpend();
   const [setupOpen, setSetupOpen] = useState(false);
 
@@ -39,10 +36,6 @@ export function FinanceSafeToSpendCard({ onReviewCommitments }: FinanceSafeToSpe
   const editorSettings = data?.settings ?? DEFAULT_SETTINGS;
 
   function handleReviewCommitments() {
-    if (onReviewCommitments) {
-      onReviewCommitments();
-      return;
-    }
     if (typeof document !== "undefined") {
       document
         .getElementById("finance-commitments")
@@ -52,9 +45,9 @@ export function FinanceSafeToSpendCard({ onReviewCommitments }: FinanceSafeToSpe
 
   return (
     <>
-      <section
-        aria-label="Chi tiêu linh hoạt"
-        className="rounded-xl border border-border bg-card p-4 sm:p-6"
+      <SectionCard
+        ariaLabel="Chi tiêu linh hoạt"
+        className="rounded-xl border-border bg-card p-4 backdrop-blur-none sm:p-6"
       >
         <p className="text-xs font-medium text-muted-foreground">Chi tiêu linh hoạt</p>
 
@@ -148,7 +141,7 @@ export function FinanceSafeToSpendCard({ onReviewCommitments }: FinanceSafeToSpe
             )}
           </>
         )}
-      </section>
+      </SectionCard>
 
       <FinanceSafeToSpendSetup
         open={setupOpen}

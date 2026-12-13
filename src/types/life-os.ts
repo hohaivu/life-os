@@ -13,6 +13,7 @@ import type {
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
+import type { FinanceAccountType } from "@/lib/validators";
 
 export type { DomainKey, ItemType, ItemStatus, ItemTypeMeta };
 export type BackupPayload = BackupPayloadInput;
@@ -835,7 +836,7 @@ export interface UpsertFinanceBudgetPayload {
 
 export interface CreateFinanceAccountPayload {
   name: string;
-  type: "cash" | "bank" | "credit" | "savings" | "debt";
+  type: FinanceAccountType;
   balance?: number;
   currency?: CurrencyCode;
 }

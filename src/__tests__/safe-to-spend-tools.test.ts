@@ -272,7 +272,6 @@ describe("Safe-to-Spend & transaction search AI tools", () => {
 
     const tools = buildSafeToSpendTools({
       defaultCurrency: "VND",
-      timezone: "Asia/Ho_Chi_Minh",
     });
 
     const settings1 = await runTool(tools.manageSafeToSpendSetup, {

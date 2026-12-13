@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { requireAuth } from "@/lib/auth";
-import { db } from "@/lib/db";
 import { createLifeOsMcpServer } from "@/lib/mcp/server";
+import { loadStoredPrefs } from "@/lib/services/preferences";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -49,31 +49,13 @@ async function loadMcpPreferences(userId?: string): Promise<{
   defaultCurrency: "VND" | "USD";
 }> {
   try {
-    let targetUserId = userId && userId !== "api-token" ? userId : undefined;
-    if (!targetUserId) {
-      const primaryUser = await db.user.findFirst({
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      targetUserId = primaryUser?.id;
-    }
-
-    const setting = targetUserId
-      ? await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
-      : null;
-
-    if (setting?.value) {
-      const parsed = JSON.parse(setting.value) as {
-        timezone?: unknown;
-        currency?: unknown;
-      };
-      return {
-        timezone: getEffectiveTimezone(
-          typeof parsed.timezone === "string" ? parsed.timezone : undefined,
-        ),
-        defaultCurrency: parsed.currency === "USD" ? "USD" : "VND",
-      };
-    }
+    const prefs = await loadStoredPrefs(userId);
+    return {
+      timezone: getEffectiveTimezone(
+        typeof prefs.timezone === "string" ? prefs.timezone : undefined,
+      ),
+      defaultCurrency: prefs.currency === "USD" ? "USD" : "VND",
+    };
   } catch {
     // Fall back to defaults when preferences are unavailable
   }

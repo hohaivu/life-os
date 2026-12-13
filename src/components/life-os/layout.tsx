@@ -48,6 +48,7 @@ export function SectionCard({
   children,
   className,
   bodyClassName,
+  ariaLabel,
 }: {
   title?: string;
   icon?: string;
@@ -55,9 +56,11 @@ export function SectionCard({
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  ariaLabel?: string;
 }) {
   return (
     <section
+      aria-label={ariaLabel}
       className={cn(
         "rounded-2xl border border-border/60 bg-card/50 p-4 backdrop-blur-sm",
         className,

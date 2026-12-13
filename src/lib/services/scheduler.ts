@@ -2,14 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { getEffectiveTimezone, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
-import {
-  advanceRecurringDate,
-  normalizeRecurrenceRule,
-  stepRecurrenceDate,
-  type RecurrencePeriod,
-} from "@/lib/recurrence";
-
-export { advanceRecurringDate, normalizeRecurrenceRule, stepRecurrenceDate, type RecurrencePeriod };
+import { advanceRecurringDate, normalizeRecurrenceRule } from "@/lib/recurrence";
 
 /**
  * Gentle 7-day habit consistency percentage (0-100) without punitive streak resets.

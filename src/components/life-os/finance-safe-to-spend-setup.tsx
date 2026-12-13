@@ -8,6 +8,7 @@ import {
   MAX_FINANCE_DECIMAL_AMOUNT,
   parseFinanceInputNumber,
 } from "@/lib/finance-commitments";
+import { isLiabilityAccountType } from "@/lib/finance-safe-to-spend";
 import {
   useCreateFinanceAccount,
   useDeleteFinanceAccount,
@@ -42,7 +43,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { FinanceCommitmentListState, type FinanceQueryState } from "./finance-commitment-shared";
+import {
+  FinanceAmountInput,
+  FinanceCommitmentListState,
+  type FinanceQueryState,
+} from "./finance-commitment-shared";
 
 export type SafeToSpendButtonTone = "primary" | "outline" | "ghost";
 
@@ -102,11 +107,6 @@ export interface SafeToSpendSavePlan {
   creates: CreateFinanceAccountPayload[];
   patches: Array<{ id: string; body: UpdateFinanceAccountPayload }>;
   settingsPatch: UpdateSafeToSpendSettingsPayload | null;
-}
-
-export function isLiabilityAccountType(type: string): boolean {
-  const normalized = type.trim().toLowerCase();
-  return normalized === "credit" || normalized === "debt";
 }
 
 function normalizeAccountType(type: string): FinanceAccountType {
@@ -323,8 +323,6 @@ export function FinanceSafeToSpendSetup({
         ? "error"
         : "ready";
 
-  const amountStep = currency === "VND" ? "1" : "0.01";
-  const amountInputMode = currency === "VND" ? "numeric" : "decimal";
   const isBusy = saving || deletingId !== null;
 
   function updateAccountDraft(id: string, patch: Partial<SafeToSpendAccountDraft>) {
@@ -508,11 +506,9 @@ export function FinanceSafeToSpendSetup({
 
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
                       <div className="flex items-center gap-2">
-                        <Input
-                          type="number"
+                        <FinanceAmountInput
+                          currency={currency}
                           min="0"
-                          step={amountStep}
-                          inputMode={amountInputMode}
                           value={draft.balance}
                           onChange={(e) =>
                             updateAccountDraft(draft.id, { balance: e.target.value })
@@ -581,12 +577,10 @@ export function FinanceSafeToSpendSetup({
                 Chi thiết yếu mỗi ngày
               </Label>
               <div className="flex items-center gap-2">
-                <Input
+                <FinanceAmountInput
                   id="sts-essentials"
-                  type="number"
+                  currency={currency}
                   min="0"
-                  step={amountStep}
-                  inputMode={amountInputMode}
                   value={draftSettings.essentialsPerDay}
                   onChange={(e) => {
                     setFormError(null);
@@ -605,12 +599,10 @@ export function FinanceSafeToSpendSetup({
                 Khoản đệm tối thiểu
               </Label>
               <div className="flex items-center gap-2">
-                <Input
+                <FinanceAmountInput
                   id="sts-buffer"
-                  type="number"
+                  currency={currency}
                   min="0"
-                  step={amountStep}
-                  inputMode={amountInputMode}
                   value={draftSettings.minimumBuffer}
                   onChange={(e) => {
                     setFormError(null);

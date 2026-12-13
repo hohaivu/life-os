@@ -23,14 +23,16 @@ export type FinanceQueryState = "loading" | "error" | "ready";
 
 interface FinanceAmountInputProps extends Omit<
   ComponentProps<"input">,
-  "type" | "min" | "step" | "inputMode"
+  "type" | "step" | "inputMode"
 > {
   currency: "VND" | "USD";
 }
 
-export function FinanceAmountInput({ currency, ...props }: FinanceAmountInputProps) {
-  const { min, step, inputMode } = financeAmountInputConstraints(currency);
-  return <Input type="number" min={min} step={step} inputMode={inputMode} {...props} />;
+export function FinanceAmountInput({ currency, min, ...props }: FinanceAmountInputProps) {
+  const { min: defaultMin, step, inputMode } = financeAmountInputConstraints(currency);
+  return (
+    <Input type="number" min={min ?? defaultMin} step={step} inputMode={inputMode} {...props} />
+  );
 }
 
 export function FinanceCommitmentHeaderTotal({

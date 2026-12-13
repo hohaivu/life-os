@@ -13,22 +13,13 @@ import {
 } from "@/lib/finance-commitments";
 import {
   FINANCE_ITEM_SELECT,
+  FinanceServiceError,
   findFinanceItem,
   resolveUserCurrency,
   serializeInstallmentItem,
 } from "@/lib/services/finance";
 import { itemMetadataSchema } from "@/lib/validators";
 import type { FinanceInstallmentItem, FinanceMetadata, ItemMetadata } from "@/types/life-os";
-
-export class FinanceServiceError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status = 400) {
-    super(message);
-    this.name = "FinanceServiceError";
-    this.status = status;
-  }
-}
 
 export interface PayInstallmentItemInput {
   id?: string;

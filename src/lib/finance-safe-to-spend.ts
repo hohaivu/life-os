@@ -4,7 +4,12 @@ import {
   getLocalDateStartInstant,
 } from "@/lib/ai/timezone";
 import { formatCurrency } from "@/lib/currency";
-import { addUtcMonths, roundCurrency, toFinanceNumber } from "@/lib/finance-commitments";
+import {
+  countInstallmentPeriodsDueBefore,
+  parseDateOrNull,
+  roundCurrency,
+  toFinanceNumber,
+} from "@/lib/finance-commitments";
 import { normalizeRecurrenceRule, stepRecurrenceDate } from "@/lib/recurrence";
 import type {
   FinanceInstallmentItem,
@@ -57,12 +62,6 @@ const MS_PER_DAY = 86_400_000;
 function normalizeCurrencyCode(value: string | null | undefined, fallback = "VND"): string {
   const trimmed = value?.trim().toUpperCase();
   return trimmed || fallback;
-}
-
-function parseDateOrNull(value: Date | string | null | undefined): Date | null {
-  if (!value) return null;
-  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function daysInCivilMonth(year: number, month: number): number {
@@ -130,11 +129,15 @@ function resolvePaydayWindow(
   };
 }
 
-function isIncludedAccountType(type: string): "asset" | "liability" | null {
+export function classifySafeToSpendAccountType(type: string): "asset" | "liability" | null {
   const normalized = type.trim().toLowerCase();
   if (normalized === "cash" || normalized === "bank") return "asset";
   if (normalized === "credit" || normalized === "debt") return "liability";
   return null;
+}
+
+export function isLiabilityAccountType(type: string): boolean {
+  return classifySafeToSpendAccountType(type) === "liability";
 }
 
 /**
@@ -151,7 +154,7 @@ export function findSafeToSpendAnchor(
   for (const account of accounts) {
     const accountCurrency = normalizeCurrencyCode(account.currency, userCurrency);
     if (accountCurrency !== userCurrency) continue;
-    if (!isIncludedAccountType(account.type)) continue;
+    if (!classifySafeToSpendAccountType(account.type)) continue;
     const balanceAsOf = parseDateOrNull(account.balanceAsOf);
     if (!balanceAsOf) continue;
     const ms = balanceAsOf.getTime();
@@ -208,7 +211,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
       continue;
     }
 
-    const kind = isIncludedAccountType(account.type);
+    const kind = classifySafeToSpendAccountType(account.type);
     if (!kind) {
       // `savings` (goal money) is excluded from spendable balances
       continue;
@@ -329,28 +332,13 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
     }
 
     const months = Math.max(0, Math.floor(toFinanceNumber(inst.months)));
-    const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
     const monthlyAmount = toFinanceNumber(inst.monthlyAmount);
     const remainingAmount = toFinanceNumber(inst.remainingAmount);
     const fee = toFinanceNumber(inst.fee);
     const obligationTotal =
       toFinanceNumber(inst.obligationTotal) || roundCurrency(inst.total + fee);
 
-    let periodsDue = 0;
-    if (paydayStart) {
-      const parsedStart = parseDateOrNull(inst.startDate);
-      const fallbackDue = parseDateOrNull(inst.dueDate);
-      for (let j = paidCount; j < months; j++) {
-        const due = parsedStart
-          ? addUtcMonths(parsedStart, j)
-          : fallbackDue
-            ? addUtcMonths(fallbackDue, j - paidCount)
-            : null;
-        if (due && due.getTime() < paydayStart.getTime()) {
-          periodsDue++;
-        }
-      }
-    }
+    const periodsDue = paydayStart ? countInstallmentPeriodsDueBefore(inst, paydayStart) : 0;
 
     const dueBeforePayday = Math.min(remainingAmount, roundCurrency(periodsDue * monthlyAmount));
     installmentsSum += dueBeforePayday;
@@ -389,49 +377,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
     minimumBuffer,
   };
 
-  if (missing.length > 0 || daysUntilPayday === null) {
-    return {
-      status: "needs_setup",
-      missing,
-      currency,
-      today,
-      nextPayday,
-      daysUntilPayday,
-      available: {
-        accountsTotal,
-        sinceUpdateNet,
-        total: availableTotal,
-        anchor: anchorIso,
-      },
-      commitments: {
-        subscriptions: dueSubscriptions,
-        installments: installmentItems,
-        total: commitmentsTotal,
-      },
-      essentials: {
-        perDay: essentialsPerDay,
-        total: essentialsTotal,
-      },
-      minimumBuffer,
-      safeToSpend: null,
-      perDay: null,
-      purchaseAmount,
-      afterPurchase: null,
-      settings,
-      skipped,
-    };
-  }
-
-  const safeToSpend = roundCurrency(
-    availableTotal - commitmentsTotal - essentialsTotal - minimumBuffer,
-  );
-  const perDay = roundPerDay(Math.max(0, safeToSpend) / daysUntilPayday, currency);
-  const afterPurchase =
-    purchaseAmount !== null ? roundCurrency(safeToSpend - purchaseAmount) : null;
-  const status = safeToSpend >= 0 ? "ok" : "short";
-
-  return {
-    status,
+  const baseResult = {
     missing,
     currency,
     today,
@@ -453,12 +399,35 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
       total: essentialsTotal,
     },
     minimumBuffer,
-    safeToSpend,
-    perDay,
     purchaseAmount,
-    afterPurchase,
     settings,
     skipped,
+  };
+
+  if (missing.length > 0 || daysUntilPayday === null) {
+    return {
+      status: "needs_setup",
+      ...baseResult,
+      safeToSpend: null,
+      perDay: null,
+      afterPurchase: null,
+    };
+  }
+
+  const safeToSpend = roundCurrency(
+    availableTotal - commitmentsTotal - essentialsTotal - minimumBuffer,
+  );
+  const perDay = roundPerDay(Math.max(0, safeToSpend) / daysUntilPayday, currency);
+  const afterPurchase =
+    purchaseAmount !== null ? roundCurrency(safeToSpend - purchaseAmount) : null;
+  const status = safeToSpend >= 0 ? "ok" : "short";
+
+  return {
+    status,
+    ...baseResult,
+    safeToSpend,
+    perDay,
+    afterPurchase,
   };
 }
 

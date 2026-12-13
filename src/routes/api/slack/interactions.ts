@@ -3,7 +3,6 @@ import type { Prisma } from "@prisma/client";
 import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
 import { db } from "@/lib/db";
-import { loadDecryptedAiPreferences } from "@/lib/ai/provider";
 import { getDayBoundsInTimezone, getEffectiveTimezone } from "@/lib/ai/timezone";
 import {
   createPendingAction,
@@ -11,6 +10,7 @@ import {
   PendingActionNotFoundError,
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
+import { loadStoredPrefs } from "@/lib/services/preferences";
 import { buildProposalCardBlocks } from "@/lib/slack/blocks";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
@@ -207,7 +207,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
 
               if (prefix === "mood_set" && arg) {
                 const rating = Math.min(5, Math.max(1, Number(arg) || 3));
-                const prefs = await loadDecryptedAiPreferences();
+                const prefs = await loadStoredPrefs();
                 const tz = getEffectiveTimezone(prefs.timezone);
                 const { start, end, dateKey } = getDayBoundsInTimezone(new Date(), tz);
 

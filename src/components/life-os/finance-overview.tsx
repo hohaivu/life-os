@@ -191,14 +191,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   return (
     <div className="space-y-4">
-      <FinanceSafeToSpendCard
-        onReviewCommitments={() =>
-          document.getElementById("finance-commitments")?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          })
-        }
-      />
+      <FinanceSafeToSpendCard />
 
       {/* Month switcher & Quick Log Bar */}
       <SectionCard className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-transparent">

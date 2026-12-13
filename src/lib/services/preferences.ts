@@ -48,6 +48,11 @@ export async function resolvePrefsUserId(userId?: string): Promise<string | null
   return primaryUser?.id ?? null;
 }
 
+function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
+  const saved = parseJsonObject<Partial<StoredPreferences>>(raw);
+  return saved ? { ...DEFAULT_STORED_PREFERENCES, ...saved } : { ...DEFAULT_STORED_PREFERENCES };
+}
+
 /**
  * Load stored user preferences merged with defaults from `Setting` (`prefs-<userId>`).
  */
@@ -58,8 +63,7 @@ export async function loadStoredPrefs(userId?: string): Promise<StoredPreference
   }
 
   const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });
-  const saved = parseJsonObject<Partial<StoredPreferences>>(setting?.value);
-  return saved ? { ...DEFAULT_STORED_PREFERENCES, ...saved } : { ...DEFAULT_STORED_PREFERENCES };
+  return mergeStoredPrefs(setting?.value);
 }
 
 /**
@@ -77,10 +81,7 @@ export async function updateStoredPrefs(
 
   const prefsId = `prefs-${resolvedId}`;
   const existing = await db.setting.findUnique({ where: { id: prefsId } });
-  const saved = parseJsonObject<Partial<StoredPreferences>>(existing?.value);
-  const current: StoredPreferences = saved
-    ? { ...DEFAULT_STORED_PREFERENCES, ...saved }
-    : { ...DEFAULT_STORED_PREFERENCES };
+  const current = mergeStoredPrefs(existing?.value);
 
   const next = update(current);
 

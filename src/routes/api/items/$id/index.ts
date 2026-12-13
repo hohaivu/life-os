@@ -3,10 +3,8 @@ import { bad, notFound, ok, parseItemMetadata, parseMeta, parseValidatedBody } f
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isInstallmentMeta } from "@/lib/finance-commitments";
-import {
-  FinanceServiceError,
-  normalizeInstallmentItemWrite,
-} from "@/lib/services/finance-installments";
+import { FinanceServiceError } from "@/lib/services/finance";
+import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsReplace } from "@/lib/services/life";
 import { updateItemSchema } from "@/lib/validators";
 

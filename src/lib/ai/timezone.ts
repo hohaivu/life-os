@@ -275,10 +275,6 @@ export function getLocalDateStartInstant(
   return new Date(hi * 1000);
 }
 
-function getMonthStartInstant(year: number, month: number, timeZone: string): Date {
-  return getLocalDateStartInstant(year, month, 1, timeZone);
-}
-
 /**
  * Computes UTC [start, end) instants for calendar month `YYYY-MM` in `timeZone`.
  * `start` is the first instant in that civil month (local 00:00 on day 1, the transition instant
@@ -302,7 +298,7 @@ export function getMonthBoundsInTimezone(
   const nextMonth = month === 12 ? 1 : month + 1;
 
   return {
-    start: getMonthStartInstant(year, month, effectiveTimeZone),
-    end: getMonthStartInstant(nextYear, nextMonth, effectiveTimeZone),
+    start: getLocalDateStartInstant(year, month, 1, effectiveTimeZone),
+    end: getLocalDateStartInstant(nextYear, nextMonth, 1, effectiveTimeZone),
   };
 }
