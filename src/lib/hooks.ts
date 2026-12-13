@@ -10,6 +10,11 @@ import type {
   AgentToolCall,
   ApiTokenSummary,
   CalendarResponse,
+  CleanSlateApplyPayload,
+  CleanSlateApplyResponse,
+  CleanSlateDismissResponse,
+  CleanSlatePreviewDTO,
+  CleanSlateUndoResponse,
   CreateFinanceAccountPayload,
   CreateFinanceTransactionPayload,
   CreateItemPayload,
@@ -36,6 +41,7 @@ import type {
   ItemDetailDTO,
   ItemDTO,
   LinkDTO,
+  NextTaskResponse,
   OnThisDayResponse,
   PendingActionExecutionResult,
   PendingActionItem,
@@ -103,6 +109,8 @@ export const qk = {
       : (["finance", "safe-to-spend"] as const),
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
+  nextTask: ["next-task"] as const,
+  cleanSlate: ["clean-slate"] as const,
 };
 
 export class ApiFetchError extends Error {
@@ -173,6 +181,8 @@ export function useCreateItem() {
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["calendar"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: qk.nextTask });
+      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
     },
   });
 }
@@ -191,6 +201,8 @@ export function useUpdateItem() {
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["calendar"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: qk.nextTask });
+      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
     },
   });
 }
@@ -207,6 +219,8 @@ export function useDeleteItem() {
       qc.invalidateQueries({ queryKey: ["projects"] });
       qc.invalidateQueries({ queryKey: ["calendar"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: qk.nextTask });
+      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
     },
   });
 }
@@ -589,6 +603,8 @@ export function useResolvePendingAction() {
       qc.invalidateQueries({ queryKey: qk.stats });
       qc.invalidateQueries({ queryKey: ["calendar"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: qk.nextTask });
+      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
     },
   });
 }
@@ -624,6 +640,7 @@ export function useSendAiMessage() {
       qc.invalidateQueries({ queryKey: qk.stats });
       qc.invalidateQueries({ queryKey: ["calendar"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      void qc.invalidateQueries({ queryKey: qk.nextTask });
     },
   });
 }
@@ -915,6 +932,68 @@ export function useRevokeApiToken() {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.apiTokens });
+    },
+  });
+}
+
+// ── Next Task & Clean Slate ──
+export function useNextTask() {
+  return useQuery({
+    queryKey: qk.nextTask,
+    queryFn: () => jfetch<NextTaskResponse>("/api/next-task"),
+  });
+}
+
+export function useCleanSlate() {
+  return useQuery({
+    queryKey: qk.cleanSlate,
+    queryFn: () => jfetch<CleanSlatePreviewDTO>("/api/clean-slate"),
+  });
+}
+
+function invalidateCleanSlateDependents(qc: ReturnType<typeof useQueryClient>) {
+  void qc.invalidateQueries({ queryKey: ["items"] });
+  void qc.invalidateQueries({ queryKey: qk.stats });
+  void qc.invalidateQueries({ queryKey: ["actions"] });
+  void qc.invalidateQueries({ queryKey: qk.cleanSlate });
+  void qc.invalidateQueries({ queryKey: qk.nextTask });
+  void qc.invalidateQueries({ queryKey: ["calendar"] });
+}
+
+export function useApplyCleanSlate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CleanSlateApplyPayload) =>
+      jfetch<CleanSlateApplyResponse>("/api/clean-slate", {
+        method: "POST",
+        body: JSON.stringify({ action: "apply", ...body }),
+      }),
+    onSuccess: () => invalidateCleanSlateDependents(qc),
+  });
+}
+
+export function useUndoCleanSlate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      jfetch<CleanSlateUndoResponse>("/api/clean-slate", {
+        method: "POST",
+        body: JSON.stringify({ action: "undo" }),
+      }),
+    onSuccess: () => invalidateCleanSlateDependents(qc),
+  });
+}
+
+export function useDismissCleanSlate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      jfetch<CleanSlateDismissResponse>("/api/clean-slate", {
+        method: "POST",
+        body: JSON.stringify({ action: "dismiss" }),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
     },
   });
 }

@@ -371,6 +371,19 @@ export const resolvePendingActionSchema = z.object({
   editedPayload: pendingActionPayloadSchema.optional(),
 });
 
+export const cleanSlateActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("apply"),
+    snooze: z.array(z.string().min(1)).default([]),
+    clearDate: z.array(z.string().min(1)).default([]),
+    expireActions: z.array(z.string().min(1)).default([]),
+  }),
+  z.object({ action: z.literal("undo") }),
+  z.object({ action: z.literal("dismiss") }),
+]);
+
+export type CleanSlateActionInput = z.infer<typeof cleanSlateActionSchema>;
+
 export const createFinanceTransactionSchema = z.object({
   kind: FINANCE_TRANSACTION_KIND_ENUM,
   amount: z.coerce.number().positive(),

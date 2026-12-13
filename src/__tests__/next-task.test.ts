@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import {
   loadNextTaskCandidates,
@@ -7,6 +7,25 @@ import {
   type NextTaskDbRow,
   pickMainAndLight,
 } from "@/lib/services/next-task";
+
+const { mockRouteDb, mockRouteRequireAuth } = vi.hoisted(() => ({
+  mockRouteDb: {
+    user: { findFirst: vi.fn() },
+    setting: { findUnique: vi.fn() },
+    item: { findMany: vi.fn<() => Promise<NextTaskDbRow[]>>() },
+  },
+  mockRouteRequireAuth: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  db: mockRouteDb,
+}));
+
+vi.mock("@/lib/auth", () => ({
+  requireAuth: mockRouteRequireAuth,
+}));
+
+import { Route as NextTaskRoute } from "@/routes/api/next-task";
 
 function makeCandidate(overrides: Partial<NextTaskCandidate> & { id: string }): NextTaskCandidate {
   return {
@@ -550,5 +569,104 @@ describe("loadNextTaskCandidates", () => {
       todayEnd: result.todayEnd,
     });
     expect(picked.main?.id).toBe("due-today-late-row");
+  });
+});
+
+describe("GET /api/next-task", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  function getNextTaskGetHandler() {
+    const server = NextTaskRoute.options.server as
+      | { handlers?: { GET?: (ctx: { request: Request }) => Promise<Response> } }
+      | undefined;
+    const get = server?.handlers?.GET;
+    if (!get) throw new Error("NextTaskRoute GET handler missing");
+    return get;
+  }
+
+  it("returns 401 when unauthenticated", async () => {
+    mockRouteRequireAuth.mockResolvedValueOnce(null);
+    const GET = getNextTaskGetHandler();
+    const res = await GET({ request: new Request("http://localhost/api/next-task") });
+    expect(res.status).toBe(401);
+  });
+
+  it("returns <=1 main + <=1 light matching pickMainAndLight on the same candidates", async () => {
+    vi.useFakeTimers();
+    const now = new Date("2026-12-13T03:00:00.000Z");
+    vi.setSystemTime(now);
+
+    mockRouteRequireAuth.mockResolvedValue({ userId: "user-1", via: "session" });
+    mockRouteDb.setting.findUnique.mockResolvedValue({
+      id: "prefs-user-1",
+      value: JSON.stringify({ timezone: "Asia/Ho_Chi_Minh" }),
+    });
+
+    const rows: NextTaskDbRow[] = [
+      {
+        id: "t-main",
+        title: "Nộp hồ sơ thuế",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 45,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
+        domain: { key: "work" },
+      },
+      {
+        id: "t-light",
+        title: "Dọn 5 email cũ",
+        dueDate: new Date("2026-12-15T09:00:00.000Z"),
+        priority: 1,
+        energy: 1,
+        durationMinutes: 15,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: { key: "life" },
+      },
+      {
+        id: "t-extra",
+        title: "Việc phụ khác",
+        dueDate: new Date("2026-12-16T09:00:00.000Z"),
+        priority: 1,
+        energy: 2,
+        durationMinutes: 30,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: null,
+      },
+    ];
+    mockRouteDb.item.findMany.mockResolvedValue(rows);
+
+    const GET = getNextTaskGetHandler();
+    const res = await GET({ request: new Request("http://localhost/api/next-task") });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      main: { id: string; hardDeadline: boolean; promisedTo: string | null } | null;
+      light: { id: string } | null;
+      intensity: string;
+    };
+
+    const { start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, "Asia/Ho_Chi_Minh");
+    const expected = pickMainAndLight(
+      rows.map((r) => ({ ...r, domain: r.domain?.key ?? null })),
+      { todayStart, todayEnd },
+    );
+
+    expect(body.main?.id).toBe(expected.main?.id);
+    expect(body.main?.hardDeadline).toBe(true);
+    expect(body.main?.promisedTo).toBe("Minh");
+    expect(body.light?.id).toBe(expected.light?.id);
+    expect(body.intensity).toBe(expected.intensity);
   });
 });

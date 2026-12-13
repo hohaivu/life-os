@@ -855,3 +855,80 @@ export interface UpdateSafeToSpendSettingsPayload {
   essentialsPerDay?: number;
   minimumBuffer?: number;
 }
+
+// ── Next Task & Clean Slate DTOs ────────────────────────────────────────────
+
+export interface NextTaskItemDTO {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  priority: number;
+  energy: number;
+  durationMinutes: number | null;
+  rescheduleCount: number;
+  commitment: string;
+  hardDeadline: boolean;
+  promisedTo: string | null;
+  domain: string | null;
+}
+
+export interface NextTaskResponse {
+  main: NextTaskItemDTO | null;
+  light: NextTaskItemDTO | null;
+  intensity: "normal" | "light";
+}
+
+export interface CleanSlateItemDTO {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  updatedAt: string;
+}
+
+export interface CleanSlateKeepItemDTO {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  hardDeadline: boolean;
+  promisedTo: string | null;
+}
+
+export interface CleanSlateActionDTO {
+  id: string;
+  summary: string;
+  actionType: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface CleanSlatePreviewDTO {
+  offer: boolean;
+  awayDays: number;
+  snooze: CleanSlateItemDTO[];
+  clearDate: CleanSlateItemDTO[];
+  expireActions: CleanSlateActionDTO[];
+  keep: CleanSlateKeepItemDTO[];
+}
+
+export interface CleanSlateApplyPayload {
+  snooze: string[];
+  clearDate: string[];
+  expireActions: string[];
+}
+
+export interface CleanSlateApplyResponse {
+  applied: boolean;
+  snoozedCount: number;
+  clearedDateCount: number;
+  expiredActionsCount: number;
+}
+
+export interface CleanSlateUndoResponse {
+  undone: boolean;
+  restoredItems: number;
+  restoredActions: number;
+}
+
+export interface CleanSlateDismissResponse {
+  dismissedAt: string;
+}
