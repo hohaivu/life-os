@@ -615,6 +615,18 @@ export function useDeleteFinanceTransaction() {
   );
 }
 
+export function useUpdateFinanceTransaction() {
+  return useInvalidatingMutation(
+    ({ id, ...body }: { id: string } & Partial<CreateFinanceTransactionPayload>) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>(
+        `/api/finance/transactions/${id}`,
+        "PATCH",
+        body,
+      ),
+    [["finance"], qk.stats],
+  );
+}
+
 export function useUpsertFinanceBudget() {
   return useInvalidatingMutation(
     (body: UpsertFinanceBudgetPayload) =>

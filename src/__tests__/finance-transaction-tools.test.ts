@@ -28,7 +28,7 @@ function logTool(source: string, loggedTransactions?: LoggedTransaction[]) {
   const execute = tools.logFinanceTransaction.execute;
   if (!execute) throw new Error("logFinanceTransaction execute is missing");
   return (input: Record<string, unknown>) =>
-    execute(input as never, TOOL_CTX) as Promise<Record<string, unknown>>;
+    execute(input as never, TOOL_CTX) as unknown as Promise<Record<string, unknown>>;
 }
 
 describe("logFinanceTransaction amountText and source", () => {
@@ -51,7 +51,10 @@ describe("logFinanceTransaction amountText and source", () => {
 
   it("parses a sure amountText, writes the source and fills the collector", async () => {
     const collected: LoggedTransaction[] = [];
-    const res = await logTool("slack", collected)({
+    const res = await logTool(
+      "slack",
+      collected,
+    )({
       kind: "expense",
       amountText: "45k",
       category: "Cà phê",

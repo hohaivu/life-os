@@ -58,7 +58,11 @@ export async function runSlackAgentTurn(input: {
     for (const proposal of result.pendingActions) {
       await postProposalCard(proposal, channelId, threadTs);
     }
-    await postTransactionUndo({ channel: channelId, threadTs, transactions: result.loggedTransactions });
+    await postTransactionUndo({
+      channel: channelId,
+      threadTs,
+      transactions: result.loggedTransactions,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unexpected assistant error";
     await postSlackMessage({
