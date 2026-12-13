@@ -39,6 +39,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
     financeBudget: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
     },
     financeAccount: {
       findMany: vi.fn(),
@@ -510,9 +511,18 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       occurredAt: Date;
     }
 
+    interface StoredFinanceBudget {
+      id: string;
+      month: string;
+      category: string;
+      limitAmount: number;
+      currency: string;
+    }
+
     function installStatefulFinanceDb() {
       const items = new Map<string, StoredFinanceItem>();
       const transactions: StoredFinanceTx[] = [];
+      const budgets: StoredFinanceBudget[] = [];
       let itemSeq = 0;
       let txSeq = 0;
       let clockMs = Date.UTC(2026, 9, 1, 0, 0, 0);
@@ -696,7 +706,90 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         return include?.account ? { ...cloned, account: null } : cloned;
       }
 
-      mockDb.financeBudget.findMany.mockResolvedValue([]);
+      type StringFilter = string | { equals?: string; mode?: "insensitive" } | null;
+
+      interface TxWhereFilter {
+        kind?: string;
+        category?: StringFilter;
+        recurringRule?: string | { in?: string[] } | null;
+        note?: StringFilter;
+        occurredAt?: { gte?: Date; lte?: Date; lt?: Date };
+      }
+
+      function matchesPostgresIlike(actual: string, pattern: string): boolean {
+        let regexSrc = "^";
+        for (let i = 0; i < pattern.length; i++) {
+          const ch = pattern[i]!;
+          if (ch === "\\" && i + 1 < pattern.length) {
+            regexSrc += pattern[++i]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          } else if (ch === "%") {
+            regexSrc += ".*";
+          } else if (ch === "_") {
+            regexSrc += ".";
+          } else {
+            regexSrc += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          }
+        }
+        regexSrc += "$";
+        return new RegExp(regexSrc, "is").test(actual);
+      }
+
+      function matchesStringFilter(
+        actual: string | null,
+        filter: StringFilter | undefined,
+      ): boolean {
+        if (filter === undefined) return true;
+        if (filter === null || typeof filter === "string") {
+          return actual === filter;
+        }
+        if (filter.equals !== undefined) {
+          if (actual === null) return false;
+          if (filter.mode === "insensitive") {
+            return matchesPostgresIlike(actual, filter.equals);
+          }
+          return actual === filter.equals;
+        }
+        return true;
+      }
+
+      function matchesTxWhere(tx: StoredFinanceTx, where?: TxWhereFilter): boolean {
+        if (!where) return true;
+        if (where.kind !== undefined && tx.kind !== where.kind) return false;
+        if (!matchesStringFilter(tx.category, where.category)) return false;
+        if (where.recurringRule !== undefined) {
+          if (where.recurringRule === null || typeof where.recurringRule === "string") {
+            if (tx.recurringRule !== where.recurringRule) return false;
+          } else if (where.recurringRule.in) {
+            if (!tx.recurringRule || !where.recurringRule.in.includes(tx.recurringRule)) {
+              return false;
+            }
+          }
+        }
+        if (!matchesStringFilter(tx.note, where.note)) return false;
+        if (where.occurredAt) {
+          if (where.occurredAt.gte && tx.occurredAt < where.occurredAt.gte) return false;
+          if (where.occurredAt.lte && tx.occurredAt > where.occurredAt.lte) return false;
+          if (where.occurredAt.lt && tx.occurredAt >= where.occurredAt.lt) return false;
+        }
+        return true;
+      }
+
+      mockDb.financeBudget.findMany.mockImplementation(
+        async ({ where }: { where?: { month?: string } } = {}) =>
+          budgets.filter((b) => (where?.month !== undefined ? b.month === where.month : true)),
+      );
+      mockDb.financeBudget.findFirst.mockImplementation(
+        async ({
+          where,
+        }: {
+          where?: { month?: string; category?: StringFilter };
+        } = {}) =>
+          budgets.find(
+            (b) =>
+              (where?.month !== undefined ? b.month === where.month : true) &&
+              matchesStringFilter(b.category, where?.category),
+          ) ?? null,
+      );
       mockDb.financeAccount.findMany.mockResolvedValue([]);
 
       mockDb.financeTransaction.create.mockImplementation(
@@ -734,46 +827,13 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           include,
           take,
         }: {
-          where?: {
-            kind?: string;
-            recurringRule?: string | { in?: string[] } | null;
-            note?: string | { equals?: string; mode?: "insensitive" } | null;
-            occurredAt?: { gte?: Date; lte?: Date };
-          };
+          where?: TxWhereFilter;
           orderBy?: { occurredAt?: "asc" | "desc" };
           select?: Record<string, boolean>;
           include?: { account?: unknown };
           take?: number;
         } = {}) => {
-          const filtered = transactions.filter((tx) => {
-            if (where?.kind !== undefined && tx.kind !== where.kind) return false;
-            if (where?.recurringRule !== undefined) {
-              if (where.recurringRule === null || typeof where.recurringRule === "string") {
-                if (tx.recurringRule !== where.recurringRule) return false;
-              } else if (where.recurringRule.in) {
-                if (!tx.recurringRule || !where.recurringRule.in.includes(tx.recurringRule)) {
-                  return false;
-                }
-              }
-            }
-            if (where?.note !== undefined) {
-              if (where.note === null || typeof where.note === "string") {
-                if (tx.note !== where.note) return false;
-              } else if (where.note.equals !== undefined) {
-                if (tx.note === null) return false;
-                if (where.note.mode === "insensitive") {
-                  if (tx.note.toLowerCase() !== where.note.equals.toLowerCase()) return false;
-                } else if (tx.note !== where.note.equals) {
-                  return false;
-                }
-              }
-            }
-            if (where?.occurredAt) {
-              if (where.occurredAt.gte && tx.occurredAt < where.occurredAt.gte) return false;
-              if (where.occurredAt.lte && tx.occurredAt > where.occurredAt.lte) return false;
-            }
-            return true;
-          });
+          const filtered = transactions.filter((tx) => matchesTxWhere(tx, where));
           if (orderBy?.occurredAt === "asc") {
             filtered.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime());
           } else if (orderBy?.occurredAt === "desc") {
@@ -781,6 +841,15 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           }
           const limited = take !== undefined ? filtered.slice(0, take) : filtered;
           return limited.map((row) => projectTx(row, select, include));
+        },
+      );
+
+      mockDb.financeTransaction.aggregate.mockImplementation(
+        async ({ where }: { where?: TxWhereFilter } = {}) => {
+          const matching = transactions.filter((tx) => matchesTxWhere(tx, where));
+          if (matching.length === 0) return { _sum: { amount: null } };
+          const total = matching.reduce((sum, tx) => sum + Number(tx.amount), 0);
+          return { _sum: { amount: total } };
         },
       );
 
@@ -879,7 +948,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         }
       });
 
-      return { items, transactions };
+      return { items, transactions, budgets };
     }
 
     it("executes manageSavingsGoal (create, contribute, oldest duplicate-title selection, and archived ID lookup)", async () => {
@@ -1173,9 +1242,6 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       const dupSubJson = await dupSubRes.json();
       expect(dupSubJson.result.isError).toBe(true);
       expect(dupSubJson.result.content[0].text).toContain("Multiple subscriptions match title");
-
-      mockDb.financeBudget.findUnique.mockResolvedValueOnce(null);
-      mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 500_000 } });
 
       const logRes = await POST(
         makeJsonRpcPost({
@@ -2273,6 +2339,363 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "2026-03-01T12:00:00.000Z",
       );
       expect(store.transactions).toHaveLength(0);
+    });
+
+    it("matches categories case-insensitively and enforces [start, nextMonthStart) in logFinanceTransaction, getTodayContext, and getFinanceSummary", async () => {
+      const store = installStatefulFinanceDb();
+      store.budgets.push({
+        id: "bud-food-dec",
+        month: "2026-12",
+        category: "Food",
+        limitAmount: 1_000_000,
+        currency: "VND",
+      });
+      // Before start of 2026-12 in Asia/Ho_Chi_Minh (23:59:59.999 Nov 30 VN -> belongs to 2026-11)
+      store.transactions.push({
+        id: "tx-nov-boundary",
+        kind: "expense",
+        amount: 900_000,
+        currency: "VND",
+        category: "Food",
+        note: "November supper",
+        recurringRule: null,
+        occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+      });
+      // 00:30 on 1 Dec in Asia/Ho_Chi_Minh (belongs to 2026-12)
+      store.transactions.push({
+        id: "tx-early-dec",
+        kind: "expense",
+        amount: 200_000,
+        currency: "VND",
+        category: "FOOD",
+        note: "Late night phở",
+        recurringRule: null,
+        occurredAt: new Date("2026-11-30T17:30:00.000Z"),
+      });
+      // Exact exclusive end of 2026-12 in Asia/Ho_Chi_Minh (00:00 Jan 1 VN -> belongs to 2027-01)
+      store.transactions.push({
+        id: "tx-jan-boundary",
+        kind: "expense",
+        amount: 500_000,
+        currency: "VND",
+        category: "Food",
+        note: "New Year breakfast",
+        recurringRule: null,
+        occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+      });
+
+      const logJson = await callMcpTool(201, "logFinanceTransaction", {
+        kind: "expense",
+        amount: 150_000,
+        category: " food ",
+        occurredAt: "2026-12-05T10:00:00.000Z",
+      });
+      expect(logJson.result.isError).not.toBe(true);
+      const loggedPayload = JSON.parse(logJson.result.content[0].text);
+      expect(loggedPayload.transaction.category).toBe("food");
+      expect(loggedPayload.budgetSummary).toEqual({
+        month: "2026-12",
+        category: "Food",
+        limitAmount: 1_000_000,
+        spentThisMonth: 350_000,
+        remaining: 650_000,
+        currency: "VND",
+      });
+
+      // Verify getTodayContext aggregates trimmed lowercase categories within [monthStart, monthEnd)
+      mockDb.project.findMany.mockResolvedValue([]);
+      mockDb.userMemory.findMany.mockResolvedValue([]);
+      store.transactions.push({
+        id: "tx-spaced-cat",
+        kind: "expense",
+        amount: 50_000,
+        currency: "VND",
+        category: " Food ",
+        note: "Coffee",
+        recurringRule: null,
+        occurredAt: new Date("2026-12-06T03:00:00.000Z"),
+      });
+
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date("2026-12-06T04:00:00.000Z"));
+        const todayJson = await callMcpTool(202, "getTodayContext", {});
+        expect(todayJson.result.isError).not.toBe(true);
+        const todayPayload = JSON.parse(todayJson.result.content[0].text);
+        expect(todayPayload.financeSummary.totalExpense).toBe(400_000);
+        expect(todayPayload.financeSummary.expenseByCategory).toEqual({ food: 400_000 });
+        expect(todayPayload.financeSummary.budgets).toEqual([
+          {
+            category: "Food",
+            limitAmount: 1_000_000,
+            spent: 400_000,
+            remaining: 600_000,
+            currency: "VND",
+          },
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // Verify getFinanceSummary uses opts.timezone (VN includes 17:30Z on Nov 30; UTC excludes it)
+      const vnSummaryJson = await callMcpTool(203, "getFinanceSummary", { month: "2026-12" });
+      const vnSummary = JSON.parse(vnSummaryJson.result.content[0].text);
+      expect(vnSummary.totals.expense).toBe(400_000);
+      expect(vnSummary.transactions.map((t: { id: string }) => t.id)).toContain("tx-early-dec");
+      expect(vnSummary.transactions.map((t: { id: string }) => t.id)).not.toContain(
+        "tx-jan-boundary",
+      );
+
+      // In UTC, 2026-11-30T17:30Z is Nov 30 (excluded) and 2026-12-31T17:00Z is Dec 31 (included)
+      mockDb.setting.findUnique.mockResolvedValueOnce({
+        id: "prefs-user-1",
+        value: JSON.stringify({ currency: "VND", timezone: "UTC" }),
+      });
+      const utcSummaryJson = await callMcpTool(204, "getFinanceSummary", { month: "2026-12" });
+      const utcSummary = JSON.parse(utcSummaryJson.result.content[0].text);
+      expect(utcSummary.totals.expense).toBe(700_000);
+      expect(utcSummary.transactions.map((t: { id: string }) => t.id)).not.toContain(
+        "tx-early-dec",
+      );
+      expect(utcSummary.transactions.map((t: { id: string }) => t.id)).toContain("tx-jan-boundary");
+    });
+
+    it("matches padded stored budgets/expenses literally without wildcard leakage in logFinanceTransaction", async () => {
+      const store = installStatefulFinanceDb();
+      store.budgets.push(
+        {
+          id: "bud-padded-food",
+          month: "2026-12",
+          category: "  Food  ",
+          limitAmount: 1_000_000,
+          currency: "VND",
+        },
+        {
+          id: "bud-axb",
+          month: "2026-12",
+          category: "AXB",
+          limitAmount: 900_000,
+          currency: "VND",
+        },
+        {
+          id: "bud-a-underscore-b",
+          month: "2026-12",
+          category: "  A_B  ",
+          limitAmount: 500_000,
+          currency: "VND",
+        },
+        {
+          id: "bud-1000",
+          month: "2026-12",
+          category: "1000",
+          limitAmount: 800_000,
+          currency: "VND",
+        },
+        {
+          id: "bud-100-pct",
+          month: "2026-12",
+          category: "100%",
+          limitAmount: 400_000,
+          currency: "VND",
+        },
+      );
+      store.transactions.push(
+        {
+          id: "tx-padded-nov",
+          kind: "expense",
+          amount: 750_000,
+          currency: "VND",
+          category: " FOOD ",
+          note: "November",
+          recurringRule: null,
+          occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+        },
+        {
+          id: "tx-padded-dec",
+          kind: "expense",
+          amount: 200_000,
+          currency: "VND",
+          category: " FOOD ",
+          note: "Lunch",
+          recurringRule: null,
+          occurredAt: new Date("2026-12-02T05:00:00.000Z"),
+        },
+        {
+          id: "tx-padded-jan",
+          kind: "expense",
+          amount: 600_000,
+          currency: "VND",
+          category: " FOOD ",
+          note: "January",
+          recurringRule: null,
+          occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+        },
+        {
+          id: "tx-axb",
+          kind: "expense",
+          amount: 300_000,
+          currency: "VND",
+          category: "AXB",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-03T10:00:00.000Z"),
+        },
+        {
+          id: "tx-a-underscore-b",
+          kind: "expense",
+          amount: 100_000,
+          currency: "VND",
+          category: " a_b ",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-04T10:00:00.000Z"),
+        },
+        {
+          id: "tx-1000",
+          kind: "expense",
+          amount: 250_000,
+          currency: "VND",
+          category: "1000",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+        },
+        {
+          id: "tx-100-pct",
+          kind: "expense",
+          amount: 50_000,
+          currency: "VND",
+          category: " 100% ",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+        },
+      );
+
+      const paddedRes = await callMcpTool(205, "logFinanceTransaction", {
+        kind: "expense",
+        amount: 150_000,
+        category: " food ",
+        occurredAt: "2026-12-07T10:00:00.000Z",
+      });
+      expect(paddedRes.result.isError).not.toBe(true);
+      const paddedPayload = JSON.parse(paddedRes.result.content[0].text);
+      expect(paddedPayload.budgetSummary).toEqual({
+        month: "2026-12",
+        category: "  Food  ",
+        limitAmount: 1_000_000,
+        spentThisMonth: 350_000,
+        remaining: 650_000,
+        currency: "VND",
+      });
+      expect(store.budgets[0]?.category).toBe("  Food  ");
+      expect(store.transactions.find((t) => t.id === "tx-padded-dec")?.category).toBe(" FOOD ");
+
+      const underscoreRes = await callMcpTool(206, "logFinanceTransaction", {
+        kind: "expense",
+        amount: 25_000,
+        category: "A_B",
+        occurredAt: "2026-12-08T10:00:00.000Z",
+      });
+      expect(underscoreRes.result.isError).not.toBe(true);
+      const underscorePayload = JSON.parse(underscoreRes.result.content[0].text);
+      expect(underscorePayload.budgetSummary).toEqual({
+        month: "2026-12",
+        category: "  A_B  ",
+        limitAmount: 500_000,
+        spentThisMonth: 125_000,
+        remaining: 375_000,
+        currency: "VND",
+      });
+
+      const percentRes = await callMcpTool(207, "logFinanceTransaction", {
+        kind: "expense",
+        amount: 30_000,
+        category: "100%",
+        occurredAt: "2026-12-09T10:00:00.000Z",
+      });
+      expect(percentRes.result.isError).not.toBe(true);
+      const percentPayload = JSON.parse(percentRes.result.content[0].text);
+      expect(percentPayload.budgetSummary).toEqual({
+        month: "2026-12",
+        category: "100%",
+        limitAmount: 400_000,
+        spentThisMonth: 80_000,
+        remaining: 320_000,
+        currency: "VND",
+      });
+    });
+
+    it("handles Object.prototype property names like Constructor and toString in getTodayContext", async () => {
+      const store = installStatefulFinanceDb();
+      mockDb.project.findMany.mockResolvedValue([]);
+      mockDb.userMemory.findMany.mockResolvedValue([]);
+      store.budgets.push(
+        {
+          id: "bud-ctor",
+          month: "2026-12",
+          category: "Constructor",
+          limitAmount: 500_000,
+          currency: "VND",
+        },
+        {
+          id: "bud-tostr",
+          month: "2026-12",
+          category: "toString",
+          limitAmount: 200_000,
+          currency: "VND",
+        },
+      );
+      store.transactions.push(
+        {
+          id: "tx-ctor-1",
+          kind: "expense",
+          amount: 120_000,
+          currency: "VND",
+          category: "Constructor",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+        },
+        {
+          id: "tx-ctor-2",
+          kind: "expense",
+          amount: 30_000,
+          currency: "VND",
+          category: " constructor ",
+          note: null,
+          recurringRule: null,
+          occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+        },
+      );
+
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date("2026-12-06T12:00:00.000Z"));
+        const todayJson = await callMcpTool(208, "getTodayContext", {});
+        expect(todayJson.result.isError).not.toBe(true);
+        const todayPayload = JSON.parse(todayJson.result.content[0].text);
+        expect(todayPayload.financeSummary.totalExpense).toBe(150_000);
+        expect(todayPayload.financeSummary.expenseByCategory).toEqual({ constructor: 150_000 });
+        expect(todayPayload.financeSummary.budgets).toEqual([
+          {
+            category: "Constructor",
+            limitAmount: 500_000,
+            spent: 150_000,
+            remaining: 350_000,
+            currency: "VND",
+          },
+          {
+            category: "toString",
+            limitAmount: 200_000,
+            spent: 0,
+            remaining: 200_000,
+            currency: "VND",
+          },
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

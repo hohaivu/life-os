@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { ok, bad, getSearchParams, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createFinanceTransactionSchema } from "@/lib/validators";
-import { getMonthRange, serializeTransaction } from "@/lib/services/finance";
+import { getMonthRange, resolveUserTimezone, serializeTransaction } from "@/lib/services/finance";
 
 export const Route = createFileRoute("/api/finance/transactions/")({
   server: {
@@ -17,8 +17,11 @@ export const Route = createFileRoute("/api/finance/transactions/")({
         const monthParam = getSearchParams(request).get("month");
         const where: Prisma.FinanceTransactionWhereInput = {};
         if (monthParam) {
-          const { start, end } = getMonthRange(monthParam);
-          where.occurredAt = { gte: start, lte: end };
+          const timeZone = await resolveUserTimezone(
+            auth.via === "session" ? auth.userId : undefined,
+          );
+          const { start, end } = getMonthRange(monthParam, timeZone);
+          where.occurredAt = { gte: start, lt: end };
         }
 
         const transactions = await db.financeTransaction.findMany({

@@ -10,6 +10,7 @@ import {
   formatWeekKeyInTimezone,
   getDayBoundsInTimezone,
   getEffectiveTimezone,
+  getMonthBoundsInTimezone,
 } from "@/lib/ai/timezone";
 import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
 import {
@@ -134,7 +135,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     // Also advance recurring items & 7d habit consistency for Vercel Hobby single-cron deployments
     const scheduler = await runScheduler(db, now);
     const monthKey = formatMonthKeyInTimezone(now, timezone);
-    const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
+    const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
 
     const [tasks, overdueTasks, habits, monthExpenses, pendingActions] = await Promise.all([
@@ -162,7 +163,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
         take: 10,
       }),
       db.financeTransaction.aggregate({
-        where: { kind: "expense", occurredAt: { gte: monthStart } },
+        where: { kind: "expense", occurredAt: { gte: monthStart, lt: monthEnd } },
         _sum: { amount: true },
       }),
       db.pendingAction.findMany({

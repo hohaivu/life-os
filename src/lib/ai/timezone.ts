@@ -65,23 +65,157 @@ export function getDayBoundsInTimezone(
   return { dateKey, start, end };
 }
 
-function getTimezoneOffsetMs(date: Date, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(date);
+interface LocalDateTimeParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
 
-  const map: Record<string, number> = {};
-  for (const p of parts) {
-    if (p.type !== "literal") map[p.type] = Number(p.value);
+const LOCAL_PARTS_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getLocalPartsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = LOCAL_PARTS_FORMATTER_CACHE.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      era: "short",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    LOCAL_PARTS_FORMATTER_CACHE.set(timeZone, formatter);
   }
-  const hour = map.hour === 24 ? 0 : map.hour;
-  const asUtc = Date.UTC(map.year, map.month - 1, map.day, hour, map.minute, map.second);
-  return asUtc - date.getTime();
+  return formatter;
+}
+
+function makeUtcTimestamp(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, 0);
+  return date.getTime();
+}
+
+function getLocalDateTimeParts(ms: number, timeZone: string): LocalDateTimeParts {
+  const parts = getLocalPartsFormatter(timeZone).formatToParts(ms);
+  let era = "AD";
+  let rawYear = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+
+  for (const p of parts) {
+    switch (p.type) {
+      case "era":
+        era = p.value;
+        break;
+      case "year":
+        rawYear = Number(p.value);
+        break;
+      case "month":
+        month = Number(p.value);
+        break;
+      case "day":
+        day = Number(p.value);
+        break;
+      case "hour":
+        hour = Number(p.value);
+        break;
+      case "minute":
+        minute = Number(p.value);
+        break;
+      case "second":
+        second = Number(p.value);
+        break;
+    }
+  }
+
+  // Astronomical year numbering: 1 BC -> 0, 2 BC -> -1, matching Date#setUTCFullYear.
+  const year = era.toUpperCase().startsWith("B") ? 1 - rawYear : rawYear;
+  return { year, month, day, hour: hour === 24 ? 0 : hour, minute, second };
+}
+
+function getTimezoneOffsetMs(date: Date, timeZone: string): number {
+  const wholeSecondMs = Math.floor(date.getTime() / 1000) * 1000;
+  const parts = getLocalDateTimeParts(wholeSecondMs, timeZone);
+  const asUtc = makeUtcTimestamp(
+    parts.year,
+    parts.month,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  return asUtc - wholeSecondMs;
+}
+
+const MONTH_KEY_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const MAX_TIMEZONE_OFFSET_SECONDS = 36 * 3600;
+
+function isInOrAfterMonth(
+  parts: Pick<LocalDateTimeParts, "year" | "month">,
+  targetYear: number,
+  targetMonth: number,
+): boolean {
+  return parts.year > targetYear || (parts.year === targetYear && parts.month >= targetMonth);
+}
+
+function getMonthStartInstant(year: number, month: number, timeZone: string): Date {
+  const anchorSec = Math.floor(makeUtcTimestamp(year, month, 1) / 1000);
+  let lo = anchorSec - MAX_TIMEZONE_OFFSET_SECONDS;
+  let hi = anchorSec + MAX_TIMEZONE_OFFSET_SECONDS;
+
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (isInOrAfterMonth(getLocalDateTimeParts(mid * 1000, timeZone), year, month)) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+
+  return new Date(hi * 1000);
+}
+
+/**
+ * Computes UTC [start, end) instants for calendar month `YYYY-MM` in `timeZone`.
+ * `start` is the first instant in that civil month (local 00:00 on day 1, the transition instant
+ * when local midnight is skipped, or the first occurrence when repeated); `end` is the first
+ * instant in the next civil month (exclusive).
+ */
+export function getMonthBoundsInTimezone(
+  monthKey: string,
+  timeZone = getEffectiveTimezone(),
+): { start: Date; end: Date } {
+  const normalizedKey = monthKey.trim();
+  const match = MONTH_KEY_RE.exec(normalizedKey);
+  if (!match) {
+    throw new RangeError(`Invalid month key: ${monthKey}`);
+  }
+
+  const effectiveTimeZone = getEffectiveTimezone(timeZone);
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+
+  return {
+    start: getMonthStartInstant(year, month, effectiveTimeZone),
+    end: getMonthStartInstant(nextYear, nextMonth, effectiveTimeZone),
+  };
 }

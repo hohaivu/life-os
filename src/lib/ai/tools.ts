@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { normalizeFinanceCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -19,6 +20,7 @@ import {
   formatDateKeyInTimezone,
   formatMonthKeyInTimezone,
   getDayBoundsInTimezone,
+  getMonthBoundsInTimezone,
 } from "./timezone";
 
 export interface BuildManagerToolsOptions {
@@ -41,7 +43,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const now = new Date();
         const { dateKey, start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
         const monthKey = formatMonthKeyInTimezone(now, timezone);
-        const monthStart = new Date(`${monthKey}-01T00:00:00.000Z`);
+        const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
         const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
 
         const [
@@ -104,7 +106,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             take: 15,
           }),
           db.financeTransaction.findMany({
-            where: { occurredAt: { gte: monthStart } },
+            where: { occurredAt: { gte: monthStart, lt: monthEnd } },
             orderBy: { occurredAt: "desc" },
             take: 200,
           }),
@@ -120,7 +122,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         let totalIncome = 0;
         let totalExpense = 0;
         let totalSaving = 0;
-        const expenseByCategory: Record<string, number> = {};
+        const expenseByCategoryMap = new Map<string, number>();
 
         for (const tx of monthTransactions) {
           const amt = Number(tx.amount);
@@ -128,7 +130,11 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           else if (tx.kind === "saving") totalSaving += amt;
           else if (tx.kind === "expense") {
             totalExpense += amt;
-            expenseByCategory[tx.category] = (expenseByCategory[tx.category] || 0) + amt;
+            const categoryKey = normalizeFinanceCategory(tx.category);
+            expenseByCategoryMap.set(
+              categoryKey,
+              (expenseByCategoryMap.get(categoryKey) ?? 0) + amt,
+            );
           }
         }
 
@@ -191,14 +197,17 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             totalIncome,
             totalExpense,
             totalSaving,
-            expenseByCategory,
-            budgets: monthBudgets.map((b) => ({
-              category: b.category,
-              limitAmount: Number(b.limitAmount),
-              spent: expenseByCategory[b.category] || 0,
-              remaining: Number(b.limitAmount) - (expenseByCategory[b.category] || 0),
-              currency: b.currency,
-            })),
+            expenseByCategory: Object.fromEntries(expenseByCategoryMap),
+            budgets: monthBudgets.map((b) => {
+              const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
+              return {
+                category: b.category,
+                limitAmount: Number(b.limitAmount),
+                spent,
+                remaining: Number(b.limitAmount) - spent,
+                currency: b.currency,
+              };
+            }),
           },
           memories: memories.map((m) => ({
             category: m.category,

@@ -371,9 +371,11 @@ function ProjectDetail({ id }: { id: string }) {
 
         {/* Right column */}
         <div className="space-y-6">
-          {finances.length > 0 && (
+          {(finances.length > 0 || stats.income !== 0 || stats.expense !== 0) && (
             <SectionCard title="Budget" icon="Wallet">
-              <div className="mb-3 flex items-center justify-between rounded-lg bg-muted/40 p-2.5">
+              <div
+                className={`flex items-center justify-between rounded-lg bg-muted/40 p-2.5${finances.length > 0 ? " mb-3" : ""}`}
+              >
                 <span className="text-xs text-muted-foreground">Net</span>
                 <span
                   className="font-bold"
@@ -383,11 +385,13 @@ function ProjectDetail({ id }: { id: string }) {
                   {formatCurrency(Math.abs(stats.net), currency)}
                 </span>
               </div>
-              <div className="space-y-2">
-                {finances.map((f) => (
-                  <ItemCard key={f.id} item={f} compact onClick={() => openItemDetail(f.id)} />
-                ))}
-              </div>
+              {finances.length > 0 && (
+                <div className="space-y-2">
+                  {finances.map((f) => (
+                    <ItemCard key={f.id} item={f} compact onClick={() => openItemDetail(f.id)} />
+                  ))}
+                </div>
+              )}
             </SectionCard>
           )}
 

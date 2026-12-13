@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { getMonthBoundsInTimezone } from "@/lib/ai/timezone";
 import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
 import { classifyFinanceItems, computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
 
@@ -14,20 +15,197 @@ describe("monthly VND finance service", () => {
     expect(normalizeMonthlyEquivalent(500_000, null)).toBe(0);
   });
 
-  it("computes UTC month boundaries cleanly for YYYY-MM", () => {
-    const feb = getMonthRange("2025-02");
-    expect(feb.month).toBe("2025-02");
-    expect(feb.start.toISOString()).toBe("2025-02-01T00:00:00.000Z");
-    expect(feb.end.toISOString()).toBe("2025-02-28T23:59:59.999Z");
+  it("computes timezone month bounds [start, end) with DST and year rollover", () => {
+    const utcFeb = getMonthBoundsInTimezone("2025-02", "UTC");
+    expect(utcFeb.start.toISOString()).toBe("2025-02-01T00:00:00.000Z");
+    expect(utcFeb.end.toISOString()).toBe("2025-03-01T00:00:00.000Z");
 
-    const dec = getMonthRange("2026-12");
-    expect(dec.start.toISOString()).toBe("2026-12-01T00:00:00.000Z");
-    expect(dec.end.toISOString()).toBe("2026-12-31T23:59:59.999Z");
+    // America/New_York springs forward in March (EST -05:00 -> EDT -04:00)
+    const nyMarch = getMonthBoundsInTimezone("2026-03", "America/New_York");
+    const nyApril = getMonthBoundsInTimezone("2026-04", "America/New_York");
+    expect(nyMarch.start.toISOString()).toBe("2026-03-01T05:00:00.000Z");
+    expect(nyMarch.end.toISOString()).toBe("2026-04-01T04:00:00.000Z");
+    expect(nyMarch.end.getTime()).toBe(nyApril.start.getTime());
+
+    // Australia/Sydney transitions on Oct 1 (AEST +10:00 -> AEDT +11:00 at 02:00 local)
+    const sydOct = getMonthBoundsInTimezone("2023-10", "Australia/Sydney");
+    expect(sydOct.start.toISOString()).toBe("2023-09-30T14:00:00.000Z");
+    expect(sydOct.end.toISOString()).toBe("2023-10-31T13:00:00.000Z");
+  });
+
+  it("computes month boundaries in the requested timezone and tiles across December rollover", () => {
+    const decVn = getMonthRange("2026-12", "Asia/Ho_Chi_Minh");
+    const janVn = getMonthRange("2027-01", "Asia/Ho_Chi_Minh");
+    expect(decVn.month).toBe("2026-12");
+    expect(decVn.start.toISOString()).toBe("2026-11-30T17:00:00.000Z");
+    expect(decVn.end.toISOString()).toBe("2026-12-31T17:00:00.000Z");
+    expect(decVn.end.getTime()).toBe(janVn.start.getTime());
+
+    const febUtc = getMonthRange("2025-02", "UTC");
+    expect(febUtc.month).toBe("2025-02");
+    expect(febUtc.start.toISOString()).toBe("2025-02-01T00:00:00.000Z");
+    expect(febUtc.end.toISOString()).toBe("2025-03-01T00:00:00.000Z");
+  });
+
+  it("uses transition instant for skipped day-1 midnight and first occurrence for repeated day-1 midnight", () => {
+    // America/Asuncion springs forward at 2017-10-01 00:00 -> 01:00 (-04:00 -> -03:00 at 04:00Z).
+    // 2017-10-01T03:30:00.000Z is still 2017-09-30 23:30 locally and must belong to September.
+    const asuncionSep = getMonthBoundsInTimezone("2017-09", "America/Asuncion");
+    const asuncionOct = getMonthBoundsInTimezone("2017-10", "America/Asuncion");
+    expect(asuncionSep.start.toISOString()).toBe("2017-09-01T04:00:00.000Z");
+    expect(asuncionSep.end.toISOString()).toBe("2017-10-01T04:00:00.000Z");
+    expect(asuncionOct.start.toISOString()).toBe("2017-10-01T04:00:00.000Z");
+    expect(asuncionOct.end.toISOString()).toBe("2017-11-01T03:00:00.000Z");
+
+    const splitTxs = [
+      {
+        id: "tx-sep-late",
+        kind: "expense",
+        amount: 100_000,
+        category: "Food",
+        occurredAt: new Date("2017-10-01T03:30:00.000Z"),
+      },
+      {
+        id: "tx-oct-start",
+        kind: "expense",
+        amount: 250_000,
+        category: "Food",
+        occurredAt: new Date("2017-10-01T04:00:00.000Z"),
+      },
+    ];
+    const sepSummary = computeMonthlySummary({
+      month: "2017-09",
+      timeZone: "America/Asuncion",
+      transactions: splitTxs,
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+    const octSummary = computeMonthlySummary({
+      month: "2017-10",
+      timeZone: "America/Asuncion",
+      transactions: splitTxs,
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+    expect(sepSummary.transactions.map((t) => t.id)).toEqual(["tx-sep-late"]);
+    expect(sepSummary.totals.expense).toBe(100_000);
+    expect(octSummary.transactions.map((t) => t.id)).toEqual(["tx-oct-start"]);
+    expect(octSummary.totals.expense).toBe(250_000);
+
+    // America/Havana falls back at 2020-11-01 01:00 -> 00:00 (-04:00 -> -05:00 at 05:00Z),
+    // repeating local midnight; November must start at the first occurrence (04:00Z).
+    const havanaOct = getMonthBoundsInTimezone("2020-10", "America/Havana");
+    const havanaNov = getMonthBoundsInTimezone("2020-11", "America/Havana");
+    expect(havanaOct.end.toISOString()).toBe("2020-11-01T04:00:00.000Z");
+    expect(havanaNov.start.toISOString()).toBe("2020-11-01T04:00:00.000Z");
+  });
+
+  it("preserves low years (0000-0099) and rolls 9999-12 exclusive end cleanly into year 10000", () => {
+    const year0Jan = getMonthRange("0000-01", "UTC");
+    expect(year0Jan.start.toISOString()).toBe("0000-01-01T00:00:00.000Z");
+    expect(year0Jan.end.toISOString()).toBe("0000-02-01T00:00:00.000Z");
+
+    const year99Jan = getMonthRange("0099-01", "UTC");
+    expect(year99Jan.start.toISOString()).toBe("0099-01-01T00:00:00.000Z");
+    expect(year99Jan.end.toISOString()).toBe("0099-02-01T00:00:00.000Z");
+
+    const year9999DecUtc = getMonthRange("9999-12", "UTC");
+    expect(year9999DecUtc.start.toISOString()).toBe("9999-12-01T00:00:00.000Z");
+    expect(year9999DecUtc.end.toISOString()).toBe("+010000-01-01T00:00:00.000Z");
+
+    const year9999DecVn = getMonthRange("9999-12", "Asia/Ho_Chi_Minh");
+    expect(year9999DecVn.start.toISOString()).toBe("9999-11-30T17:00:00.000Z");
+    expect(year9999DecVn.end.toISOString()).toBe("9999-12-31T17:00:00.000Z");
+  });
+
+  it("resolves missing or invalid month in the given or effective timezone instead of UTC", () => {
+    const prevUserTz = process.env.USER_TIMEZONE;
+    vi.useFakeTimers();
+    try {
+      // 2026-11-30T17:30:00.000Z is 2026-12-01 00:30 in Asia/Ho_Chi_Minh, still 2026-11 in UTC
+      vi.setSystemTime(new Date("2026-11-30T17:30:00.000Z"));
+      delete process.env.USER_TIMEZONE;
+
+      expect(getMonthRange(undefined, "Asia/Ho_Chi_Minh").month).toBe("2026-12");
+      expect(getMonthRange("invalid", "Asia/Ho_Chi_Minh").month).toBe("2026-12");
+      expect(getMonthRange(undefined, "UTC").month).toBe("2026-11");
+      expect(getMonthRange().month).toBe("2026-12");
+    } finally {
+      vi.useRealTimers();
+      if (prevUserTz === undefined) delete process.env.USER_TIMEZONE;
+      else process.env.USER_TIMEZONE = prevUserTz;
+    }
+  });
+
+  it("includes 00:00-06:59 local transactions on the 1st and excludes exact end instant", () => {
+    const decSummary = computeMonthlySummary({
+      month: "2026-12",
+      timeZone: "Asia/Ho_Chi_Minh",
+      currency: "VND",
+      transactions: [
+        {
+          id: "tx-nov-last",
+          kind: "expense",
+          amount: 100_000,
+          category: "Food",
+          occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+        },
+        {
+          id: "tx-dec-start",
+          kind: "expense",
+          amount: 200_000,
+          category: "Food",
+          occurredAt: new Date("2026-11-30T17:00:00.000Z"),
+        },
+        {
+          id: "tx-dec-early",
+          kind: "expense",
+          amount: 300_000,
+          category: "Food",
+          occurredAt: new Date("2026-11-30T17:30:00.000Z"),
+        },
+        {
+          id: "tx-jan-exact-end",
+          kind: "expense",
+          amount: 400_000,
+          category: "Food",
+          occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+        },
+      ],
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+
+    expect(decSummary.transactions.map((t) => t.id)).toEqual(["tx-dec-start", "tx-dec-early"]);
+    expect(decSummary.totals.expense).toBe(500_000);
+
+    const janSummary = computeMonthlySummary({
+      month: "2027-01",
+      timeZone: "Asia/Ho_Chi_Minh",
+      currency: "VND",
+      transactions: [
+        {
+          id: "tx-jan-exact-end",
+          kind: "expense",
+          amount: 400_000,
+          category: "Food",
+          occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+        },
+      ],
+      budgets: [],
+      financeItems: [],
+      accounts: [],
+    });
+    expect(janSummary.transactions.map((t) => t.id)).toEqual(["tx-jan-exact-end"]);
   });
 
   it("isolates transactions strictly to the requested month", () => {
     const summary = computeMonthlySummary({
       month: "2026-12",
+      timeZone: "UTC",
       currency: "VND",
       transactions: [
         {
@@ -186,6 +364,7 @@ describe("monthly VND finance service", () => {
 
     const decSummary = computeMonthlySummary({
       month: "2026-12",
+      timeZone: "UTC",
       currency: "VND",
       transactions,
       budgets: [],
@@ -194,6 +373,7 @@ describe("monthly VND finance service", () => {
     });
     const novSummary = computeMonthlySummary({
       month: "2026-11",
+      timeZone: "UTC",
       currency: "VND",
       transactions,
       budgets: [],
@@ -233,6 +413,7 @@ describe("monthly VND finance service", () => {
   it("includes active installments, excludes archived/done items, and computes totals.fixedMonthly", () => {
     const summary = computeMonthlySummary({
       month: "2026-12",
+      timeZone: "UTC",
       currency: "VND",
       transactions: [
         {
@@ -340,6 +521,7 @@ describe("monthly VND finance service", () => {
   it("computes budget spent, remaining, and percent for the matching month", () => {
     const summary = computeMonthlySummary({
       month: "2026-12",
+      timeZone: "UTC",
       currency: "VND",
       transactions: [
         {
@@ -352,9 +534,16 @@ describe("monthly VND finance service", () => {
         {
           id: "tx-2",
           kind: "expense",
-          amount: 500_000,
+          amount: 250_000,
           category: "food",
           occurredAt: "2026-12-04T10:00:00.000Z",
+        },
+        {
+          id: "tx-2b",
+          kind: "expense",
+          amount: 250_000,
+          category: " FOOD ",
+          occurredAt: "2026-12-05T10:00:00.000Z",
         },
         {
           id: "tx-3",
