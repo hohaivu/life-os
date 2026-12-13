@@ -1,42 +1,20 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
-import { parseVietnameseAmount } from "@/lib/currency";
 import { db } from "@/lib/db";
 import { findCanonicalDomainId } from "@/lib/services/life";
 import { FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import type { FinanceMetadata } from "@/types/life-os";
 import {
+  resolveAmountArgs,
+  serializeToolTransaction,
   transactionSourceFor,
   validateTransactionAmount,
-  type LoggedTransaction,
+  type BuildFinanceTransactionToolsOptions,
 } from "./finance-transaction-tools";
 
 export const COOLING_OFF_PARKED_MESSAGE =
   "Mình đã cất món này. Nếu ngày mai vẫn cần, bạn mở lại danh sách.";
-
-export interface BuildCoolingOffToolsOptions {
-  /** buildManagerTools source: "web", "slack" or "mcp". */
-  source: string;
-  defaultCurrency: "VND" | "USD";
-  loggedTransactions?: LoggedTransaction[];
-}
-
-type AmountResult = { amount?: number; error?: string };
-
-/** Same one-of rule as logFinanceTransaction; an unsure amountText yields no amount. */
-function resolveAmount(
-  args: { amount?: number; amountText?: string },
-  currency: string,
-): AmountResult {
-  if (args.amount !== undefined && args.amountText !== undefined) {
-    return { error: "Send at most one of 'amount' or 'amountText'." };
-  }
-  if (args.amountText === undefined) return { amount: args.amount };
-  if (currency !== "VND") return { error: "'amountText' works only for VND; send 'amount'." };
-  const parsed = parseVietnameseAmount(args.amountText);
-  return parsed.confidence === "confirm" ? {} : { amount: parsed.amount };
-}
 
 async function findActiveCoolingOffItem(itemId: string) {
   const item = await db.item.findUnique({ where: { id: itemId } });
@@ -50,7 +28,7 @@ async function findActiveCoolingOffItem(itemId: string) {
  * dueDate stays null, so the scheduler never reminds; classifyFinanceItems ignores the kind,
  * so parked items never change totals.
  */
-export function buildCoolingOffTools(opts: BuildCoolingOffToolsOptions) {
+export function buildCoolingOffTools(opts: BuildFinanceTransactionToolsOptions) {
   const { source, defaultCurrency, loggedTransactions } = opts;
 
   return {
@@ -107,9 +85,10 @@ export function buildCoolingOffTools(opts: BuildCoolingOffToolsOptions) {
       execute: async (args) => {
         if (args.action === "park") {
           const currency = args.currency ?? defaultCurrency;
-          const { amount, error } = resolveAmount(args, currency);
-          if (error) return { parked: false, error };
-          if (amount !== undefined) validateTransactionAmount(amount);
+          const resolved = resolveAmountArgs(args, currency);
+          if ("error" in resolved) return { parked: false, error: resolved.error };
+          // An unsure price parks without an amount; buy asks for it later.
+          const amount = "amount" in resolved ? resolved.amount : undefined;
           const metadata: FinanceMetadata = {
             kind: "cooling_off",
             reason: args.reason ?? "",
@@ -173,9 +152,9 @@ export function buildCoolingOffTools(opts: BuildCoolingOffToolsOptions) {
         }
 
         const currency = found.meta.currency ?? defaultCurrency;
-        const resolved = resolveAmount(args, currency);
-        if (resolved.error) return { ok: false, bought: false, error: resolved.error };
-        const amount = resolved.amount ?? found.meta.amount;
+        const resolved = resolveAmountArgs(args, currency);
+        if ("error" in resolved) return { ok: false, bought: false, error: resolved.error };
+        const amount = ("amount" in resolved ? resolved.amount : undefined) ?? found.meta.amount;
         if (amount === undefined) {
           return { ok: false, bought: false, error: "Send 'amount' or 'amountText' to buy." };
         }
@@ -201,13 +180,7 @@ export function buildCoolingOffTools(opts: BuildCoolingOffToolsOptions) {
           });
           return created;
         });
-        loggedTransactions?.push({
-          id: tx.id,
-          kind: tx.kind,
-          amount: Number(tx.amount),
-          currency: tx.currency,
-          category: tx.category,
-        });
+        loggedTransactions?.push(serializeToolTransaction(tx));
         return {
           ok: true,
           bought: true,

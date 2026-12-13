@@ -49,8 +49,7 @@ export interface BuildManagerToolsOptions {
 }
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
-  const { source, channelRef, createdProposals, defaultCurrency, timezone, loggedTransactions } =
-    opts;
+  const { source, channelRef, createdProposals, defaultCurrency, timezone } = opts;
 
   async function recordProposal<T extends Record<string, unknown> = Record<string, never>>(
     actionType: string,
@@ -398,9 +397,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       },
     }),
 
-    ...buildFinanceTransactionTools({ defaultCurrency, timezone, source, loggedTransactions }),
+    ...buildFinanceTransactionTools(opts),
 
-    ...buildCoolingOffTools({ defaultCurrency, source, loggedTransactions }),
+    ...buildCoolingOffTools(opts),
 
     ...buildFinanceTools({ defaultCurrency }),
 

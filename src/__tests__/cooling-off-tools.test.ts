@@ -22,6 +22,7 @@ function cartTool(collected?: LoggedTransaction[]) {
   const t = buildCoolingOffTools({
     source: "slack",
     defaultCurrency: "VND",
+    timezone: "Asia/Ho_Chi_Minh",
     loggedTransactions: collected,
   }).manageCoolingOffCart;
   const execute = t.execute;
@@ -143,7 +144,13 @@ describe("manageCoolingOffCart", () => {
     expect(update.data.status).toBe("done");
     expect(JSON.parse(update.data.metadata).transactionId).toBe("tx-new");
     expect(collected).toEqual([
-      { id: "tx-new", kind: "expense", amount: 2_000_000, currency: "VND", category: "Mua sắm" },
+      expect.objectContaining({
+        id: "tx-new",
+        kind: "expense",
+        amount: 2_000_000,
+        currency: "VND",
+        category: "Mua sắm",
+      }),
     ]);
   });
 

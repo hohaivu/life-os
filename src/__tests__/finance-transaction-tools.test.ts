@@ -66,7 +66,13 @@ describe("logFinanceTransaction amountText and source", () => {
       source: "slack",
     });
     expect(collected).toEqual([
-      { id: "tx-new", kind: "expense", amount: 45000, currency: "VND", category: "Cà phê" },
+      expect.objectContaining({
+        id: "tx-new",
+        kind: "expense",
+        amount: 45000,
+        currency: "VND",
+        category: "Cà phê",
+      }),
     ]);
   });
 

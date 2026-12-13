@@ -28,20 +28,14 @@ const LOG_FINANCE_TRANSACTION_KIND_ENUM = financeTransactionKindEnum([
   "transfer",
 ]);
 
-export type LoggedTransaction = {
-  id: string;
-  kind: string;
-  amount: number;
-  currency: string;
-  category: string;
-};
+export type LoggedTransaction = ReturnType<typeof serializeToolTransaction>;
 
 export interface BuildFinanceTransactionToolsOptions {
   defaultCurrency: "VND" | "USD";
   timezone: string;
   /** buildManagerTools source: "web", "slack" or "mcp". */
   source: string;
-  /** Collects every row logFinanceTransaction creates in this run. */
+  /** Collects every transaction the finance tools create in this run (Slack undo). */
   loggedTransactions?: LoggedTransaction[];
 }
 
@@ -50,7 +44,7 @@ export function transactionSourceFor(toolSource: string): string {
   return toolSource === "slack" || toolSource === "mcp" ? toolSource : "chat";
 }
 
-function serializeToolTransaction(
+export function serializeToolTransaction(
   tx: Pick<
     FinanceTransaction,
     "id" | "kind" | "amount" | "currency" | "category" | "note" | "recurringRule" | "occurredAt"
@@ -66,6 +60,34 @@ function serializeToolTransaction(
     recurringRule: tx.recurringRule,
     occurredAt: tx.occurredAt.toISOString(),
   };
+}
+
+/**
+ * The one amount rule for finance tools: at most one of `amount` / `amountText`, `amountText`
+ * is VND-only, an unsure parse needs confirmation, and any amount fits the transaction range.
+ */
+export function resolveAmountArgs(
+  args: { amount?: number; amountText?: string },
+  currency: string,
+):
+  | { amount: number | undefined }
+  | { error: string }
+  | { needsConfirmation: true; suggestedAmount: number | null } {
+  if (args.amount !== undefined && args.amountText !== undefined) {
+    return { error: "Send only one of 'amount' or 'amountText'." };
+  }
+  let amount = args.amount;
+  if (args.amountText !== undefined) {
+    // shortcut: parser is VND-only; the model passes a numeric amount for other currencies.
+    if (currency !== "VND") return { error: "'amountText' works only for VND; send 'amount'." };
+    const parsed = parseVietnameseAmount(args.amountText);
+    if (parsed.confidence === "confirm") {
+      return { needsConfirmation: true, suggestedAmount: parsed.amount };
+    }
+    amount = parsed.amount;
+  }
+  if (amount !== undefined) validateTransactionAmount(amount);
+  return { amount };
 }
 
 export function validateTransactionAmount(amount: number): void {
@@ -114,27 +136,15 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       }),
       execute: async (args) => {
         const currency = args.currency ?? defaultCurrency;
-        if ((args.amount === undefined) === (args.amountText === undefined)) {
-          return { logged: false, error: "Send exactly one of 'amount' or 'amountText'." };
+        const resolved = resolveAmountArgs(args, currency);
+        if ("needsConfirmation" in resolved) {
+          return { logged: false, ...resolved, amountText: args.amountText };
         }
-        let amount = args.amount ?? 0;
-        if (args.amountText !== undefined) {
-          // shortcut: parser is VND-only; the model passes a numeric amount for other currencies.
-          if (currency !== "VND") {
-            return { logged: false, error: "'amountText' works only for VND; send 'amount'." };
-          }
-          const parsed = parseVietnameseAmount(args.amountText);
-          if (parsed.confidence === "confirm") {
-            return {
-              logged: false,
-              needsConfirmation: true,
-              amountText: args.amountText,
-              suggestedAmount: parsed.amount,
-            };
-          }
-          amount = parsed.amount;
+        if ("error" in resolved) return { logged: false, error: resolved.error };
+        const amount = resolved.amount;
+        if (amount === undefined) {
+          return { logged: false, error: "Send one of 'amount' or 'amountText'." };
         }
-        validateTransactionAmount(amount);
         const category = args.category.trim();
         const occurredAt = args.occurredAt ? new Date(args.occurredAt) : new Date();
         const safeDate = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
@@ -153,13 +163,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
             source: transactionSourceFor(source),
           },
         });
-        loggedTransactions?.push({
-          id: tx.id,
-          kind: tx.kind,
-          amount: Number(tx.amount),
-          currency: tx.currency,
-          category: tx.category,
-        });
+        loggedTransactions?.push(serializeToolTransaction(tx));
 
         const normalizedCategory = normalizeFinanceCategory(category);
         const monthKey = formatMonthKeyInTimezone(safeDate, timezone);
