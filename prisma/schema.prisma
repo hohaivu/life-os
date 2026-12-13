@@ -266,13 +266,17 @@ model AgentMessage {
 
 // ─── Agent Long-Term User Memory ─────────────────────────────────────────────
 model UserMemory {
-  id         String   @id @default(cuid())
-  category   String
-  key        String   @unique
-  value      String
-  confidence Float    @default(1.0)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id             String    @id @default(cuid())
+  category       String
+  key            String    @unique
+  value          String
+  confidence     Float     @default(1.0)
+  evidenceCount  Int       @default(1)
+  source         String    @default("explicit") // explicit | inferred | slip_event
+  lastObservedAt DateTime  @default(now())
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 // ─── Finance ─────────────────────────────────────────────────────────────────

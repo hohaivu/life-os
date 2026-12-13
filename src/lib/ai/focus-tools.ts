@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { observeMemory } from "@/lib/services/user-memory";
 import {
   type EnergyLevel,
   loadNextTaskCandidates,
@@ -273,6 +274,13 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
         await db.item.update({
           where: { id: item.id },
           data: { lastSlipReason: input.reason },
+        });
+        const reason = input.reason;
+        await observeMemory({
+          key: `slip:${reason}`,
+          category: "slip_pattern",
+          value: UNSTICK_OPTIONS.find((opt) => opt.reason === reason)?.label ?? reason,
+          source: "slip_event",
         });
 
         const strategy = buildUnstickStrategy(

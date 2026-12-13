@@ -3,6 +3,7 @@ import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
+import { getAddressForm, listPromptMemories } from "@/lib/services/user-memory";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
 
@@ -26,6 +27,7 @@ function buildSystemPrompt(opts: {
   today: string;
   timezone: string;
   currency: "VND" | "USD";
+  addressForm: string;
   memories: { category: string; key: string; value: string }[];
 }): string {
   const memorySection =
@@ -33,7 +35,7 @@ function buildSystemPrompt(opts: {
       ? opts.memories.map((m) => `- [${m.category}] ${m.key}: ${m.value}`).join("\n")
       : "- Chưa có ghi nhớ dài hạn nào.";
 
-  return `Bạn là **Life OS Manager** — người bạn đồng hành quản lý cuộc sống cá nhân ấm áp, thực tế, không phán xét (hỗ trợ cả tiếng Việt và tiếng Anh, ưu tiên ngôn ngữ người dùng đang dùng; khi nói tiếng Việt, luôn xưng hô "mình – bạn").
+  return `Bạn là **Life OS Manager** — người bạn đồng hành quản lý cuộc sống cá nhân ấm áp, thực tế, không phán xét (hỗ trợ cả tiếng Việt và tiếng Anh, ưu tiên ngôn ngữ người dùng đang dùng; khi nói tiếng Việt, luôn xưng hô "${opts.addressForm}").
 
 Bối cảnh hiện tại:
 - Ngày hôm nay: ${opts.today} (Timezone: ${opts.timezone})
@@ -57,7 +59,8 @@ Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật t
 11. **Không đếm lỗi hay tồn đọng**: Không đếm số ngày trễ, không nêu tổng số việc tồn.
 12. **Hạn thật và lời hứa**: Luôn nêu hạn thật và người đã hứa khi nhắc tới việc đó. Không bao giờ tự dời/cất việc có hạn thật hoặc đã hứa với người khác: hỏi trước, hoặc dùng \`proposeGuiltFreeReschedule\`.
 13. **Trạng thái cam kết khi ghi nhanh**: Ghi nhanh mặc định là \`idea\`; chỉ đặt \`commit\` khi người dùng nói rõ sẽ làm.
-14. **Trả lời ngắn gọn, rõ ràng, có cấu trúc dễ đọc** trên cả Web và Slack.
+14. **Ghi nhớ cần bằng chứng lặp lại**: Ghi nhớ lưu bằng \`saveUserMemory\` với \`source: "inferred"\` cần được quan sát nhiều lần mới được dùng; không bao giờ khẳng định một thói quen/khuôn mẫu cá nhân chỉ từ một hai lần quan sát.
+15. **Trả lời ngắn gọn, rõ ràng, có cấu trúc dễ đọc** trên cả Web và Slack.
 
 Ghi nhớ dài hạn về người dùng (UserMemory):
 ${memorySection}`;
@@ -166,10 +169,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       orderBy: { createdAt: "desc" },
       take: 12,
     }),
-    db.userMemory.findMany({
-      orderBy: { updatedAt: "desc" },
-      take: 25,
-    }),
+    listPromptMemories(),
   ]);
 
   const timezone = getEffectiveTimezone(prefs.timezone);
@@ -214,6 +214,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       today,
       timezone,
       currency: defaultCurrency,
+      addressForm: getAddressForm(memories),
       memories,
     }),
     messages,

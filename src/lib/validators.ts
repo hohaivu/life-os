@@ -442,6 +442,21 @@ export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
+export const createMemorySchema = z.object({
+  key: z.string().trim().min(1).max(120),
+  category: z.string().trim().min(1).max(60),
+  value: z.string().trim().min(1).max(1000),
+});
+
+export const updateMemorySchema = z
+  .object({
+    value: z.string().trim().min(1).max(1000).optional(),
+    category: z.string().trim().min(1).max(60).optional(),
+  })
+  .refine((v) => v.value !== undefined || v.category !== undefined, {
+    message: "Provide value or category",
+  });
+
 const LINK_TYPE_VALUES = [
   "related",
   "blocks",

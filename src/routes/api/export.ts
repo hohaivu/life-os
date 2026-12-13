@@ -231,12 +231,26 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
       m.category,
       m.key,
       m.value,
+      m.source,
+      m.evidenceCount,
       m.confidence,
+      toIsoOrNull(m.lastObservedAt) ?? "",
+      toIsoOrNull(m.expiresAt) ?? "",
       toIsoOrNull(m.updatedAt) ?? "",
     ]);
     return csvResponse(
       "memories",
-      ["Category", "Key", "Value", "Confidence", "UpdatedAt"],
+      [
+        "Category",
+        "Key",
+        "Value",
+        "Source",
+        "EvidenceCount",
+        "Confidence",
+        "LastObservedAt",
+        "ExpiresAt",
+        "UpdatedAt",
+      ],
       rows,
       SPREADSHEET_SAFE_CSV,
     );

@@ -13,6 +13,7 @@ import {
   requireCanonicalDomainId,
   toggleHabitLogForDayKey,
 } from "@/lib/services/life";
+import { ADDRESS_FORM_KEY, listPromptMemories, observeMemory } from "@/lib/services/user-memory";
 import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
@@ -150,10 +151,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           db.financeBudget.findMany({
             where: { month: monthKey },
           }),
-          db.userMemory.findMany({
-            orderBy: { updatedAt: "desc" },
-            take: 25,
-          }),
+          listPromptMemories(),
         ]);
 
         let totalIncome = 0;
@@ -476,26 +474,25 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     ...buildFocusTools({ timezone }),
 
     saveUserMemory: tool({
-      description:
-        "Save or update a durable preference, energy pattern, constraint, or slip pattern in long-term UserMemory.",
+      description: `Save or update a durable preference, energy pattern, constraint, or slip pattern in long-term UserMemory. Use source "explicit" only when the user stated it directly; use "inferred" for patterns you noticed (they are used only after repeated evidence). When the user asks to be addressed differently, use key "${ADDRESS_FORM_KEY}" with a value like "tớ – cậu".`,
       inputSchema: z.object({
         category: z.string().min(1).max(60),
         key: z.string().min(1).max(120),
         value: z.string().min(1).max(1000),
         confidence: z.number().min(0).max(1).optional(),
+        source: z.enum(["explicit", "inferred"]).optional(),
       }),
-      execute: async ({ category, key, value, confidence = 1 }) => {
-        const mem = await db.userMemory.upsert({
-          where: { key: key.trim() },
-          update: { category: category.trim(), value: value.trim(), confidence },
-          create: {
-            category: category.trim(),
-            key: key.trim(),
-            value: value.trim(),
-            confidence,
-          },
-        });
-        return { saved: true, id: mem.id, category: mem.category, key: mem.key, value: mem.value };
+      execute: async ({ category, key, value, confidence = 1, source = "explicit" }) => {
+        const mem = await observeMemory({ category, key, value, confidence, source });
+        return {
+          saved: true,
+          id: mem.id,
+          category: mem.category,
+          key: mem.key,
+          value: mem.value,
+          source: mem.source,
+          evidenceCount: mem.evidenceCount,
+        };
       },
     }),
 
