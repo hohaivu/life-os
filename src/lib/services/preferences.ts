@@ -1,3 +1,4 @@
+import { DEFAULT_AI_PROVIDER, isAiProvider } from "@/lib/ai/models";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
@@ -28,7 +29,7 @@ export interface StoredPreferences {
 export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
   aiEnabled: true,
   aiSmartInbox: true,
-  aiProvider: "z-ai-sdk", // z-ai-sdk | openai-compatible | custom
+  aiProvider: DEFAULT_AI_PROVIDER,
   aiApiKey: "",
   aiBaseUrl: "",
   aiModel: "",
@@ -56,11 +57,13 @@ async function resolvePrefsUserId(userId?: string): Promise<string | null> {
   return primaryUser?.id ?? null;
 }
 
-function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
+export function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
   const saved = parseJsonObject<Partial<StoredPreferences>>(raw);
   return {
     ...DEFAULT_STORED_PREFERENCES,
     ...saved,
+    // Retired (legacy built-in SDK) and unknown providers read as the default.
+    aiProvider: isAiProvider(saved?.aiProvider) ? saved.aiProvider : DEFAULT_AI_PROVIDER,
     notifications: resolveNotificationPrefs(saved?.notifications),
   };
 }
