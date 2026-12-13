@@ -15,6 +15,7 @@ import type {
   CreateLinkPayload,
   CreateProjectPayload,
   CreateReviewPayload,
+  CsvExportType,
   DashboardStatsDTO,
   DeleteResponse,
   DomainDTO,
@@ -64,6 +65,7 @@ export type {
   FinanceSavingsGoal,
   GoogleCalendarStatus,
   ApiTokenSummary,
+  CsvExportType,
 };
 export type FinanceSummary = FinanceSummaryDTO;
 
@@ -319,7 +321,7 @@ export function useGraph(params: Record<string, string> = {}) {
 }
 
 // ── Export ──
-export function downloadCSV(type: "finance" | "reviews" | "items") {
+export function downloadCSV(type: CsvExportType) {
   const a = document.createElement("a");
   a.href = `/api/export?type=${type}`;
   a.download = "";

@@ -87,3 +87,11 @@ export function fmtUtcDayMonth(d: string | Date | null | undefined): string {
   const [, month, day] = dateKey.split("-");
   return `${day}/${month}`;
 }
+
+export function toIsoOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  return value;
+}

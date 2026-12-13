@@ -47,6 +47,15 @@ export type LinkType = "related" | "blocks" | "parent" | "subtask" | "references
 export type CalendarDateField = "due" | "scheduled" | "start";
 export type CurrencyCode = "VND" | "USD";
 export type RecurringRule = "one-time" | "daily" | "weekly" | "monthly" | "yearly";
+export type CsvExportType =
+  | "finance"
+  | "reviews"
+  | "items"
+  | "transactions"
+  | "accounts"
+  | "budgets"
+  | "memories"
+  | "actions";
 
 // ── Segregated Domain Metadata Interfaces ───────────────────────────────────
 
