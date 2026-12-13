@@ -134,7 +134,7 @@ export function mergeDefinedMetadata<T extends object>(
   base: T | null | undefined,
   patch: Partial<T>,
 ): T {
-  const result: Record<string, unknown> = { ...(base ?? {}) };
+  const result: Record<string, unknown> = { ...base };
   for (const [key, value] of Object.entries(patch)) {
     if (value !== undefined) {
       result[key] = value;

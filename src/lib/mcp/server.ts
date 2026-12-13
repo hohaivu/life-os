@@ -49,12 +49,28 @@ function formatResourceJsonResult(uri: URL, data: unknown) {
   };
 }
 
-async function queryFinanceSummary(
-  month: string | undefined,
-  defaultCurrency: "VND" | "USD",
-  timeZone: string,
-) {
-  return getMonthlyFinanceSummary(month, undefined, defaultCurrency, timeZone);
+function wrapJsonTool<TArgs>(fn: (args: TArgs) => Promise<unknown>) {
+  return async (args: TArgs) => {
+    try {
+      return formatToolJsonResult(await fn(args));
+    } catch (err) {
+      return formatToolErrorResult(err);
+    }
+  };
+}
+
+function buildUserPromptMessage(lines: string[]) {
+  return {
+    messages: [
+      {
+        role: "user" as const,
+        content: {
+          type: "text" as const,
+          text: lines.join("\n"),
+        },
+      },
+    ],
+  };
 }
 
 async function queryPendingActions(
@@ -173,21 +189,16 @@ function registerManagerTool(server: McpServer, name: string, managerTool: Manag
       description: managerTool.description,
       inputSchema: managerTool.inputSchema,
     },
-    async (args) => {
-      try {
-        if (!managerTool.execute) {
-          throw new Error(`Tool "${name}" does not expose an execute handler.`);
-        }
-        const result = await managerTool.execute(args as never, {
-          toolCallId: `mcp:${name}`,
-          messages: [],
-          context: {},
-        });
-        return formatToolJsonResult(result);
-      } catch (err) {
-        return formatToolErrorResult(err);
+    wrapJsonTool(async (args) => {
+      if (!managerTool.execute) {
+        throw new Error(`Tool "${name}" does not expose an execute handler.`);
       }
-    },
+      return managerTool.execute(args as never, {
+        toolCallId: `mcp:${name}`,
+        messages: [],
+        context: {},
+      });
+    }),
   );
 }
 
@@ -234,15 +245,9 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
           .describe("Target month in YYYY-MM format; defaults to current month"),
       }),
     },
-    async ({ month }) => {
-      try {
-        return formatToolJsonResult(
-          await queryFinanceSummary(month, opts.defaultCurrency, opts.timezone),
-        );
-      } catch (err) {
-        return formatToolErrorResult(err);
-      }
-    },
+    wrapJsonTool(({ month }: { month?: string }) =>
+      getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
+    ),
   );
 
   server.registerTool(
@@ -255,13 +260,10 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         limit: z.number().int().min(1).max(50).optional(),
       }),
     },
-    async ({ status, limit }) => {
-      try {
-        return formatToolJsonResult(await queryPendingActions({ status, limit }));
-      } catch (err) {
-        return formatToolErrorResult(err);
-      }
-    },
+    wrapJsonTool(
+      ({ status, limit }: { status?: "pending" | "approved" | "rejected"; limit?: number }) =>
+        queryPendingActions({ status, limit }),
+    ),
   );
 
   server.registerTool(
@@ -273,13 +275,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         domainKey: CANONICAL_DOMAIN_ENUM.optional(),
       }),
     },
-    async ({ domainKey }) => {
-      try {
-        return formatToolJsonResult(await queryGoalsAndProjects(domainKey));
-      } catch (err) {
-        return formatToolErrorResult(err);
-      }
-    },
+    wrapJsonTool(({ domainKey }: { domainKey?: DomainKey }) => queryGoalsAndProjects(domainKey)),
   );
 
   // Register 4 MCP Resources
@@ -321,7 +317,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     async (uri) =>
       formatResourceJsonResult(
         uri,
-        await queryFinanceSummary(undefined, opts.defaultCurrency, opts.timezone),
+        await getMonthlyFinanceSummary(undefined, undefined, opts.defaultCurrency, opts.timezone),
       ),
   );
 
@@ -356,22 +352,13 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
       description:
         "Generate a calm, prioritized morning briefing and realistic time-block plan for today.",
     },
-    () => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: [
-              "Prepare my Life OS morning briefing for today.",
-              "1. Call `getTodayContext` (or read `lifeos://context/today`) and `listPendingActions`.",
-              "2. Summarize today's scheduled time blocks, top priorities across `life`, `work`, `growth`, and `finance`, habit streaks, and any overdue items without guilt.",
-              "3. Suggest 1-3 realistic 15-30 minute focus blocks with buffer time. If you propose schedule changes, call `proposeDailyTimeBlocks` or `proposeGuiltFreeReschedule` and clearly state that the proposal awaits human approval.",
-            ].join("\n"),
-          },
-        },
-      ],
-    }),
+    () =>
+      buildUserPromptMessage([
+        "Prepare my Life OS morning briefing for today.",
+        "1. Call `getTodayContext` (or read `lifeos://context/today`) and `listPendingActions`.",
+        "2. Summarize today's scheduled time blocks, top priorities across `life`, `work`, `growth`, and `finance`, habit streaks, and any overdue items without guilt.",
+        "3. Suggest 1-3 realistic 15-30 minute focus blocks with buffer time. If you propose schedule changes, call `proposeDailyTimeBlocks` or `proposeGuiltFreeReschedule` and clearly state that the proposal awaits human approval.",
+      ]),
   );
 
   server.registerPrompt(
@@ -381,22 +368,13 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
       description:
         "Guide a gentle end-of-day reflection, habit check, and guilt-free rollover for unfinished tasks.",
     },
-    () => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: [
-              "Guide me through an evening check-in in Life OS.",
-              "1. Call `getTodayContext` and `getFinanceSummary` to review today's tasks, habits, and spending.",
-              "2. Celebrate completed work and check which habits were done today (offer `toggleHabit` or `completeTask` if I confirm).",
-              "3. For any unfinished or overdue tasks, ask lightly what got in the way and use `proposeGuiltFreeReschedule` if needed — reminding me that proposals require my approval in Life OS.",
-            ].join("\n"),
-          },
-        },
-      ],
-    }),
+    () =>
+      buildUserPromptMessage([
+        "Guide me through an evening check-in in Life OS.",
+        "1. Call `getTodayContext` and `getFinanceSummary` to review today's tasks, habits, and spending.",
+        "2. Celebrate completed work and check which habits were done today (offer `toggleHabit` or `completeTask` if I confirm).",
+        "3. For any unfinished or overdue tasks, ask lightly what got in the way and use `proposeGuiltFreeReschedule` if needed — reminding me that proposals require my approval in Life OS.",
+      ]),
   );
 
   server.registerPrompt(
@@ -409,22 +387,13 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         goal: z.string().min(1).describe("The goal to break down into small steps"),
       }),
     },
-    ({ goal }) => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: [
-              `Break down this goal into realistic 15-30 minute steps in Life OS: "${goal}"`,
-              "1. First check `listGoalsAndProjects` and `getTodayContext` so the plan fits my existing commitments and canonical domains (`life`, `work`, `growth`, `finance`).",
-              "2. Call `proposeGoalDecomposition` with concrete, low-friction tasks (15-30 minutes each).",
-              "3. Remember the HITL rule: `proposeGoalDecomposition` creates a PendingAction for human approval; do not claim the project or tasks have already been created.",
-            ].join("\n"),
-          },
-        },
-      ],
-    }),
+    ({ goal }) =>
+      buildUserPromptMessage([
+        `Break down this goal into realistic 15-30 minute steps in Life OS: "${goal}"`,
+        "1. First check `listGoalsAndProjects` and `getTodayContext` so the plan fits my existing commitments and canonical domains (`life`, `work`, `growth`, `finance`).",
+        "2. Call `proposeGoalDecomposition` with concrete, low-friction tasks (15-30 minutes each).",
+        "3. Remember the HITL rule: `proposeGoalDecomposition` creates a PendingAction for human approval; do not claim the project or tasks have already been created.",
+      ]),
   );
 
   server.registerPrompt(
@@ -437,22 +406,13 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         task: z.string().min(1).describe("The task title or keyword you feel stuck on"),
       }),
     },
-    ({ task }) => ({
-      messages: [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: [
-              `Help me start this task I have been putting off: "${task}"`,
-              `1. Call \`unstickMe\` with \`query: "${task}"\` (or \`itemId\` if known) without guessing a \`reason\` first.`,
-              "2. Ask at most one short question using the options returned (never ask why I was away, and never mention days-late or total backlog counts).",
-              "3. Once I share the obstacle, call `unstickMe` again with the matching `reason` and return one tiny first step with its timebox. Never archive or reschedule without confirmation.",
-            ].join("\n"),
-          },
-        },
-      ],
-    }),
+    ({ task }) =>
+      buildUserPromptMessage([
+        `Help me start this task I have been putting off: "${task}"`,
+        `1. Call \`unstickMe\` with \`query: "${task}"\` (or \`itemId\` if known) without guessing a \`reason\` first.`,
+        "2. Ask at most one short question using the options returned (never ask why I was away, and never mention days-late or total backlog counts).",
+        "3. Once I share the obstacle, call `unstickMe` again with the matching `reason` and return one tiny first step with its timebox. Never archive or reschedule without confirmation.",
+      ]),
   );
 
   return server;

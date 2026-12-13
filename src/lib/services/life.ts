@@ -276,7 +276,7 @@ export function buildItemTagsReplace(tags: string[] | undefined):
  * Look up an Item of a specific type by ID or exact case-insensitive title.
  * Throws if multiple items share the same normalized title.
  */
-export async function findTypedItem(
+async function findTypedItem(
   type: string,
   opts: {
     id?: string;

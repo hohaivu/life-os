@@ -621,10 +621,10 @@ export interface PendingActionItem {
 
 // ── Agent, Integration & Token DTOs ─────────────────────────────────────────
 
-export interface AgentToolCall {
+export type AgentToolCall = {
   name: string;
   summary?: string;
-}
+};
 
 export interface AgentMessageItem {
   id: string;

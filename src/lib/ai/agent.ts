@@ -6,7 +6,7 @@ import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
 
-import type { JsonValue } from "@/types/life-os";
+import type { AgentToolCall } from "@/types/life-os";
 
 export interface RunManagerAgentInput {
   threadId: string;
@@ -16,15 +16,10 @@ export interface RunManagerAgentInput {
   channelRef?: SlackChannelRef | null;
 }
 
-export type AgentToolCallSummary = {
-  name: string;
-  summary?: string;
-};
-
 export interface RunManagerAgentOutput {
   reply: string;
   pendingActions: PendingAction[];
-  toolCalls: AgentToolCallSummary[];
+  toolCalls: AgentToolCall[];
 }
 
 function buildSystemPrompt(opts: {
@@ -79,10 +74,7 @@ interface ToolCallSummaryFields {
   query?: string;
 }
 
-function summarizeToolCall(
-  _name: string,
-  input: ToolCallSummaryFields | JsonValue | undefined,
-): string | undefined {
+function summarizeToolCall(input: unknown): string | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return undefined;
   const obj = input as ToolCallSummaryFields;
   const prefix = typeof obj.action === "string" && obj.action ? `${obj.action}: ` : "";
@@ -222,20 +214,16 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       today,
       timezone,
       currency: defaultCurrency,
-      memories: memories.map((m) => ({
-        category: m.category,
-        key: m.key,
-        value: m.value,
-      })),
+      memories,
     }),
     messages,
     tools,
     stopWhen: isStepCount(5),
   });
 
-  const toolCalls: AgentToolCallSummary[] = (result.toolCalls ?? []).map((tc) => ({
+  const toolCalls: AgentToolCall[] = (result.toolCalls ?? []).map((tc) => ({
     name: tc.toolName,
-    summary: summarizeToolCall(tc.toolName, tc.input as ToolCallSummaryFields | undefined),
+    summary: summarizeToolCall(tc.input),
   }));
 
   const finalStep = result.steps?.at(-1);

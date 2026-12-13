@@ -7,16 +7,17 @@ import {
   archiveTypedItem,
   buildContactMetadata,
   buildHabitMetadata,
+  buildItemTextSearchOr,
   buildJournalMetadata,
   buildSymptomMetadata,
   completedAtForStatus,
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
   findCanonicalDomainId,
-  findTypedItem,
   getEffectiveTimestampMs,
   getLocalAnchorUtcDate,
   parseIsoDateInput,
+  requireTypedItem,
   resolveCanonicalDomainId,
   serializeContact,
   serializeHabit,
@@ -176,14 +177,15 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
-        const existing = await findTypedItem("habit", {
-          id: args.habitId,
-          title: args.title,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Habit not found.");
-        }
+        const existing = await requireTypedItem(
+          "habit",
+          {
+            id: args.habitId,
+            title: args.title,
+            includeArchived: true,
+          },
+          "Habit not found.",
+        );
 
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextTitle = args.newTitle ?? (args.habitId && args.title ? args.title : undefined);
@@ -252,14 +254,9 @@ export function buildLifeTools(opts: { timezone: string }) {
           const fromDate = parseIsoDateInput(args.dateFrom, "dateFrom");
           const toDate = parseIsoDateInput(args.dateTo, "dateTo");
           const andClauses: Prisma.ItemWhereInput[] = [];
-          if (args.query?.trim()) {
-            const q = args.query.trim();
-            andClauses.push({
-              OR: [
-                { title: { contains: q, mode: "insensitive" } },
-                { content: { contains: q, mode: "insensitive" } },
-              ],
-            });
+          const searchOr = buildItemTextSearchOr(args.query);
+          if (searchOr) {
+            andClauses.push({ OR: searchOr });
           }
           if (fromDate || toDate) {
             const dateRange: Prisma.DateTimeFilter = {
@@ -304,15 +301,16 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         if (args.action === "get") {
-          const item = await findTypedItem("journal", {
-            id: args.journalId,
-            title: args.title,
-            includeArchived: true,
-            include: DOMAIN_PROJECT_INCLUDE,
-          });
-          if (!item) {
-            throw new Error("Journal entry not found.");
-          }
+          const item = await requireTypedItem(
+            "journal",
+            {
+              id: args.journalId,
+              title: args.title,
+              includeArchived: true,
+              include: DOMAIN_PROJECT_INCLUDE,
+            },
+            "Journal entry not found.",
+          );
           return {
             action: "get",
             entry: serializeJournal(item, { includeContent: true }),
@@ -360,14 +358,15 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
-        const existing = await findTypedItem("journal", {
-          id: args.journalId,
-          title: args.title,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Journal entry not found.");
-        }
+        const existing = await requireTypedItem(
+          "journal",
+          {
+            id: args.journalId,
+            title: args.title,
+            includeArchived: true,
+          },
+          "Journal entry not found.",
+        );
 
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextTitle = args.newTitle ?? (args.journalId && args.title ? args.title : undefined);
@@ -443,14 +442,9 @@ export function buildLifeTools(opts: { timezone: string }) {
           const cutoffDate = args.days ? new Date(Date.now() - args.days * 86400_000) : null;
           const cutoffMs = cutoffDate ? cutoffDate.getTime() : null;
           const andClauses: Prisma.ItemWhereInput[] = [];
-          if (args.query?.trim()) {
-            const q = args.query.trim();
-            andClauses.push({
-              OR: [
-                { title: { contains: q, mode: "insensitive" } },
-                { content: { contains: q, mode: "insensitive" } },
-              ],
-            });
+          const searchOr = buildItemTextSearchOr(args.query);
+          if (searchOr) {
+            andClauses.push({ OR: searchOr });
           }
           if (cutoffDate) {
             andClauses.push({
@@ -481,11 +475,7 @@ export function buildLifeTools(opts: { timezone: string }) {
               if (cutoffMs && getEffectiveTimestampMs(rows[index]) < cutoffMs) return false;
               return true;
             })
-            .sort((a, b) => {
-              const aMs = new Date(a.scheduledAt || a.createdAt || 0).getTime();
-              const bMs = new Date(b.scheduledAt || b.createdAt || 0).getTime();
-              return bMs - aMs;
-            })
+            .sort((a, b) => getEffectiveTimestampMs(b) - getEffectiveTimestampMs(a))
             .slice(0, limit);
 
           return {
@@ -532,14 +522,15 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
-        const existing = await findTypedItem("symptom", {
-          id: args.symptomId,
-          title: args.title,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Symptom not found.");
-        }
+        const existing = await requireTypedItem(
+          "symptom",
+          {
+            id: args.symptomId,
+            title: args.title,
+            includeArchived: true,
+          },
+          "Symptom not found.",
+        );
 
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextTitle = args.newTitle ?? (args.symptomId && args.title ? args.title : undefined);
@@ -634,12 +625,9 @@ export function buildLifeTools(opts: { timezone: string }) {
             type: "contact",
             status: { not: "archived" },
           };
-          if (args.query?.trim()) {
-            const q = args.query.trim();
-            where.OR = [
-              { title: { contains: q, mode: "insensitive" } },
-              { content: { contains: q, mode: "insensitive" } },
-            ];
+          const searchOr = buildItemTextSearchOr(args.query);
+          if (searchOr) {
+            where.OR = searchOr;
           }
 
           const limit = args.limit ?? 30;
@@ -719,15 +707,16 @@ export function buildLifeTools(opts: { timezone: string }) {
               : formatDateKeyInTimezone(now, timezone),
             "contactedAt",
           )!;
-          const existing = await findTypedItem("contact", {
-            id: args.contactId,
-            title: args.name,
-            includeArchived: true,
-            include: DOMAIN_PROJECT_INCLUDE,
-          });
-          if (!existing) {
-            throw new Error("Contact not found.");
-          }
+          const existing = await requireTypedItem(
+            "contact",
+            {
+              id: args.contactId,
+              title: args.name,
+              includeArchived: true,
+              include: DOMAIN_PROJECT_INCLUDE,
+            },
+            "Contact not found.",
+          );
           const existingMeta = parseItemMetadata(existing.metadata);
 
           let existingLastMs: number | null = null;
@@ -779,14 +768,15 @@ export function buildLifeTools(opts: { timezone: string }) {
         // action === "update"
         const validatedBirthday = validateContactDateInput(args.birthday, "birthday");
         const validatedLastContact = validateContactDateInput(args.lastContact, "lastContact");
-        const existing = await findTypedItem("contact", {
-          id: args.contactId,
-          title: args.name,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Contact not found.");
-        }
+        const existing = await requireTypedItem(
+          "contact",
+          {
+            id: args.contactId,
+            title: args.name,
+            includeArchived: true,
+          },
+          "Contact not found.",
+        );
         const existingMeta = parseItemMetadata(existing.metadata);
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextName = args.newName ?? (args.contactId && args.name ? args.name : undefined);
@@ -860,15 +850,16 @@ export function buildLifeTools(opts: { timezone: string }) {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "get") {
-          const item = await findTypedItem("task", {
-            id: args.taskId,
-            title: args.title,
-            includeArchived: true,
-            include: DOMAIN_PROJECT_INCLUDE,
-          });
-          if (!item) {
-            throw new Error("Task not found.");
-          }
+          const item = await requireTypedItem(
+            "task",
+            {
+              id: args.taskId,
+              title: args.title,
+              includeArchived: true,
+              include: DOMAIN_PROJECT_INCLUDE,
+            },
+            "Task not found.",
+          );
           return {
             action: "get",
             task: serializeTask(item),
@@ -918,13 +909,10 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         if (args.action === "archive") {
-          const existing = await findTypedItem("task", {
+          const existing = await requireTypedItem("task", {
             id: args.taskId,
             title: args.title,
           });
-          if (!existing) {
-            throw new Error("task item not found.");
-          }
           const guardResult = guardObligationChange(existing, true, args.confirmedByUser);
           if (guardResult) {
             return guardResult;
@@ -941,14 +929,15 @@ export function buildLifeTools(opts: { timezone: string }) {
           };
         }
 
-        const existing = await findTypedItem("task", {
-          id: args.taskId,
-          title: args.title,
-          includeArchived: true,
-        });
-        if (!existing) {
-          throw new Error("Task not found.");
-        }
+        const existing = await requireTypedItem(
+          "task",
+          {
+            id: args.taskId,
+            title: args.title,
+            includeArchived: true,
+          },
+          "Task not found.",
+        );
 
         if (args.action === "reopen") {
           const reopened = await db.item.update({

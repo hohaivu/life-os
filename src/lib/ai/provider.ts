@@ -4,36 +4,17 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { decryptSecret } from "@/lib/crypto";
-import type { NotificationPrefs } from "@/lib/notification-policy";
-import { loadStoredPrefs } from "@/lib/services/preferences";
+import { loadStoredPrefs, type StoredPreferences } from "@/lib/services/preferences";
 
-export type SupportedProvider =
-  | "google"
-  | "openai"
-  | "anthropic"
-  | "openai-compatible"
-  | "z-ai-sdk"
-  | "custom";
-
-export interface StoredAiPreferences {
-  aiEnabled: boolean;
-  aiSmartInbox?: boolean;
-  aiProvider: SupportedProvider;
-  aiApiKey: string;
-  aiBaseUrl: string;
-  aiModel: string;
-  currency: "VND" | "USD";
-  timezone?: string;
-  notifications?: NotificationPrefs;
-}
+type ResolvedProvider = "google" | "openai" | "anthropic" | "openai-compatible";
 
 export interface ResolvedLanguageModel {
   model: LanguageModel;
-  provider: "google" | "openai" | "anthropic" | "openai-compatible";
+  provider: ResolvedProvider;
   modelId: string;
 }
 
-const DEFAULT_MODELS: Record<"google" | "openai" | "anthropic" | "openai-compatible", string> = {
+const DEFAULT_MODELS: Record<ResolvedProvider, string> = {
   google: "gemini-2.5-flash",
   openai: "gpt-4o-mini",
   anthropic: "claude-sonnet-4-5",
@@ -47,7 +28,7 @@ export class AiConfigurationError extends Error {
   }
 }
 
-export async function loadDecryptedAiPreferences(userId?: string): Promise<StoredAiPreferences> {
+export async function loadDecryptedAiPreferences(userId?: string): Promise<StoredPreferences> {
   const prefs = await loadStoredPrefs(userId);
   let aiApiKey = prefs.aiApiKey;
 
@@ -63,7 +44,7 @@ export async function loadDecryptedAiPreferences(userId?: string): Promise<Store
   return { ...prefs, aiApiKey };
 }
 
-function inferEnvProvider(): "google" | "openai" | "anthropic" | "openai-compatible" | null {
+function inferEnvProvider(): ResolvedProvider | null {
   const envProvider = process.env.AI_PROVIDER?.trim().toLowerCase();
   if (envProvider === "google" || envProvider === "openai" || envProvider === "anthropic") {
     return envProvider;
@@ -78,9 +59,7 @@ function inferEnvProvider(): "google" | "openai" | "anthropic" | "openai-compati
   return null;
 }
 
-function normalizeProvider(
-  prefs: StoredAiPreferences,
-): "google" | "openai" | "anthropic" | "openai-compatible" | null {
+function normalizeProvider(prefs: StoredPreferences): ResolvedProvider | null {
   const dbProvider = prefs.aiProvider;
   const hasDbKeyOrUrl = Boolean(prefs.aiApiKey?.trim() || prefs.aiBaseUrl?.trim());
 
@@ -98,10 +77,7 @@ function normalizeProvider(
   return inferEnvProvider();
 }
 
-function resolveApiKey(
-  provider: "google" | "openai" | "anthropic" | "openai-compatible",
-  prefs: StoredAiPreferences,
-): string {
+function resolveApiKey(provider: ResolvedProvider, prefs: StoredPreferences): string {
   const dbKey = prefs.aiApiKey?.trim();
   if (dbKey) return dbKey;
 
@@ -144,26 +120,22 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
     );
   }
 
+  const sdkOpts = {
+    apiKey,
+    ...(baseURL ? { baseURL } : {}),
+  };
+
   switch (provider) {
     case "google": {
-      const google = createGoogleGenerativeAI({
-        apiKey,
-        ...(baseURL ? { baseURL } : {}),
-      });
+      const google = createGoogleGenerativeAI(sdkOpts);
       return { model: google(modelId), provider, modelId };
     }
     case "openai": {
-      const openai = createOpenAI({
-        apiKey,
-        ...(baseURL ? { baseURL } : {}),
-      });
+      const openai = createOpenAI(sdkOpts);
       return { model: openai(modelId), provider, modelId };
     }
     case "anthropic": {
-      const anthropic = createAnthropic({
-        apiKey,
-        ...(baseURL ? { baseURL } : {}),
-      });
+      const anthropic = createAnthropic(sdkOpts);
       return { model: anthropic(modelId), provider, modelId };
     }
     case "openai-compatible": {

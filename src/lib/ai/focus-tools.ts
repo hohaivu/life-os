@@ -86,7 +86,6 @@ const UNSTICK_ITEM_SELECT = {
   dueDate: true,
   durationMinutes: true,
   rescheduleCount: true,
-  lastSlipReason: true,
   hardDeadline: true,
   promisedTo: true,
 } as const;
