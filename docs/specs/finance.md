@@ -617,7 +617,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - Reason: Slack signs every click. The shared check accepts any user when the variable is blank, so undo adds its own check.
 - A first click replies "Đã hoàn tác giao dịch này.". A repeat click replies "Giao dịch này đã được xoá trước đó.". A repeat click deletes nothing.
 - Undo deletes only the expense row. A cooling-off item bought with `buy` stays `done`. Its `metadata.transactionId` still names the deleted row.
-- Reason: undo removes only the expense row, as the undo contract states.
+- Reason: undo reverses only the ledger write. The owner's decision to buy stays recorded, so the cart item stays done.
 - The button stays on the message after undo. The message is not edited.
 - Undo covers new rows only. It does not cover `manageFinanceTransaction` updates or repayments.
 
@@ -642,7 +642,9 @@ The cooling-off cart holds an unplanned purchase for 24 or 48 hours. The owner p
 - Reason: a repeated or parallel buy must not record the same expense twice.
 - `buy` and `drop` on an item that is not an active cooling-off item return an error and write nothing.
 - `drop` sets the item status to `archived`.
-- The web card "Giỏ hạ nhiệt" (`src/components/life-os/finance-cooling-off-card.tsx`) shows active cooling-off items. It is hidden when no item is active.
+- The web card "Giỏ hạ nhiệt" (`src/components/life-os/finance-cooling-off-card.tsx`) shows active cooling-off items.
+- The card is hidden only after a successful load returns no active item. While loading, or after a failed load, it shows a loading line or an error with retry.
+- Reason: a failed load must not look like an empty cart.
 - "Vẫn mua" calls `POST /api/finance/cooling-off`. That route runs the same `buyCoolingOffItem`, with source `manual`. An amount is needed when the item has none.
 - "Bỏ" archives the item.
 - While cooling, the card shows "Cất đến <time>" in the owner's timezone. It uses neutral colours and shows no countdown or count badge.
