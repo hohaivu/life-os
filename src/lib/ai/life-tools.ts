@@ -25,8 +25,56 @@ import {
   serializeTask,
   validateContactDateInput,
 } from "@/lib/services/life";
-import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM } from "@/lib/validators";
+import {
+  CANONICAL_DOMAIN_ENUM,
+  COMMITMENT_ENUM,
+  hasRealObligation,
+  ITEM_STATUS_ENUM,
+  normalizeObligationFields,
+  PROMISED_TO_SCHEMA,
+} from "@/lib/validators";
 import { formatDateKeyInTimezone } from "./timezone";
+
+function dateToMs(value: Date | string | null | undefined): number | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  const ms = date.getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function isDateChanged(
+  incoming: Date | null | undefined,
+  existing: Date | string | null | undefined,
+): boolean {
+  if (incoming === undefined) return false;
+  return dateToMs(incoming) !== dateToMs(existing);
+}
+
+function guardObligationChange(
+  item: {
+    hardDeadline?: boolean | null;
+    promisedTo?: string | null;
+  },
+  shouldGuard: boolean,
+  confirmedByUser: boolean | undefined,
+) {
+  if (!shouldGuard || !hasRealObligation(item) || confirmedByUser === true) {
+    return null;
+  }
+  const promised = item.promisedTo?.trim();
+  const hasHard = Boolean(item.hardDeadline);
+  const label =
+    hasHard && promised
+      ? `Đây là hạn thật / cam kết với ${promised}`
+      : promised
+        ? `Đây là cam kết với ${promised}`
+        : "Đây là hạn thật";
+  return {
+    ok: false as const,
+    needsConfirmation: true as const,
+    message: `${label}. Hỏi người dùng trước khi dời.`,
+  };
+}
 
 export function buildLifeTools(opts: { timezone: string }) {
   const { timezone } = opts;
@@ -773,7 +821,7 @@ export function buildLifeTools(opts: { timezone: string }) {
 
     manageTask: tool({
       description:
-        "Read full task details (`get`), create a task with full fields (energy, scheduledAt, duration, priority), update task fields/status, reopen a completed task, or archive a task.",
+        "Read full task details (`get`), create a task with full fields (energy, scheduledAt, timeBlock, commitment, hardDeadline, promisedTo, duration, priority), update task fields/status, reopen a completed task, or archive a task. Moving dates/time-blocks or archiving/snoozing an item with `hardDeadline` or `promisedTo` requires `confirmedByUser: true` after asking the user.",
       inputSchema: z.object({
         action: z.enum(["get", "create", "update", "reopen", "archive"]),
         taskId: z.string().min(1).optional(),
@@ -783,6 +831,19 @@ export function buildLifeTools(opts: { timezone: string }) {
         domainKey: CANONICAL_DOMAIN_ENUM.optional(),
         projectId: z.string().min(1).nullable().optional(),
         status: ITEM_STATUS_ENUM.optional(),
+        commitment: COMMITMENT_ENUM.optional().describe(
+          "Commitment state: idea | want | commit | scheduled",
+        ),
+        hardDeadline: z.boolean().optional().describe("True only for a real external deadline"),
+        promisedTo: PROMISED_TO_SCHEMA.describe(
+          "Person name this task is promised to, or null to clear",
+        ),
+        confirmedByUser: z
+          .boolean()
+          .optional()
+          .describe(
+            "Must be true after asking the user before changing dates/time-blocks or archiving/snoozing an item with hardDeadline or promisedTo",
+          ),
         priority: z.number().int().min(0).max(4).optional(),
         energy: z.number().int().min(0).max(3).optional(),
         durationMinutes: z.number().int().min(1).max(1440).nullable().optional(),
@@ -792,6 +853,8 @@ export function buildLifeTools(opts: { timezone: string }) {
           .nullable()
           .optional()
           .describe("ISO date/datetime or null to clear"),
+        timeBlockStart: z.string().nullable().optional().describe("ISO datetime or null to clear"),
+        timeBlockEnd: z.string().nullable().optional().describe("ISO datetime or null to clear"),
       }),
       execute: async (args) => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
@@ -819,7 +882,14 @@ export function buildLifeTools(opts: { timezone: string }) {
           const domainId = suppliedDomainId ?? (await findCanonicalDomainId("life"));
           const dueDate = parseIsoDateInput(args.dueDate, "dueDate") ?? null;
           const scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt") ?? null;
+          const timeBlockStart = parseIsoDateInput(args.timeBlockStart, "timeBlockStart") ?? null;
+          const timeBlockEnd = parseIsoDateInput(args.timeBlockEnd, "timeBlockEnd") ?? null;
           const status = args.status ?? "active";
+          const obligation = normalizeObligationFields({
+            commitment: args.commitment,
+            hardDeadline: args.hardDeadline,
+            promisedTo: args.promisedTo,
+          });
 
           const created = await db.item.create({
             data: {
@@ -829,11 +899,14 @@ export function buildLifeTools(opts: { timezone: string }) {
               domainId,
               projectId: args.projectId ?? null,
               status,
+              ...obligation,
               priority: args.priority ?? 1,
               energy: args.energy ?? 0,
               durationMinutes: args.durationMinutes ?? null,
               dueDate,
               scheduledAt,
+              timeBlockStart,
+              timeBlockEnd,
               completedAt: status === "done" ? new Date() : null,
             },
             include: DOMAIN_PROJECT_INCLUDE,
@@ -845,12 +918,26 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         if (args.action === "archive") {
-          const archived = await archiveTypedItem("task", args.taskId, args.title);
+          const existing = await findTypedItem("task", {
+            id: args.taskId,
+            title: args.title,
+          });
+          if (!existing) {
+            throw new Error("task item not found.");
+          }
+          const guardResult = guardObligationChange(existing, true, args.confirmedByUser);
+          if (guardResult) {
+            return guardResult;
+          }
+          await db.item.update({
+            where: { id: existing.id },
+            data: { status: "archived" },
+          });
           return {
             action: "archive",
             archived: true,
-            taskId: archived.id,
-            title: archived.title,
+            taskId: existing.id,
+            title: existing.title,
           };
         }
 
@@ -879,6 +966,27 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
+        const nextDueDate = parseIsoDateInput(args.dueDate, "dueDate");
+        const nextScheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
+        const nextTimeBlockStart = parseIsoDateInput(args.timeBlockStart, "timeBlockStart");
+        const nextTimeBlockEnd = parseIsoDateInput(args.timeBlockEnd, "timeBlockEnd");
+
+        const touchesProtectedSchedule =
+          isDateChanged(nextDueDate, existing.dueDate) ||
+          isDateChanged(nextScheduledAt, existing.scheduledAt) ||
+          isDateChanged(nextTimeBlockStart, existing.timeBlockStart) ||
+          isDateChanged(nextTimeBlockEnd, existing.timeBlockEnd);
+        const shelvesItem = args.status === "archived" || args.status === "snoozed";
+
+        const guardResult = guardObligationChange(
+          existing,
+          touchesProtectedSchedule || shelvesItem,
+          args.confirmedByUser,
+        );
+        if (guardResult) {
+          return guardResult;
+        }
+
         const updateData: Prisma.ItemUncheckedUpdateInput = {};
         const nextTitle = args.newTitle ?? (args.taskId && args.title ? args.title : undefined);
         if (nextTitle !== undefined) updateData.title = nextTitle;
@@ -887,12 +995,10 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (args.priority !== undefined) updateData.priority = args.priority;
         if (args.energy !== undefined) updateData.energy = args.energy;
         if (args.durationMinutes !== undefined) updateData.durationMinutes = args.durationMinutes;
-        if (args.dueDate !== undefined) {
-          updateData.dueDate = parseIsoDateInput(args.dueDate, "dueDate");
-        }
-        if (args.scheduledAt !== undefined) {
-          updateData.scheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
-        }
+        if (nextDueDate !== undefined) updateData.dueDate = nextDueDate;
+        if (nextScheduledAt !== undefined) updateData.scheduledAt = nextScheduledAt;
+        if (nextTimeBlockStart !== undefined) updateData.timeBlockStart = nextTimeBlockStart;
+        if (nextTimeBlockEnd !== undefined) updateData.timeBlockEnd = nextTimeBlockEnd;
         if (suppliedDomainId !== null) {
           updateData.domainId = suppliedDomainId;
         }
@@ -903,6 +1009,18 @@ export function buildLifeTools(opts: { timezone: string }) {
             updateData.completedAt = nextCompletedAt;
           }
         }
+        Object.assign(
+          updateData,
+          normalizeObligationFields(
+            {
+              status: args.status,
+              commitment: args.commitment,
+              hardDeadline: args.hardDeadline,
+              promisedTo: args.promisedTo,
+            },
+            existing,
+          ),
+        );
 
         const updated = await db.item.update({
           where: { id: existing.id },

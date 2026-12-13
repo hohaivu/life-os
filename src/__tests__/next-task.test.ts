@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import {
   loadNextTaskCandidates,
@@ -8,6 +8,25 @@ import {
   pickMainAndLight,
 } from "@/lib/services/next-task";
 
+const { mockRouteDb, mockRouteRequireAuth } = vi.hoisted(() => ({
+  mockRouteDb: {
+    user: { findFirst: vi.fn() },
+    setting: { findUnique: vi.fn() },
+    item: { findMany: vi.fn<() => Promise<NextTaskDbRow[]>>() },
+  },
+  mockRouteRequireAuth: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  db: mockRouteDb,
+}));
+
+vi.mock("@/lib/auth", () => ({
+  requireAuth: mockRouteRequireAuth,
+}));
+
+import { Route as NextTaskRoute } from "@/routes/api/next-task";
+
 function makeCandidate(overrides: Partial<NextTaskCandidate> & { id: string }): NextTaskCandidate {
   return {
     title: `Task ${overrides.id}`,
@@ -16,6 +35,9 @@ function makeCandidate(overrides: Partial<NextTaskCandidate> & { id: string }): 
     energy: 0,
     durationMinutes: null,
     rescheduleCount: 0,
+    commitment: "commit",
+    hardDeadline: false,
+    promisedTo: null,
     domain: "work",
     ...overrides,
   };
@@ -241,10 +263,104 @@ describe("pickMainAndLight", () => {
     expect(res2.light).toEqual(resUndefined.light);
     expect(res3.light).toEqual(resUndefined.light);
   });
+
+  it("never picks idea or want tasks as main or light", () => {
+    const ideaUrgent = makeCandidate({
+      id: "idea-1",
+      commitment: "idea",
+      priority: 4,
+      hardDeadline: true,
+      promisedTo: "Minh",
+      dueDate: new Date("2026-12-13T05:00:00.000Z"),
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const wantLight = makeCandidate({
+      id: "want-1",
+      commitment: "want",
+      priority: 4,
+      durationMinutes: 5,
+      energy: 1,
+    });
+    const committed = makeCandidate({
+      id: "commit-1",
+      commitment: "commit",
+      priority: 1,
+      durationMinutes: 45,
+      energy: 2,
+    });
+
+    const onlyNonCommitted = pickMainAndLight([ideaUrgent, wantLight], {
+      todayStart,
+      todayEnd,
+    });
+    expect(onlyNonCommitted.main).toBeNull();
+    expect(onlyNonCommitted.light).toBeNull();
+
+    const mixed = pickMainAndLight([ideaUrgent, wantLight, committed], {
+      todayStart,
+      todayEnd,
+    });
+    expect(mixed.main?.id).toBe("commit-1");
+    expect(mixed.light).toBeNull();
+  });
+
+  it("ranks hardDeadline or promisedTo due today ahead of higher-priority soft tasks due today", () => {
+    const softUrgentToday = makeCandidate({
+      id: "soft-urgent-today",
+      commitment: "scheduled",
+      priority: 4,
+      dueDate: new Date("2026-12-13T08:00:00.000Z"),
+      durationMinutes: 15,
+    });
+    const hardLowToday = makeCandidate({
+      id: "hard-low-today",
+      commitment: "commit",
+      priority: 0,
+      hardDeadline: true,
+      dueDate: new Date(todayEnd.getTime()),
+    });
+    const promisedLowToday = makeCandidate({
+      id: "promised-low-today",
+      commitment: "commit",
+      priority: 0,
+      promisedTo: "Lan",
+      dueDate: new Date("2026-12-13T10:00:00.000Z"),
+    });
+    const hardTomorrow = makeCandidate({
+      id: "hard-tomorrow",
+      commitment: "commit",
+      priority: 4,
+      hardDeadline: true,
+      dueDate: new Date(todayEnd.getTime() + 60_000),
+    });
+
+    const hardVsSoft = pickMainAndLight([softUrgentToday, hardLowToday, hardTomorrow], {
+      todayStart,
+      todayEnd,
+      energy: 1,
+    });
+    expect(hardVsSoft.main?.id).toBe("hard-low-today");
+    expect(hardVsSoft.light?.id).toBe("soft-urgent-today");
+    expect(hardVsSoft.intensity).toBe("light");
+
+    const promisedVsSoft = pickMainAndLight([softUrgentToday, promisedLowToday], {
+      todayStart,
+      todayEnd,
+    });
+    expect(promisedVsSoft.main?.id).toBe("promised-low-today");
+
+    // A hardDeadline due tomorrow does not beat a soft task due today
+    const futureHardVsTodaySoft = pickMainAndLight([hardTomorrow, softUrgentToday], {
+      todayStart,
+      todayEnd,
+    });
+    expect(futureHardVsTodaySoft.main?.id).toBe("soft-urgent-today");
+  });
 });
 
 describe("loadNextTaskCandidates", () => {
-  it("loads active tasks (take: 100), maps domain keys, and computes timezone day bounds", async () => {
+  it("loads active committed/scheduled tasks (take: 100), maps domain keys, and computes timezone day bounds", async () => {
     const findMany = vi.fn().mockResolvedValue([
       {
         id: "t1",
@@ -254,6 +370,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 2,
         durationMinutes: 45,
         rescheduleCount: 1,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
         domain: { key: "work" },
       },
       {
@@ -264,6 +383,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "scheduled",
+        hardDeadline: false,
+        promisedTo: null,
         domain: null,
       },
     ]);
@@ -279,7 +401,11 @@ describe("loadNextTaskCandidates", () => {
     });
 
     expect(findMany).toHaveBeenCalledWith({
-      where: { type: "task", status: "active" },
+      where: {
+        type: "task",
+        status: "active",
+        commitment: { in: ["commit", "scheduled"] },
+      },
       select: {
         id: true,
         title: true,
@@ -288,9 +414,18 @@ describe("loadNextTaskCandidates", () => {
         energy: true,
         durationMinutes: true,
         rescheduleCount: true,
+        commitment: true,
+        hardDeadline: true,
+        promisedTo: true,
         domain: { select: { key: true } },
       },
-      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
+      orderBy: [
+        { hardDeadline: "desc" },
+        { promisedTo: { sort: "asc", nulls: "last" } },
+        { dueDate: { sort: "asc", nulls: "last" } },
+        { priority: "desc" },
+        { id: "asc" },
+      ],
       take: 100,
     });
     expect(result.dateKey).toBe("2026-12-13");
@@ -305,6 +440,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 2,
         durationMinutes: 45,
         rescheduleCount: 1,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
         domain: "work",
       },
       {
@@ -315,6 +453,9 @@ describe("loadNextTaskCandidates", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "scheduled",
+        hardDeadline: false,
+        promisedTo: null,
         domain: null,
       },
     ]);
@@ -324,54 +465,21 @@ describe("loadNextTaskCandidates", () => {
     const timezone = "Asia/Ho_Chi_Minh";
     const now = new Date("2026-12-13T03:00:00.000Z"); // 10:00 ICT
 
-    const tableRows: NextTaskDbRow[] = [];
-    // First 110 rows in table order are undated or future high-priority tasks
-    for (let i = 0; i < 60; i++) {
-      tableRows.push({
-        id: `undated-${String(i).padStart(3, "0")}`,
-        title: `Undated ${i}`,
-        dueDate: null,
-        priority: 4,
-        energy: 2,
-        durationMinutes: 30,
-        rescheduleCount: 0,
-        domain: { key: "work" },
-      });
-    }
-    for (let i = 0; i < 50; i++) {
-      tableRows.push({
-        id: `future-${String(i).padStart(3, "0")}`,
-        title: `Future ${i}`,
-        dueDate: new Date("2026-12-20T09:00:00.000Z"),
-        priority: 4,
-        energy: 2,
-        durationMinutes: 30,
-        rescheduleCount: 0,
-        domain: { key: "work" },
-      });
-    }
-    // Placed beyond row 100 in raw table order, low priority, due today
-    tableRows.push({
-      id: "due-today-late-row",
-      title: "Due today late row",
-      dueDate: new Date("2026-12-13T09:00:00.000Z"),
-      priority: 0,
-      energy: 2,
-      durationMinutes: 45,
-      rescheduleCount: 0,
-      domain: { key: "work" },
-    });
-    for (let i = 0; i < 9; i++) {
-      tableRows.push({
-        id: `extra-undated-${i}`,
-        title: `Extra ${i}`,
+    function makeDbRow(
+      overrides: Partial<NextTaskDbRow> & Pick<NextTaskDbRow, "id" | "title">,
+    ): NextTaskDbRow {
+      return {
         dueDate: null,
         priority: 1,
         energy: 2,
         durationMinutes: 30,
         rescheduleCount: 0,
-        domain: null,
-      });
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: { key: "work" },
+        ...overrides,
+      };
     }
 
     type SortSpec = "asc" | "desc" | { sort: "asc" | "desc"; nulls?: "first" | "last" };
@@ -387,8 +495,10 @@ describe("loadNextTaskCandidates", () => {
       }
       if (aNull && bNull) return 0;
 
-      const aNorm = aVal instanceof Date ? aVal.getTime() : aVal;
-      const bNorm = bVal instanceof Date ? bVal.getTime() : bVal;
+      const normalize = (v: unknown) =>
+        v instanceof Date ? v.getTime() : typeof v === "boolean" ? (v ? 1 : 0) : v;
+      const aNorm = normalize(aVal);
+      const bNorm = normalize(bVal);
       let cmp = 0;
       if (typeof aNorm === "number" && typeof bNorm === "number") {
         cmp = aNorm - bNorm;
@@ -400,39 +510,220 @@ describe("loadNextTaskCandidates", () => {
       return sort === "asc" ? cmp : -cmp;
     }
 
-    const fakeDb: NextTaskDbClient = {
-      item: {
-        findMany: async ({ orderBy, take }) => {
-          const rows = [...tableRows];
-          if (orderBy && orderBy.length > 0) {
-            rows.sort((a, b) => {
-              const aFields: Record<string, unknown> = { ...a };
-              const bFields: Record<string, unknown> = { ...b };
-              for (const clause of orderBy) {
-                for (const [field, spec] of Object.entries(clause) as Array<
-                  [string, SortSpec | undefined]
-                >) {
-                  if (!spec) continue;
-                  const cmp = compareField(aFields[field], bFields[field], spec);
-                  if (cmp !== 0) return cmp;
+    function createSortedDb(tableRows: NextTaskDbRow[]): NextTaskDbClient {
+      return {
+        item: {
+          findMany: async ({ orderBy, take }) => {
+            const rows = [...tableRows];
+            if (orderBy && orderBy.length > 0) {
+              rows.sort((a, b) => {
+                const aFields: Record<string, unknown> = { ...a };
+                const bFields: Record<string, unknown> = { ...b };
+                for (const clause of orderBy) {
+                  for (const [field, spec] of Object.entries(clause) as Array<
+                    [string, SortSpec | undefined]
+                  >) {
+                    if (!spec) continue;
+                    const cmp = compareField(aFields[field], bFields[field], spec);
+                    if (cmp !== 0) return cmp;
+                  }
                 }
-              }
-              return 0;
-            });
-          }
-          return rows.slice(0, take);
+                return 0;
+              });
+            }
+            return rows.slice(0, take);
+          },
         },
+      };
+    }
+
+    // (a) Due-today soft task behind >100 undated/future committed tasks
+    const softTableRows: NextTaskDbRow[] = [];
+    for (let i = 0; i < 60; i++) {
+      softTableRows.push(
+        makeDbRow({
+          id: `undated-${String(i).padStart(3, "0")}`,
+          title: `Undated ${i}`,
+          dueDate: null,
+          priority: 4,
+        }),
+      );
+    }
+    for (let i = 0; i < 50; i++) {
+      softTableRows.push(
+        makeDbRow({
+          id: `future-${String(i).padStart(3, "0")}`,
+          title: `Future ${i}`,
+          dueDate: new Date("2026-12-20T09:00:00.000Z"),
+          priority: 4,
+        }),
+      );
+    }
+    softTableRows.push(
+      makeDbRow({
+        id: "due-today-late-row",
+        title: "Due today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        durationMinutes: 45,
+      }),
+    );
+
+    const softResult = await loadNextTaskCandidates(createSortedDb(softTableRows), {
+      now,
+      timezone,
+    });
+    expect(softResult.candidates).toHaveLength(100);
+    expect(softResult.candidates.some((c) => c.id === "due-today-late-row")).toBe(true);
+    expect(
+      pickMainAndLight(softResult.candidates, {
+        todayStart: softResult.todayStart,
+        todayEnd: softResult.todayEnd,
+      }).main?.id,
+    ).toBe("due-today-late-row");
+
+    // (b) Due-today real obligations behind >100 earlier past-due soft tasks
+    const obligationTableRows: NextTaskDbRow[] = [];
+    for (let i = 0; i < 110; i++) {
+      obligationTableRows.push(
+        makeDbRow({
+          id: `past-soft-${String(i).padStart(3, "0")}`,
+          title: `Past soft ${i}`,
+          dueDate: new Date("2026-12-01T09:00:00.000Z"),
+          priority: 4,
+        }),
+      );
+    }
+    obligationTableRows.push(
+      makeDbRow({
+        id: "promised-today-late-row",
+        title: "Promised today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        promisedTo: "Minh",
+      }),
+    );
+    obligationTableRows.push(
+      makeDbRow({
+        id: "hard-today-late-row",
+        title: "Hard deadline today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        hardDeadline: true,
+      }),
+    );
+
+    const obligationResult = await loadNextTaskCandidates(createSortedDb(obligationTableRows), {
+      now,
+      timezone,
+    });
+    expect(obligationResult.candidates).toHaveLength(100);
+    expect(obligationResult.candidates.some((c) => c.id === "hard-today-late-row")).toBe(true);
+    expect(obligationResult.candidates.some((c) => c.id === "promised-today-late-row")).toBe(true);
+    expect(
+      pickMainAndLight(obligationResult.candidates, {
+        todayStart: obligationResult.todayStart,
+        todayEnd: obligationResult.todayEnd,
+      }).main?.id,
+    ).toBe("hard-today-late-row");
+  });
+});
+
+describe("GET /api/next-task", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  function getNextTaskGetHandler() {
+    const server = NextTaskRoute.options.server as
+      | { handlers?: { GET?: (ctx: { request: Request }) => Promise<Response> } }
+      | undefined;
+    const get = server?.handlers?.GET;
+    if (!get) throw new Error("NextTaskRoute GET handler missing");
+    return get;
+  }
+
+  it("returns 401 when unauthenticated", async () => {
+    mockRouteRequireAuth.mockResolvedValueOnce(null);
+    const GET = getNextTaskGetHandler();
+    const res = await GET({ request: new Request("http://localhost/api/next-task") });
+    expect(res.status).toBe(401);
+  });
+
+  it("returns <=1 main + <=1 light matching pickMainAndLight on the same candidates", async () => {
+    vi.useFakeTimers();
+    const now = new Date("2026-12-13T03:00:00.000Z");
+    vi.setSystemTime(now);
+
+    mockRouteRequireAuth.mockResolvedValue({ userId: "user-1", via: "session" });
+    mockRouteDb.setting.findUnique.mockResolvedValue({
+      id: "prefs-user-1",
+      value: JSON.stringify({ timezone: "Asia/Ho_Chi_Minh" }),
+    });
+
+    const rows: NextTaskDbRow[] = [
+      {
+        id: "t-main",
+        title: "Nộp hồ sơ thuế",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 45,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "Minh",
+        domain: { key: "work" },
       },
+      {
+        id: "t-light",
+        title: "Dọn 5 email cũ",
+        dueDate: new Date("2026-12-15T09:00:00.000Z"),
+        priority: 1,
+        energy: 1,
+        durationMinutes: 15,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: { key: "life" },
+      },
+      {
+        id: "t-extra",
+        title: "Việc phụ khác",
+        dueDate: new Date("2026-12-16T09:00:00.000Z"),
+        priority: 1,
+        energy: 2,
+        durationMinutes: 30,
+        rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: null,
+      },
+    ];
+    mockRouteDb.item.findMany.mockResolvedValue(rows);
+
+    const GET = getNextTaskGetHandler();
+    const res = await GET({ request: new Request("http://localhost/api/next-task") });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      main: { id: string; hardDeadline: boolean; promisedTo: string | null } | null;
+      light: { id: string } | null;
+      intensity: string;
     };
 
-    const result = await loadNextTaskCandidates(fakeDb, { now, timezone });
-    expect(result.candidates).toHaveLength(100);
-    expect(result.candidates.some((c) => c.id === "due-today-late-row")).toBe(true);
+    const { start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, "Asia/Ho_Chi_Minh");
+    const expected = pickMainAndLight(
+      rows.map((r) => ({ ...r, domain: r.domain?.key ?? null })),
+      { todayStart, todayEnd },
+    );
 
-    const picked = pickMainAndLight(result.candidates, {
-      todayStart: result.todayStart,
-      todayEnd: result.todayEnd,
-    });
-    expect(picked.main?.id).toBe("due-today-late-row");
+    expect(body.main?.id).toBe(expected.main?.id);
+    expect(body.main?.hardDeadline).toBe(true);
+    expect(body.main?.promisedTo).toBe("Minh");
+    expect(body.light?.id).toBe(expected.light?.id);
+    expect(body.intensity).toBe(expected.intensity);
   });
 });

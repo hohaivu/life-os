@@ -11,6 +11,9 @@ interface StoredItem {
   domainId: string | null;
   projectId: string | null;
   status: string;
+  commitment: string;
+  hardDeadline: boolean;
+  promisedTo: string | null;
   priority: number;
   energy: number;
   startDate: Date | null;
@@ -204,6 +207,9 @@ function installInMemoryRestItemDb() {
         domainId: data.domainId ?? null,
         projectId: data.projectId ?? null,
         status: data.status ?? "active",
+        commitment: data.commitment ?? "commit",
+        hardDeadline: data.hardDeadline ?? false,
+        promisedTo: data.promisedTo ?? null,
         priority: data.priority ?? 0,
         energy: data.energy ?? 0,
         startDate: data.startDate ?? null,
@@ -296,6 +302,9 @@ function installInMemoryRestItemDb() {
         ...(data.title !== undefined ? { title: data.title } : {}),
         ...(data.content !== undefined ? { content: data.content } : {}),
         ...(data.status !== undefined ? { status: data.status } : {}),
+        ...(data.commitment !== undefined ? { commitment: data.commitment } : {}),
+        ...(data.hardDeadline !== undefined ? { hardDeadline: data.hardDeadline } : {}),
+        ...(data.promisedTo !== undefined ? { promisedTo: data.promisedTo } : {}),
         ...(data.startDate !== undefined ? { startDate: data.startDate } : {}),
         ...(data.dueDate !== undefined ? { dueDate: data.dueDate } : {}),
         ...(data.completedAt !== undefined ? { completedAt: data.completedAt } : {}),
@@ -1429,5 +1438,266 @@ describe("REST installment write invariants & transactional pay endpoint", () =>
     expect(fixedPayBody.installment.monthlyAmount).toBe(10.13);
     expect(store.transactions).toHaveLength(2);
     expect(store.transactions[1]?.amount).toBe(10.13);
+  });
+});
+
+describe("REST /api/items & /api/inbox commitment and obligation invariants", () => {
+  let store: ReturnType<typeof installInMemoryRestItemDb>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
+    store = installInMemoryRestItemDb();
+  });
+
+  it("defaults /api/inbox to commitment=idea + status=inbox and preserves explicit commitment with inbox status", async () => {
+    const InboxPOST = getInboxPostHandler();
+
+    const defaultRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Someday learn Rust",
+      }),
+    });
+    expect(defaultRes.status).toBe(200);
+    const defaultBody = await defaultRes.json();
+    expect(defaultBody).toMatchObject({
+      type: "note",
+      status: "inbox",
+      commitment: "idea",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    const explicitCommitRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Call dentist",
+        type: "task",
+        commitment: "commit",
+      }),
+    });
+    expect(explicitCommitRes.status).toBe(200);
+    const explicitBody = await explicitCommitRes.json();
+    expect(explicitBody).toMatchObject({
+      type: "task",
+      status: "inbox",
+      commitment: "commit",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+  });
+
+  it("defaults /api/items POST to commitment=commit and enforces the obligation invariant on POST and partial PATCH", async () => {
+    const POST = getItemsPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    const defaultItemRes = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "task",
+        title: "Editor deliberate task",
+      }),
+    });
+    expect(defaultItemRes.status).toBe(200);
+    const defaultItem = await defaultItemRes.json();
+    expect(defaultItem).toMatchObject({
+      commitment: "commit",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    const ideaObligationRes = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "idea",
+        title: "Idea with stray obligation",
+        commitment: "idea",
+        hardDeadline: true,
+        promisedTo: "Minh",
+      }),
+    });
+    expect(ideaObligationRes.status).toBe(200);
+    const ideaItem = await ideaObligationRes.json();
+    expect(ideaItem).toMatchObject({
+      commitment: "idea",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    // Adding obligations to an existing idea via PATCH strips them away
+    const patchIdeaObligation = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${ideaItem.id}`, "PATCH", {
+        hardDeadline: true,
+        promisedTo: "Minh",
+      }),
+      params: { id: ideaItem.id },
+    });
+    expect(patchIdeaObligation.status).toBe(200);
+    expect(await patchIdeaObligation.json()).toMatchObject({
+      commitment: "idea",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    // Promoting idea -> commit with obligations keeps them
+    const promotePatch = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${ideaItem.id}`, "PATCH", {
+        commitment: "commit",
+        hardDeadline: true,
+        promisedTo: "  Lan  ",
+      }),
+      params: { id: ideaItem.id },
+    });
+    expect(promotePatch.status).toBe(200);
+    expect(await promotePatch.json()).toMatchObject({
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    // Unrelated partial PATCH on existing commit item preserves obligations (both fast & status-changing paths)
+    const titlePatch = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${ideaItem.id}`, "PATCH", {
+        title: "Promoted promised task",
+      }),
+      params: { id: ideaItem.id },
+    });
+    expect(titlePatch.status).toBe(200);
+    expect(await titlePatch.json()).toMatchObject({
+      title: "Promoted promised task",
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    const statusPatch = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${ideaItem.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: ideaItem.id },
+    });
+    expect(statusPatch.status).toBe(200);
+    expect(await statusPatch.json()).toMatchObject({
+      status: "active",
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    // Demoting commit -> want via PATCH clears hardDeadline and promisedTo
+    const demotePatch = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${ideaItem.id}`, "PATCH", {
+        commitment: "want",
+      }),
+      params: { id: ideaItem.id },
+    });
+    expect(demotePatch.status).toBe(200);
+    const demoted = await demotePatch.json();
+    expect(demoted).toMatchObject({
+      commitment: "want",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+    expect(store.items.get(ideaItem.id)).toMatchObject({
+      commitment: "want",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+  });
+
+  it("promotes inbox idea to commit when PATCH activates status without explicit commitment", async () => {
+    const InboxPOST = getInboxPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    const ideaRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Review contract",
+        type: "task",
+      }),
+    });
+    expect(ideaRes.status).toBe(200);
+    const idea = await ideaRes.json();
+    expect(idea).toMatchObject({ status: "inbox", commitment: "idea" });
+
+    const activateRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${idea.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: idea.id },
+    });
+    expect(activateRes.status).toBe(200);
+    expect(await activateRes.json()).toMatchObject({
+      status: "active",
+      commitment: "commit",
+    });
+    expect(store.items.get(idea.id)).toMatchObject({
+      status: "active",
+      commitment: "commit",
+    });
+
+    const keepIdeaRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Keep as idea",
+        type: "task",
+      }),
+    });
+    const keepIdea = await keepIdeaRes.json();
+    const explicitIdeaActivateRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${keepIdea.id}`, "PATCH", {
+        status: "active",
+        commitment: "idea",
+      }),
+      params: { id: keepIdea.id },
+    });
+    expect(explicitIdeaActivateRes.status).toBe(200);
+    expect(await explicitIdeaActivateRes.json()).toMatchObject({
+      status: "active",
+      commitment: "idea",
+    });
+    expect(store.items.get(keepIdea.id)).toMatchObject({
+      status: "active",
+      commitment: "idea",
+    });
+
+    const wantRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Active want",
+        type: "task",
+        commitment: "want",
+      }),
+    });
+    const want = await wantRes.json();
+    const activateWantRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${want.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: want.id },
+    });
+    expect(activateWantRes.status).toBe(200);
+    expect(await activateWantRes.json()).toMatchObject({
+      status: "active",
+      commitment: "want",
+    });
+
+    const scheduledRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Scheduled item",
+        type: "task",
+        commitment: "scheduled",
+      }),
+    });
+    const scheduled = await scheduledRes.json();
+    const activateScheduledRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${scheduled.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: scheduled.id },
+    });
+    expect(activateScheduledRes.status).toBe(200);
+    expect(await activateScheduledRes.json()).toMatchObject({
+      status: "active",
+      commitment: "scheduled",
+    });
   });
 });

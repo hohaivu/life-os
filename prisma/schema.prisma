@@ -54,9 +54,12 @@ model Item {
   projectId   String?
   project     Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
 
-  status      String   @default("active") // inbox | active | done | archived | snoozed
-  priority    Int      @default(0) // 0 none, 1 low, 2 medium, 3 high, 4 urgent
-  energy      Int      @default(0) // 0 none, 1 low, 2 medium, 3 high
+  status       String   @default("active") // inbox | active | done | archived | snoozed
+  commitment   String   @default("commit") // idea | want | commit | scheduled
+  hardDeadline Boolean  @default(false)
+  promisedTo   String?
+  priority     Int      @default(0) // 0 none, 1 low, 2 medium, 3 high, 4 urgent
+  energy       Int      @default(0) // 0 none, 1 low, 2 medium, 3 high
 
   startDate   DateTime?
   dueDate     DateTime?
@@ -87,6 +90,7 @@ model Item {
 
   @@index([type])
   @@index([status])
+  @@index([commitment])
   @@index([domainId])
   @@index([projectId])
   @@index([dueDate])

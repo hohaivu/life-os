@@ -5,11 +5,9 @@ import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { useLifeOS } from "@/store/life-os";
-import { smartDate, dateColor } from "@/lib/dates";
 import { useUpdateItem } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
+import { ObligationChips } from "./obligation-chip";
 import { motion } from "framer-motion";
 import type { ItemDTO } from "@/types/life-os";
 
@@ -111,23 +109,18 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
             </span>
           )}
         </div>
+        <ObligationChips
+          dueDate={item.dueDate || item.scheduledAt}
+          hardDeadline={item.hardDeadline}
+          promisedTo={item.promisedTo}
+          className="mt-2.5"
+        />
 
         {!compact && item.content && (
-          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.content}</p>
+          <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{item.content}</p>
         )}
 
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {(item.dueDate || item.scheduledAt) && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 text-[11px] font-medium",
-                dateColor(item.dueDate || item.scheduledAt),
-              )}
-            >
-              <Icon name="CalendarClock" className="h-3 w-3" />
-              {smartDate(item.dueDate || item.scheduledAt)}
-            </span>
-          )}
           {domain && (
             <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
               <span className="h-2 w-2 rounded-full" style={{ background: domain.color }} />

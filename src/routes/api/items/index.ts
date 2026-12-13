@@ -5,7 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsCreate } from "@/lib/services/life";
-import { createItemSchema } from "@/lib/validators";
+import { createItemSchema, normalizeObligationFields } from "@/lib/validators";
 
 function buildItemOrderBy(
   field: string | null,
@@ -113,7 +113,14 @@ export const Route = createFileRoute("/api/items/")({
           return bad(parsed.error, 400);
         }
 
-        const { metadata, tagNames, ...data } = parsed.data;
+        const { metadata, tagNames, commitment, hardDeadline, promisedTo, ...restData } =
+          parsed.data;
+        const obligation = normalizeObligationFields({
+          commitment,
+          hardDeadline,
+          promisedTo,
+        });
+        const data = { ...restData, ...obligation };
         const norm = normalizeInstallmentItemWrite({
           type: data.type,
           status: data.status,

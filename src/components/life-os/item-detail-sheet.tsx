@@ -23,10 +23,11 @@ import {
   useTodayKey,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
+import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
 import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
-import { fmtDate, smartDate, dateColor } from "@/lib/dates";
+import { fmtDate, smartDate } from "@/lib/dates";
 import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { notify } from "@/lib/toast";
 import ReactMarkdown from "react-markdown";
@@ -76,6 +77,13 @@ export function ItemDetailSheet() {
   const domain = item?.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const isDone = item?.status === "done";
   const statusMeta = item ? getStatusMeta(item.status) : { name: "", color: "#71717a" };
+  const obligationEyebrow = item
+    ? getObligationEyebrow({
+        dueDate: item.dueDate,
+        hardDeadline: item.hardDeadline,
+        promisedTo: item.promisedTo,
+      })
+    : null;
 
   async function saveContent() {
     if (!item) return;
@@ -166,14 +174,27 @@ export function ItemDetailSheet() {
                   >
                     <Icon name={typeMeta.icon} className="h-6 w-6" />
                   </span>
-                  <SheetTitle
-                    className={cn(
-                      "flex-1 text-xl font-semibold leading-tight tracking-tight",
-                      isDone && "text-muted-foreground line-through",
+                  <div className="min-w-0 flex-1">
+                    {obligationEyebrow && (
+                      <p className="mb-1.5 text-xs font-medium leading-none text-muted-foreground">
+                        {obligationEyebrow}
+                      </p>
                     )}
-                  >
-                    {item.title}
-                  </SheetTitle>
+                    <SheetTitle
+                      className={cn(
+                        "text-xl font-semibold leading-tight tracking-tight",
+                        isDone && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {item.title}
+                    </SheetTitle>
+                    <ObligationChips
+                      dueDate={item.dueDate}
+                      hardDeadline={item.hardDeadline}
+                      promisedTo={item.promisedTo}
+                      className="mt-2.5"
+                    />
+                  </div>
                 </div>
 
                 {/* Status + key meta pills */}
@@ -201,17 +222,6 @@ export function ItemDetailSheet() {
                     >
                       <Icon name="Flag" className="h-2.5 w-2.5" />
                       {PRIORITY_META[item.priority]?.name}
-                    </span>
-                  )}
-                  {item.dueDate && (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium",
-                        dateColor(item.dueDate),
-                      )}
-                    >
-                      <Icon name="CalendarClock" className="h-2.5 w-2.5" />
-                      {smartDate(item.dueDate)}
                     </span>
                   )}
                   {item.scheduledAt && !item.dueDate && (

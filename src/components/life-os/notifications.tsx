@@ -17,22 +17,13 @@ export function NotificationManager() {
     if (!stats) return;
     if (!("Notification" in window) || Notification.permission !== "granted") return;
 
-    const overdue = stats.tasksOverdue || 0;
     const dueToday = stats.tasksToday || 0;
-    const inbox = stats.inboxCount || 0;
 
     // Only notify once per session per condition
     const notified = sessionStorage.getItem("lifeos-notified");
     if (notified) return;
 
-    if (overdue > 0) {
-      new Notification("⚠️ Overdue tasks", {
-        body: `You have ${overdue} overdue task${overdue > 1 ? "s" : ""}. Tap to review.`,
-        icon: "/logo.svg",
-        tag: "overdue",
-      });
-      sessionStorage.setItem("lifeos-notified", "1");
-    } else if (dueToday > 0) {
+    if (dueToday > 0) {
       new Notification("📋 Tasks due today", {
         body: `You have ${dueToday} task${dueToday > 1 ? "s" : ""} due today.`,
         icon: "/logo.svg",

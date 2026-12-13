@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { ok, bad, parseValidatedBody, parseMeta, parseListMeta } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
-import { quickCaptureSchema } from "@/lib/validators";
+import { normalizeObligationFields, quickCaptureSchema } from "@/lib/validators";
 
 export const Route = createFileRoute("/api/inbox")({
   server: {
@@ -35,9 +35,21 @@ export const Route = createFileRoute("/api/inbox")({
           return bad(parsed.error, 400);
         }
 
-        const { title: rawTitle, text, type, content, domainId, projectId, metadata } = parsed.data;
+        const {
+          title: rawTitle,
+          text,
+          type,
+          commitment: rawCommitment,
+          content,
+          domainId,
+          projectId,
+          metadata,
+        } = parsed.data;
         const title = (rawTitle || text || "").trim();
         const itemType = type || "note";
+        const obligation = normalizeObligationFields({
+          commitment: rawCommitment ?? "idea",
+        });
         const norm = normalizeInstallmentItemWrite({
           type: itemType,
           status: "inbox",
@@ -52,6 +64,7 @@ export const Route = createFileRoute("/api/inbox")({
             title,
             type: itemType,
             status: norm.isInstallment ? norm.status : "inbox",
+            ...obligation,
             content: content ?? null,
             domainId: domainId ?? null,
             projectId: projectId ?? null,

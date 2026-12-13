@@ -16,6 +16,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ApiIndexRouteImport } from './routes/api/index'
 import { Route as ApiBackupRouteImport } from './routes/api/backup'
 import { Route as ApiCalendarRouteImport } from './routes/api/calendar'
+import { Route as ApiCleanSlateRouteImport } from './routes/api/clean-slate'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiExportRouteImport } from './routes/api/export'
 import { Route as ApiGraphRouteImport } from './routes/api/graph'
@@ -23,6 +24,7 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiInboxRouteImport } from './routes/api/inbox'
 import { Route as ApiInsightsRouteImport } from './routes/api/insights'
 import { Route as ApiMcpRouteImport } from './routes/api/mcp'
+import { Route as ApiNextTaskRouteImport } from './routes/api/next-task'
 import { Route as ApiOnThisDayRouteImport } from './routes/api/on-this-day'
 import { Route as ApiPreferencesRouteImport } from './routes/api/preferences'
 import { Route as ApiPublicPrefsRouteImport } from './routes/api/public-prefs'
@@ -110,6 +112,11 @@ const ApiCalendarRoute = ApiCalendarRouteImport.update({
   path: '/api/calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCleanSlateRoute = ApiCleanSlateRouteImport.update({
+  id: '/api/clean-slate',
+  path: '/api/clean-slate',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDomainsRoute = ApiDomainsRouteImport.update({
   id: '/api/domains',
   path: '/api/domains',
@@ -143,6 +150,11 @@ const ApiInsightsRoute = ApiInsightsRouteImport.update({
 const ApiMcpRoute = ApiMcpRouteImport.update({
   id: '/api/mcp',
   path: '/api/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNextTaskRoute = ApiNextTaskRouteImport.update({
+  id: '/api/next-task',
+  path: '/api/next-task',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOnThisDayRoute = ApiOnThisDayRouteImport.update({
@@ -416,6 +428,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
   '/api/graph': typeof ApiGraphRoute
@@ -423,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/api/inbox': typeof ApiInboxRoute
   '/api/insights': typeof ApiInsightsRoute
   '/api/mcp': typeof ApiMcpRoute
+  '/api/next-task': typeof ApiNextTaskRoute
   '/api/on-this-day': typeof ApiOnThisDayRoute
   '/api/preferences': typeof ApiPreferencesRoute
   '/api/public-prefs': typeof ApiPublicPrefsRoute
@@ -483,6 +497,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
   '/api/graph': typeof ApiGraphRoute
@@ -490,6 +505,7 @@ export interface FileRoutesByTo {
   '/api/inbox': typeof ApiInboxRoute
   '/api/insights': typeof ApiInsightsRoute
   '/api/mcp': typeof ApiMcpRoute
+  '/api/next-task': typeof ApiNextTaskRoute
   '/api/on-this-day': typeof ApiOnThisDayRoute
   '/api/preferences': typeof ApiPreferencesRoute
   '/api/public-prefs': typeof ApiPublicPrefsRoute
@@ -551,6 +567,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
   '/api/graph': typeof ApiGraphRoute
@@ -558,6 +575,7 @@ export interface FileRoutesById {
   '/api/inbox': typeof ApiInboxRoute
   '/api/insights': typeof ApiInsightsRoute
   '/api/mcp': typeof ApiMcpRoute
+  '/api/next-task': typeof ApiNextTaskRoute
   '/api/on-this-day': typeof ApiOnThisDayRoute
   '/api/preferences': typeof ApiPreferencesRoute
   '/api/public-prefs': typeof ApiPublicPrefsRoute
@@ -620,6 +638,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
     | '/api/graph'
@@ -627,6 +646,7 @@ export interface FileRouteTypes {
     | '/api/inbox'
     | '/api/insights'
     | '/api/mcp'
+    | '/api/next-task'
     | '/api/on-this-day'
     | '/api/preferences'
     | '/api/public-prefs'
@@ -687,6 +707,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
     | '/api/graph'
@@ -694,6 +715,7 @@ export interface FileRouteTypes {
     | '/api/inbox'
     | '/api/insights'
     | '/api/mcp'
+    | '/api/next-task'
     | '/api/on-this-day'
     | '/api/preferences'
     | '/api/public-prefs'
@@ -754,6 +776,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
     | '/api/graph'
@@ -761,6 +784,7 @@ export interface FileRouteTypes {
     | '/api/inbox'
     | '/api/insights'
     | '/api/mcp'
+    | '/api/next-task'
     | '/api/on-this-day'
     | '/api/preferences'
     | '/api/public-prefs'
@@ -822,6 +846,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiBackupRoute: typeof ApiBackupRoute
   ApiCalendarRoute: typeof ApiCalendarRoute
+  ApiCleanSlateRoute: typeof ApiCleanSlateRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiExportRoute: typeof ApiExportRoute
   ApiGraphRoute: typeof ApiGraphRoute
@@ -829,6 +854,7 @@ export interface RootRouteChildren {
   ApiInboxRoute: typeof ApiInboxRoute
   ApiInsightsRoute: typeof ApiInsightsRoute
   ApiMcpRoute: typeof ApiMcpRoute
+  ApiNextTaskRoute: typeof ApiNextTaskRoute
   ApiOnThisDayRoute: typeof ApiOnThisDayRoute
   ApiPreferencesRoute: typeof ApiPreferencesRoute
   ApiPublicPrefsRoute: typeof ApiPublicPrefsRoute
@@ -934,6 +960,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/clean-slate': {
+      id: '/api/clean-slate'
+      path: '/api/clean-slate'
+      fullPath: '/api/clean-slate'
+      preLoaderRoute: typeof ApiCleanSlateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/domains': {
       id: '/api/domains'
       path: '/api/domains'
@@ -981,6 +1014,13 @@ declare module '@tanstack/react-router' {
       path: '/api/mcp'
       fullPath: '/api/mcp'
       preLoaderRoute: typeof ApiMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/next-task': {
+      id: '/api/next-task'
+      path: '/api/next-task'
+      fullPath: '/api/next-task'
+      preLoaderRoute: typeof ApiNextTaskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/on-this-day': {
@@ -1350,6 +1390,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiBackupRoute: ApiBackupRoute,
   ApiCalendarRoute: ApiCalendarRoute,
+  ApiCleanSlateRoute: ApiCleanSlateRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiExportRoute: ApiExportRoute,
   ApiGraphRoute: ApiGraphRoute,
@@ -1357,6 +1398,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInboxRoute: ApiInboxRoute,
   ApiInsightsRoute: ApiInsightsRoute,
   ApiMcpRoute: ApiMcpRoute,
+  ApiNextTaskRoute: ApiNextTaskRoute,
   ApiOnThisDayRoute: ApiOnThisDayRoute,
   ApiPreferencesRoute: ApiPreferencesRoute,
   ApiPublicPrefsRoute: ApiPublicPrefsRoute,

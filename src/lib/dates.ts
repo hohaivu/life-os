@@ -9,47 +9,57 @@ import {
   differenceInCalendarDays,
 } from "date-fns";
 
-export function fmtDate(d: string | Date | null | undefined, fmt = "MMM d") {
-  if (!d) return "";
+function parseDate(d: string | Date | null | undefined): Date | null {
+  if (!d) return null;
   const date = typeof d === "string" ? parseISO(d) : d;
-  if (isNaN(date.getTime())) return "";
-  return format(date, fmt);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function fmtDate(d: string | Date | null | undefined, fmt = "MMM d") {
+  const date = parseDate(d);
+  return date ? format(date, fmt) : "";
 }
 
 export function fmtRelative(d: string | Date | null | undefined) {
-  if (!d) return "";
-  const date = typeof d === "string" ? parseISO(d) : d;
-  if (isNaN(date.getTime())) return "";
-  return formatDistanceToNow(date, { addSuffix: true });
+  const date = parseDate(d);
+  return date ? formatDistanceToNow(date, { addSuffix: true }) : "";
 }
 
 export function smartDate(d: string | Date | null | undefined) {
-  if (!d) return "";
-  const date = typeof d === "string" ? parseISO(d) : d;
-  if (isNaN(date.getTime())) return "";
+  const date = parseDate(d);
+  if (!date) return "";
   if (isToday(date)) return "Today";
   if (isTomorrow(date)) return "Tomorrow";
   if (isYesterday(date)) return "Yesterday";
   if (isThisWeek(date)) return format(date, "EEEE");
   const diff = differenceInCalendarDays(date, new Date());
   if (diff > 0 && diff < 30) return `In ${diff} days`;
-  if (diff < 0 && diff > -30) return `${Math.abs(diff)} days ago`;
   return format(date, "MMM d");
 }
 
 export function dateColor(d: string | Date | null | undefined): string {
-  if (!d) return "";
-  const date = typeof d === "string" ? parseISO(d) : d;
-  if (isNaN(date.getTime())) return "";
+  const date = parseDate(d);
+  if (!date) return "";
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const target = new Date(date);
   target.setHours(0, 0, 0, 0);
   const diff = differenceInCalendarDays(target, today);
-  if (diff < 0) return "text-rose-500";
-  if (diff === 0) return "text-amber-500";
-  if (diff <= 2) return "text-orange-500";
+  if (diff === 0) return "text-foreground font-medium";
   return "text-muted-foreground";
+}
+
+/**
+ * Returns true when `value` falls strictly before the start of today in local time.
+ */
+export function isPastCalendarDay(
+  value: string | Date | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const date = parseDate(value);
+  if (!date) return false;
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return date.getTime() < todayStart;
 }
 
 export function toISODate(d: Date) {
@@ -64,10 +74,21 @@ export function fromDateInput(v: string): string | undefined {
 }
 
 export function toDateInput(d: string | null | undefined): string {
-  if (!d) return "";
-  const date = typeof d === "string" ? parseISO(d) : d;
-  if (isNaN(date.getTime())) return "";
-  return format(date, "yyyy-MM-dd'T'HH:mm");
+  return fmtDate(d, "yyyy-MM-dd'T'HH:mm");
+}
+
+export function toDateOnlyInput(d: string | Date | null | undefined): string {
+  return fmtDate(d, "yyyy-MM-dd");
+}
+
+export function fromDateOnlyInput(v: string): string | undefined {
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T09:00:00`)
+    : new Date(trimmed);
+  if (isNaN(date.getTime())) return undefined;
+  return date.toISOString();
 }
 
 export function todayDateInput(now: Date = new Date()): string {

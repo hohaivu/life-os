@@ -15,7 +15,7 @@ import { PageHeader, SectionCard } from "../layout";
 import { PendingActionsPanel } from "../pending-actions-panel";
 import { Button } from "@/components/ui/button";
 import { ITEM_TYPE_MAP } from "@/lib/constants";
-import { smartDate } from "@/lib/dates";
+import { fmtDate, smartDate } from "@/lib/dates";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import type { ItemDTO } from "@/types/life-os";
@@ -396,7 +396,7 @@ export function AgendaView() {
               const k = format(d, "yyyy-MM-dd");
               return sum + (dayBlocks[k]?.length || 0) + (dayAllDay[k]?.length || 0);
             }, 0)}{" "}
-            scheduled items · {unscheduledOrSlipped.length} unscheduled / slipped
+            scheduled items · {unscheduledOrSlipped.length} unscheduled / earlier
           </p>
         </div>
 
@@ -429,7 +429,7 @@ export function AgendaView() {
         </div>
       </div>
 
-      {/* Main layout: Time-Block Grid + Unscheduled/Slipped side rail */}
+      {/* Main layout: Time-Block Grid + Unscheduled / earlier side rail */}
       <div className="grid gap-6 lg:grid-cols-[1fr_290px]">
         {/* Time-Block Grid (07:00 - 22:00) */}
         <div className="overflow-x-auto rounded-2xl border border-border/60 bg-card/40">
@@ -500,7 +500,7 @@ export function AgendaView() {
                                     type="button"
                                     title="Move to Tomorrow"
                                     onClick={(e) => handleSnoozeTomorrow(e, item)}
-                                    className="shrink-0 rounded px-1 text-[9px] text-amber-600 hover:bg-amber-500/15"
+                                    className="shrink-0 rounded px-1 text-[9px] text-muted-foreground hover:bg-muted hover:text-foreground"
                                   >
                                     Tmrw
                                   </button>
@@ -635,9 +635,9 @@ export function AgendaView() {
           )}
         </div>
 
-        {/* Unscheduled / Slipped Side Rail */}
+        {/* Unscheduled / earlier Side Rail */}
         <SectionCard
-          title={`Unscheduled / Slipped (${unscheduledOrSlipped.length})`}
+          title={`Unscheduled / earlier (${unscheduledOrSlipped.length})`}
           icon="ListTodo"
           className="h-fit"
         >
@@ -663,8 +663,8 @@ export function AgendaView() {
                         <p className="truncate text-xs font-semibold">{task.title}</p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                           {isSlipped && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-700 dark:text-amber-300">
-                              Slipped · {smartDate(task.dueDate)}
+                            <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">
+                              {fmtDate(task.dueDate)}
                             </span>
                           )}
                           {!isSlipped && task.dueDate && <span>{smartDate(task.dueDate)}</span>}

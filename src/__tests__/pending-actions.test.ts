@@ -245,6 +245,48 @@ describe("pending-actions service", () => {
     expect(res.action.error).toContain("budget_update");
     expect(getRow()?.status).toBe("failed");
   });
+
+  it("executes reschedule cleanly when updates carry hardDeadline, promisedTo, and currentDueDate metadata", async () => {
+    const { prisma, itemUpdates } = createInMemoryPrisma({
+      id: "pa-resched",
+      source: "web",
+      channelRef: null,
+      actionType: "reschedule",
+      summary: "Move overdue promised task",
+      payload: {
+        slipReason: "low_energy",
+        updates: [
+          {
+            itemId: "task-1",
+            dueDate: "2026-12-15T10:00:00.000Z",
+            hardDeadline: true,
+            promisedTo: "Lan",
+            currentDueDate: "2026-12-13T10:00:00.000Z",
+          },
+        ],
+      },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const res = await resolvePendingAction(
+      "pa-resched",
+      { decision: "approve", resolvedBy: "user-1" },
+      prisma as never,
+    );
+
+    expect(res.action.status).toBe("executed");
+    expect(itemUpdates).toHaveLength(1);
+    expect(itemUpdates[0]).toEqual({
+      id: "task-1",
+      rescheduleCount: { increment: 1 },
+      dueDate: new Date("2026-12-15T10:00:00.000Z"),
+      lastSlipReason: "low_energy",
+    });
+  });
 });
 
 describe("pendingActionListWhere", () => {

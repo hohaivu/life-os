@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLifeOS } from "@/store/life-os";
 import { usePendingActions, useResolvePendingAction, type PendingActionItem } from "@/lib/hooks";
 import { Icon } from "./icon";
+import { ObligationChips } from "./obligation-chip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
@@ -21,7 +22,8 @@ import { motion, AnimatePresence } from "framer-motion";
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
   decompose_goal: { label: "Goal Breakdown", color: "#a78bfa", icon: "GitBranch" },
   time_block: { label: "Time Blocks", color: "#06b6d4", icon: "Clock" },
-  reschedule: { label: "Reschedule", color: "#f59e0b", icon: "RefreshCw" },
+  reschedule: { label: "Dời việc", color: "#52525b", icon: "CalendarClock" },
+  reflow_slipped: { label: "Dời việc", color: "#52525b", icon: "RefreshCw" },
   budget_update: { label: "Budget Update", color: "#10b981", icon: "PieChart" },
   batch_create: { label: "Create Tasks", color: "#10b981", icon: "ListChecks" },
 };
@@ -160,6 +162,148 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
   );
 }
 
+function extractRescheduleEntries(
+  payload: PendingActionPayload | null | undefined,
+): PendingActionPayloadEntry[] {
+  if (!payload || typeof payload !== "object") return [];
+  const raw =
+    (Array.isArray(payload.updates) && payload.updates) ||
+    (Array.isArray(payload.items) && payload.items) ||
+    [];
+  return raw.map((entry, idx) =>
+    typeof entry === "string" ? { title: entry, id: `entry-${idx}` } : entry,
+  );
+}
+
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function formatRescheduleWorkTarget(start?: string | null, end?: string | null): string | null {
+  const startDate = fmtDate(start, "dd/MM");
+  if (!startDate) return null;
+
+  const hasStartTime = typeof start === "string" && !DATE_ONLY_RE.test(start.trim());
+  const startTime = hasStartTime ? fmtDate(start, "HH:mm") : "";
+  const endDate = fmtDate(end, "dd/MM");
+  const hasEndTime = typeof end === "string" && !DATE_ONLY_RE.test(end.trim());
+  const endTime = hasEndTime ? fmtDate(end, "HH:mm") : "";
+
+  if (startTime && endTime) {
+    if (endDate && endDate !== startDate) {
+      return `${startDate} ${startTime}–${endDate} ${endTime}`;
+    }
+    return `${startDate}, ${startTime}–${endTime}`;
+  }
+  if (startTime) {
+    return `${startDate}, ${startTime}`;
+  }
+  return startDate;
+}
+
+function buildRescheduleDetailLine(entry: PendingActionPayloadEntry): string | null {
+  const workTarget = entry.timeBlockStart || entry.start || entry.scheduledAt;
+  const workEnd = entry.timeBlockEnd || entry.end;
+  const dueTarget = entry.dueDate || entry.newDueDate;
+  const currentDueText = fmtDate(entry.currentDueDate, "dd/MM");
+  const dueTargetText = fmtDate(dueTarget, "dd/MM");
+
+  const deadlineNote =
+    entry.hardDeadline && currentDueText
+      ? dueTargetText && dueTargetText !== currentDueText
+        ? `Đề xuất dời hạn thật từ ${currentDueText} sang ${dueTargetText}.`
+        : `Hạn thật ${currentDueText} vẫn giữ nguyên.`
+      : null;
+
+  if (workTarget) {
+    const workText = formatRescheduleWorkTarget(workTarget, workEnd);
+    const base = workText ? `Dời giờ làm sang ${workText}.` : "Đề xuất dời giờ làm.";
+    return deadlineNote ? `${base} ${deadlineNote}` : base;
+  }
+
+  if (dueTargetText) {
+    if (entry.hardDeadline && currentDueText && dueTargetText !== currentDueText) {
+      return deadlineNote;
+    }
+    return deadlineNote
+      ? `Dời sang ${dueTargetText}. ${deadlineNote}`
+      : `Dời sang ${dueTargetText}.`;
+  }
+
+  return entry.lastSlipReason || null;
+}
+
+function RescheduleProposalBody({
+  action,
+  isPending,
+  onResolve,
+}: {
+  action: PendingActionItem;
+  isPending: boolean;
+  onResolve: (decision: "approve" | "reject") => void;
+}) {
+  const entries = extractRescheduleEntries(action.payload);
+
+  return (
+    <>
+      <p className="text-xs font-medium text-muted-foreground">Đề xuất dời việc · cần bạn duyệt</p>
+
+      {entries.length > 0 ? (
+        <div className="mt-2.5 space-y-3">
+          {entries.map((entry, idx) => {
+            const title =
+              entry.title || entry.name || entry.summary || entry.itemId || `Việc ${idx + 1}`;
+            const detailLine = buildRescheduleDetailLine(entry);
+            return (
+              <div
+                key={entry.id || entry.itemId || idx}
+                className={cn(idx > 0 && "border-t border-border pt-3")}
+              >
+                <p className="text-base font-semibold leading-snug text-foreground">{title}</p>
+                <ObligationChips
+                  dueDate={entry.currentDueDate ?? entry.dueDate ?? entry.newDueDate}
+                  hardDeadline={entry.hardDeadline}
+                  promisedTo={entry.promisedTo}
+                  className="mt-2.5"
+                />
+                {detailLine && (
+                  <p className="mt-3 text-sm leading-relaxed text-foreground">{detailLine}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-2.5 text-base font-semibold leading-snug text-foreground">
+          {action.summary}
+        </p>
+      )}
+
+      {action.payload?.reason && (
+        <p className="mt-2 text-sm text-muted-foreground">{action.payload.reason}</p>
+      )}
+
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 text-muted-foreground"
+          disabled={isPending}
+          onClick={() => onResolve("reject")}
+        >
+          Giữ nguyên
+        </Button>
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={isPending}
+          onClick={() => onResolve("approve")}
+        >
+          {isPending ? "Đang xử lý…" : "Duyệt dời"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 export function PendingActionCard({
   action,
   highlighted = false,
@@ -181,6 +325,7 @@ export function PendingActionCard({
     }
   }, [highlighted]);
 
+  const isReschedule = action.actionType === "reschedule" || action.actionType === "reflow_slipped";
   const meta = ACTION_TYPE_LABELS[action.actionType] || {
     label: action.actionType.replace(/_/g, " "),
     color: "#6366f1",
@@ -205,60 +350,79 @@ export function PendingActionCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       className={cn(
-        "rounded-xl border bg-card/80 transition-all",
-        compact ? "p-3" : "p-3.5",
-        highlighted
-          ? "border-emerald-500 ring-2 ring-emerald-500/30 shadow-md"
-          : "border-border/60",
+        "border transition-all",
+        isReschedule
+          ? cn(
+              "rounded-[10px] bg-card",
+              compact ? "p-4" : "p-5",
+              highlighted ? "border-foreground ring-2 ring-ring/30 shadow-sm" : "border-border",
+            )
+          : cn(
+              "rounded-xl bg-card/80",
+              compact ? "p-3" : "p-3.5",
+              highlighted
+                ? "border-emerald-500 ring-2 ring-emerald-500/30 shadow-md"
+                : "border-border/60",
+            ),
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-              style={{ background: `${meta.color}1a`, color: meta.color }}
-            >
-              <Icon name={meta.icon} className="h-3 w-3" />
-              {meta.label}
-            </span>
-            {action.source && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                {action.source}
-              </span>
-            )}
+      {isReschedule ? (
+        <RescheduleProposalBody
+          action={action}
+          isPending={resolve.isPending}
+          onResolve={(decision) => void handleResolve(decision)}
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{ background: `${meta.color}1a`, color: meta.color }}
+                >
+                  <Icon name={meta.icon} className="h-3 w-3" />
+                  {meta.label}
+                </span>
+                {action.source && (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                    {action.source}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-medium leading-snug text-foreground">{action.summary}</p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={resolve.isPending}
+                onClick={() => handleResolve("reject")}
+                className="h-7 gap-1 px-2.5 text-xs text-muted-foreground hover:text-rose-500"
+              >
+                <Icon name="X" className="h-3 w-3" />
+                Từ chối
+              </Button>
+              <Button
+                size="sm"
+                disabled={resolve.isPending}
+                onClick={() => handleResolve("approve")}
+                className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
+              >
+                {resolve.isPending ? (
+                  <Icon name="Loader2" className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Icon name="Check" className="h-3 w-3" />
+                )}
+                Duyệt
+              </Button>
+            </div>
           </div>
-          <p className="text-sm font-medium leading-snug text-foreground">{action.summary}</p>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={resolve.isPending}
-            onClick={() => handleResolve("reject")}
-            className="h-7 gap-1 px-2.5 text-xs text-muted-foreground hover:text-rose-500"
-          >
-            <Icon name="X" className="h-3 w-3" />
-            Từ chối
-          </Button>
-          <Button
-            size="sm"
-            disabled={resolve.isPending}
-            onClick={() => handleResolve("approve")}
-            className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
-          >
-            {resolve.isPending ? (
-              <Icon name="Loader2" className="h-3 w-3 animate-spin" />
-            ) : (
-              <Icon name="Check" className="h-3 w-3" />
-            )}
-            Duyệt
-          </Button>
-        </div>
-      </div>
-
-      <PayloadPreview payload={action.payload} currency={currency} />
+          <PayloadPreview payload={action.payload} currency={currency} />
+        </>
+      )}
     </motion.div>
   );
 }
@@ -274,11 +438,11 @@ export function PendingActionsPanel() {
     <motion.section
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-emerald-500/5 to-transparent p-4"
+      className="rounded-2xl border border-border bg-muted/30 p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Icon name="Sparkles" className="h-4 w-4" />
           </span>
           <div>

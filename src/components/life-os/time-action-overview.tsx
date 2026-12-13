@@ -33,7 +33,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const endToday = new Date(today);
   endToday.setHours(23, 59, 59, 999);
 
-  const overdue = tasks.filter(
+  const earlier = tasks.filter(
     (t) => t.dueDate && new Date(t.dueDate) < today && t.status !== "done",
   );
   const dueToday = tasks.filter(
@@ -83,7 +83,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
             <div>
               <h3 className="text-sm font-semibold">Today</h3>
               <p className="text-[10px] text-muted-foreground">
-                {doneToday.length} done · {dueToday.length} due · {overdue.length} overdue
+                {doneToday.length} done · {dueToday.length} due
               </p>
             </div>
           </div>
@@ -94,23 +94,17 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
                 <span className="text-[11px] font-bold text-emerald-600">{doneToday.length}</span>
               </div>
             )}
-            {overdue.length > 0 && (
-              <div className="flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5">
-                <Icon name="AlertTriangle" className="h-3 w-3 text-rose-500" />
-                <span className="text-[11px] font-bold text-rose-500">{overdue.length}</span>
-              </div>
-            )}
           </div>
         </div>
 
-        {/* Overdue */}
-        {overdue.length > 0 && (
+        {/* Earlier */}
+        {earlier.length > 0 && (
           <div className="mb-2">
-            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-rose-500">
-              Overdue
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Earlier
             </p>
             <div className="space-y-1">
-              {overdue.slice(0, 3).map((t, i) => (
+              {earlier.slice(0, 3).map((t, i) => (
                 <TaskRow
                   key={t.id}
                   task={t}
@@ -133,7 +127,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
                 <TaskRow
                   key={t.id}
                   task={t}
-                  delay={(overdue.length + i) * 0.04}
+                  delay={(earlier.length + i) * 0.04}
                   onClick={() => openItemDetail(t.id)}
                 />
               ))}
@@ -152,7 +146,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
                 <TaskRow
                   key={t.id}
                   task={t}
-                  delay={(overdue.length + dueToday.length + i) * 0.04}
+                  delay={(earlier.length + dueToday.length + i) * 0.04}
                   onClick={() => openItemDetail(t.id)}
                 />
               ))}

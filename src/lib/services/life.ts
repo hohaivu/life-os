@@ -1,7 +1,13 @@
 import type { Prisma } from "@prisma/client";
-import { parseItemMetadata } from "@/lib/api";
+import { parseItemMetadata, parseJsonObject } from "@/lib/api";
 import { toIsoOrNull } from "@/lib/dates";
-import { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
+import {
+  dateKeyToStoredDate,
+  formatDateKeyInTimezone,
+  getEffectiveTimezone,
+  getLocalAnchorUtcDate,
+  toStoredDateKey,
+} from "@/lib/ai/timezone";
 export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
@@ -44,6 +50,9 @@ export interface LifeItemLike {
   title: string;
   content?: string | null;
   status: string;
+  commitment?: string;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   priority?: number;
   energy?: number;
   dueDate?: Date | string | null;
@@ -629,6 +638,9 @@ export function serializeTask(item: LifeItemLike) {
   return {
     ...serializeItemBase(item),
     project: item.project?.name ?? null,
+    commitment: item.commitment ?? "commit",
+    hardDeadline: item.hardDeadline ?? false,
+    promisedTo: item.promisedTo ?? null,
     energy: item.energy ?? 0,
     durationMinutes: item.durationMinutes ?? null,
     scheduledAt: toIsoOrNull(item.scheduledAt),
@@ -669,4 +681,36 @@ export function getEffectiveTimestampMs(item: {
   createdAt?: Date | string | null;
 }): number {
   return toTimestampMs(item.scheduledAt) || toTimestampMs(item.createdAt);
+}
+
+/**
+ * Load the effective IANA timezone from the user's preferences Setting row (`prefs-<userId>`).
+ * Falls back to `getEffectiveTimezone()` if preferences are missing or invalid.
+ */
+export async function loadUserTimezone(userId?: string): Promise<string> {
+  try {
+    let targetUserId = userId && userId !== "api-token" ? userId : undefined;
+    if (!targetUserId) {
+      const primaryUser = await db.user.findFirst({
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      });
+      targetUserId = primaryUser?.id;
+    }
+
+    const setting = targetUserId
+      ? await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
+      : null;
+
+    const parsed = parseJsonObject<{ timezone?: unknown }>(setting?.value);
+    if (parsed) {
+      return getEffectiveTimezone(
+        typeof parsed.timezone === "string" ? parsed.timezone : undefined,
+      );
+    }
+  } catch {
+    // Fall back to default effective timezone when preferences are unavailable
+  }
+
+  return getEffectiveTimezone();
 }

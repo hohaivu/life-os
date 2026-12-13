@@ -11,11 +11,12 @@ import type {
   FinanceBudget,
 } from "@prisma/client";
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
+import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
-import type { FinanceAccountType } from "@/lib/validators";
+import type { CommitmentState, FinanceAccountType } from "@/lib/validators";
 
-export type { DomainKey, ItemType, ItemStatus, ItemTypeMeta };
+export type { CommitmentState, DomainKey, ItemType, ItemStatus, ItemTypeMeta };
 export type BackupPayload = BackupPayloadInput;
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -591,6 +592,9 @@ export interface PendingActionPayloadEntry {
   scheduledAt?: string | null;
   dueDate?: string | null;
   newDueDate?: string | null;
+  currentDueDate?: string | null;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   durationMinutes?: number | null;
   lastSlipReason?: string | null;
   month?: string;
@@ -745,6 +749,9 @@ export interface CreateItemPayload {
   domainId?: string | null;
   projectId?: string | null;
   status?: ItemStatus;
+  commitment?: CommitmentState;
+  hardDeadline?: boolean;
+  promisedTo?: string | null;
   priority?: number;
   energy?: number;
   startDate?: string | Date | null;
@@ -767,6 +774,7 @@ export interface QuickCapturePayload {
   title?: string;
   text?: string;
   type?: ItemType;
+  commitment?: CommitmentState;
   content?: string | null;
   domainId?: string | null;
   projectId?: string | null;
@@ -847,4 +855,71 @@ export interface UpdateSafeToSpendSettingsPayload {
   paydayDayOfMonth?: number | null;
   essentialsPerDay?: number;
   minimumBuffer?: number;
+}
+
+// ── Next Task & Clean Slate DTOs ────────────────────────────────────────────
+
+export interface NextTaskItemDTO extends Omit<Serialized<NextTaskCandidate>, "domain"> {
+  domain: string | null;
+}
+
+export interface NextTaskResponse {
+  main: NextTaskItemDTO | null;
+  light: NextTaskItemDTO | null;
+  intensity: TaskIntensity;
+}
+
+export interface CleanSlateItemDTO {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  updatedAt: string;
+}
+
+export interface CleanSlateKeepItemDTO {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  hardDeadline: boolean;
+  promisedTo: string | null;
+}
+
+export interface CleanSlateActionDTO {
+  id: string;
+  summary: string;
+  actionType: string;
+  createdAt: string;
+  expiresAt: string | null;
+}
+
+export interface CleanSlatePreviewDTO {
+  offer: boolean;
+  awayDays: number;
+  snooze: CleanSlateItemDTO[];
+  clearDate: CleanSlateItemDTO[];
+  expireActions: CleanSlateActionDTO[];
+  keep: CleanSlateKeepItemDTO[];
+}
+
+export interface CleanSlateApplyPayload {
+  snooze: string[];
+  clearDate: string[];
+  expireActions: string[];
+}
+
+export interface CleanSlateApplyResponse {
+  applied: boolean;
+  snoozedCount: number;
+  clearedDateCount: number;
+  expiredActionsCount: number;
+}
+
+export interface CleanSlateUndoResponse {
+  undone: boolean;
+  restoredItems: number;
+  restoredActions: number;
+}
+
+export interface CleanSlateDismissResponse {
+  dismissedAt: string;
 }

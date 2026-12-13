@@ -291,6 +291,9 @@ describe("runManagerAgent tool-error handling", () => {
         energy: 2,
         durationMinutes: 40,
         rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
         domain: { key: "work" },
       },
       {
@@ -301,6 +304,9 @@ describe("runManagerAgent tool-error handling", () => {
         energy: 1,
         durationMinutes: 10,
         rescheduleCount: 0,
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
         domain: { key: "life" },
       },
     ]);
@@ -335,5 +341,12 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemMessage?.content).toContain("unstickMe");
     expect(systemMessage?.content).toContain("1 việc chính và tối đa 1 phương án nhẹ");
     expect(systemMessage?.content).toContain("Không đếm số ngày trễ, không nêu tổng số việc tồn");
+    expect(systemMessage?.content).toContain(
+      "Luôn nêu hạn thật và người đã hứa khi nhắc tới việc đó",
+    );
+    expect(systemMessage?.content).toContain("proposeGuiltFreeReschedule");
+    expect(systemMessage?.content).toContain(
+      "Ghi nhanh mặc định là `idea`; chỉ đặt `commit` khi người dùng nói rõ sẽ làm.",
+    );
   });
 });
