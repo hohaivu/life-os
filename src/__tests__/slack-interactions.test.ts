@@ -7,7 +7,10 @@ const { mockRunSlackAgentTurn, mockPostSlackMessage, mockItemFindUnique } = vi.h
   mockItemFindUnique: vi.fn(),
 }));
 
-vi.mock("@/lib/slack/agent-turn", () => ({ runSlackAgentTurn: mockRunSlackAgentTurn }));
+vi.mock("@/lib/slack/agent-turn", () => ({
+  runSlackAgentTurn: mockRunSlackAgentTurn,
+  postProposalCard: vi.fn(),
+}));
 vi.mock("@/lib/slack/client", () => ({ postSlackMessage: mockPostSlackMessage }));
 vi.mock("@/lib/db", () => ({ db: { item: { findUnique: mockItemFindUnique } } }));
 

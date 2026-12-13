@@ -195,6 +195,38 @@ describe("Slack events route authorization (/api/slack/events)", () => {
     });
   });
 
+  it("posts each proposal card in the source thread and records its message ts", async () => {
+    process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
+    mockRunManagerAgent.mockResolvedValue({
+      reply: "Done",
+      pendingActions: [{ id: "pa-1", actionType: "reschedule", summary: "Dời việc", payload: {} }],
+      toolCalls: [],
+    });
+    const post = getEventsPostHandler();
+
+    await post({ request: makeSignedSlackEventRequest(makeMessageEvent("U_OWNER")) });
+    await flushBackgroundTasks();
+
+    expect(mockPostSlackMessage).toHaveBeenCalledTimes(2);
+    expect(mockPostSlackMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel: "D12345",
+        threadTs: "1765400000.000100",
+        text: "Dời việc",
+      }),
+    );
+    expect(mockPendingActionUpdate).toHaveBeenCalledWith({
+      where: { id: "pa-1" },
+      data: {
+        channelRef: {
+          channelId: "D12345",
+          messageTs: "1765400001.000200",
+          threadTs: "1765400000.000100",
+        },
+      },
+    });
+  });
+
   it("adds the intent note for a configured channel and none for other channels", async () => {
     process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
     process.env.SLACK_DUMP_CHANNEL_ID = " C_DUMP ";

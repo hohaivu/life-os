@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import type { Prisma } from "@prisma/client";
 import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
 import { db } from "@/lib/db";
@@ -11,8 +10,7 @@ import {
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
 import { resolveUserTimezone } from "@/lib/services/preferences";
-import { buildProposalCardBlocks } from "@/lib/slack/blocks";
-import { runSlackAgentTurn } from "@/lib/slack/agent-turn";
+import { postProposalCard, runSlackAgentTurn } from "@/lib/slack/agent-turn";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
@@ -150,27 +148,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
                   },
                 });
 
-                if (channelId && threadTs) {
-                  const blocks = buildProposalCardBlocks(proposal);
-                  const posted = await postSlackMessage({
-                    channel: channelId,
-                    threadTs,
-                    text: proposal.summary,
-                    blocks,
-                  });
-                  if (posted?.ts) {
-                    await db.pendingAction.update({
-                      where: { id: proposal.id },
-                      data: {
-                        channelRef: {
-                          channelId,
-                          messageTs: posted.ts,
-                          threadTs,
-                        } as Prisma.InputJsonValue,
-                      },
-                    });
-                  }
-                }
+                if (channelId && threadTs) await postProposalCard(proposal, channelId, threadTs);
                 continue;
               }
 

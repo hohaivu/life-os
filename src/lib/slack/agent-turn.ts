@@ -1,9 +1,30 @@
-import type { Prisma } from "@prisma/client";
+import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { runManagerAgent } from "@/lib/ai/agent";
 import { buildProposalCardBlocks } from "./blocks";
 import { SLACK_INTENT_NOTES, slackChannelIntent } from "./channels";
 import { postSlackMessage } from "./client";
+
+// Posts the approve/reject card in the thread and records its message ts so the card can be updated on resolve.
+export async function postProposalCard(
+  proposal: PendingAction,
+  channelId: string,
+  threadTs: string,
+): Promise<void> {
+  const posted = await postSlackMessage({
+    channel: channelId,
+    threadTs,
+    text: proposal.summary,
+    blocks: buildProposalCardBlocks(proposal),
+  });
+  if (!posted?.ts) return;
+  await db.pendingAction.update({
+    where: { id: proposal.id },
+    data: {
+      channelRef: { channelId, messageTs: posted.ts, threadTs } as Prisma.InputJsonValue,
+    },
+  });
+}
 
 export async function runSlackAgentTurn(input: {
   channelId: string;
@@ -30,26 +51,7 @@ export async function runSlackAgentTurn(input: {
     });
 
     for (const proposal of result.pendingActions) {
-      const blocks = buildProposalCardBlocks(proposal);
-      const posted = await postSlackMessage({
-        channel: channelId,
-        threadTs,
-        text: proposal.summary,
-        blocks,
-      });
-
-      if (posted?.ts) {
-        await db.pendingAction.update({
-          where: { id: proposal.id },
-          data: {
-            channelRef: {
-              channelId,
-              messageTs: posted.ts,
-              threadTs,
-            } as Prisma.InputJsonValue,
-          },
-        });
-      }
+      await postProposalCard(proposal, channelId, threadTs);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unexpected assistant error";

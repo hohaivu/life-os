@@ -25,33 +25,24 @@ function buildDashboardActionUrl(baseUrl: string, actionId: string): string {
   return `${baseUrl}/app?view=dashboard&action=${encodeURIComponent(actionId)}`;
 }
 
-function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
+// Buttons `<actionPrefix>:1..n`, one per label, value = the 1-based score.
+function buildScoreActionsBlock(actionPrefix: string, labels: string[]): SlackBlock {
   return {
     type: "actions",
-    elements: [1, 2, 3, 4, 5].map((score) => ({
+    elements: labels.map((label, i) => ({
       type: "button" as const,
-      text: { type: "plain_text" as const, text: `${labelPrefix} ${score}/5`, emoji: true },
-      action_id: `mood_set:${score}`,
-      value: String(score),
+      text: { type: "plain_text" as const, text: label, emoji: true },
+      action_id: `${actionPrefix}:${i + 1}`,
+      value: String(i + 1),
     })),
   };
 }
 
-const ENERGY_LABELS = ["🪫 Đuối", "🙂 Vừa", "⚡ Sung"];
-
-function buildEnergyBlocks(): SlackBlock[] {
-  return [
-    { type: "section", text: { type: "mrkdwn", text: "Năng lượng sáng nay? _(tuỳ chọn)_" } },
-    {
-      type: "actions",
-      elements: ENERGY_LABELS.map((label, i) => ({
-        type: "button" as const,
-        text: { type: "plain_text" as const, text: label, emoji: true },
-        action_id: `energy_pick:${i + 1}`,
-        value: String(i + 1),
-      })),
-    },
-  ];
+function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
+  return buildScoreActionsBlock(
+    "mood_set",
+    [1, 2, 3, 4, 5].map((score) => `${labelPrefix} ${score}/5`),
+  );
 }
 
 const REMINDER_SECTION_HEADER = "*⏰ Nhắc hôm nay:*";
@@ -327,7 +318,10 @@ export function buildMorningBriefingBlocks(input: {
       },
     });
   }
-  blocks.push(...buildEnergyBlocks());
+  blocks.push(
+    { type: "section", text: { type: "mrkdwn", text: "Năng lượng sáng nay? _(tuỳ chọn)_" } },
+    buildScoreActionsBlock("energy_pick", ["🪫 Đuối", "🙂 Vừa", "⚡ Sung"]),
+  );
 
   if (input.reminders && input.reminders.length > 0) {
     blocks.push(...buildReminderSectionBlocks(input.reminders));
