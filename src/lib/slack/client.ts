@@ -1,5 +1,6 @@
 import { WebClient, type ChatPostMessageArguments } from "@slack/web-api";
 import { buildResolvedProposalBlocks, getAppBaseUrl, type SlackBlock } from "./blocks";
+import { getSlackChannelId } from "./channels";
 
 let cachedClient: { token: string; client: WebClient } | null = null;
 
@@ -32,7 +33,8 @@ export function getSlackClient(): WebClient | null {
 }
 
 async function resolveDefaultChannel(client: WebClient): Promise<string | null> {
-  const explicitChannel = process.env.SLACK_DEFAULT_CHANNEL_ID?.trim();
+  const explicitChannel =
+    getSlackChannelId("today") || process.env.SLACK_DEFAULT_CHANNEL_ID?.trim();
   if (explicitChannel) return explicitChannel;
 
   const allowedUser = process.env.SLACK_ALLOWED_USER_ID?.trim();
@@ -59,7 +61,7 @@ export async function postSlackMessage(input: {
   const targetChannel = input.channel?.trim() || (await resolveDefaultChannel(client));
   if (!targetChannel) {
     console.warn(
-      "[slack] No target Slack channel configured (SLACK_DEFAULT_CHANNEL_ID or SLACK_ALLOWED_USER_ID)",
+      "[slack] No target Slack channel configured (SLACK_TODAY_CHANNEL_ID, SLACK_DEFAULT_CHANNEL_ID or SLACK_ALLOWED_USER_ID)",
     );
     return null;
   }

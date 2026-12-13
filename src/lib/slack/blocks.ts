@@ -10,8 +10,9 @@ export type SlackBlock = NonNullable<
 export function getAppBaseUrl(): string {
   const explicit = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
   if (explicit) return explicit;
-  const vercelUrl = process.env.VERCEL_URL?.trim().replace(/\/+$/, "");
-  if (vercelUrl) return vercelUrl.startsWith("http") ? vercelUrl : `https://${vercelUrl}`;
+  // Not VERCEL_URL: it is the per-deployment URL behind Deployment Protection; the production domain is stable.
+  const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim().replace(/\/+$/, "");
+  if (productionHost) return `https://${productionHost}`;
   return "http://localhost:3000";
 }
 

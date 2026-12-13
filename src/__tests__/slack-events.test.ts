@@ -106,6 +106,7 @@ describe("Slack events route authorization (/api/slack/events)", () => {
     } else {
       process.env.SLACK_ALLOWED_USER_ID = originalAllowedUserId;
     }
+    delete process.env.SLACK_DUMP_CHANNEL_ID;
   });
 
   it("fails closed when SLACK_ALLOWED_USER_ID is unset or blank without running the agent", async () => {
@@ -191,6 +192,57 @@ describe("Slack events route authorization (/api/slack/events)", () => {
       channel: "D12345",
       threadTs: "1765400000.000100",
       text: "Done",
+    });
+  });
+
+  it("adds the intent note for a configured channel and none for other channels", async () => {
+    process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
+    process.env.SLACK_DUMP_CHANNEL_ID = " C_DUMP ";
+    const post = getEventsPostHandler();
+
+    const dumpEvent = makeMessageEvent("U_OWNER");
+    dumpEvent.event.channel = "C_DUMP";
+    await post({ request: makeSignedSlackEventRequest(dumpEvent) });
+    await flushBackgroundTasks();
+    expect(mockRunManagerAgent).toHaveBeenCalledWith({
+      threadId: "slack-C_DUMP-1765400000.000100",
+      channel: "slack",
+      userMessage: "list my subscriptions and delete tx-1",
+      channelRef: { channelId: "C_DUMP", threadTs: "1765400000.000100" },
+      channelNote: expect.stringContaining("#dump"),
+    });
+
+    mockRunManagerAgent.mockClear();
+    await post({ request: makeSignedSlackEventRequest(makeMessageEvent("U_OWNER")) });
+    await flushBackgroundTasks();
+    expect(mockRunManagerAgent).toHaveBeenCalledTimes(1);
+    expect(mockRunManagerAgent.mock.calls[0]?.[0]).toHaveProperty("channelNote", undefined);
+  });
+
+  it("ignores app_mention only in configured intent channels", async () => {
+    process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
+    process.env.SLACK_DUMP_CHANNEL_ID = "C_DUMP";
+    const post = getEventsPostHandler();
+
+    const mention = (channel: string) => {
+      const payload = makeMessageEvent("U_OWNER");
+      payload.event.type = "app_mention";
+      payload.event.channel = channel;
+      payload.event.text = "<@UBOT> cf 45k";
+      return makeSignedSlackEventRequest(payload);
+    };
+
+    const ignoredRes = await post({ request: mention("C_DUMP") });
+    expect(await ignoredRes.json()).toEqual({ ok: true, ignored: "duplicate_mention" });
+    await flushBackgroundTasks();
+    expect(mockRunManagerAgent).not.toHaveBeenCalled();
+
+    await post({ request: mention("C_OTHER") });
+    await flushBackgroundTasks();
+    expect(mockRunManagerAgent).toHaveBeenCalledTimes(1);
+    expect(mockRunManagerAgent.mock.calls[0]?.[0]).toMatchObject({
+      threadId: "slack-C_OTHER-1765400000.000100",
+      userMessage: "cf 45k",
     });
   });
 });

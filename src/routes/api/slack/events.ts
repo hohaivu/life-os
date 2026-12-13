@@ -1,11 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import type { Prisma } from "@prisma/client";
 import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
-import { db } from "@/lib/db";
-import { runManagerAgent } from "@/lib/ai/agent";
-import { buildProposalCardBlocks } from "@/lib/slack/blocks";
-import { postSlackMessage } from "@/lib/slack/client";
+import { runSlackAgentTurn } from "@/lib/slack/agent-turn";
+import { slackChannelIntent } from "@/lib/slack/channels";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
 interface SlackEventObject {
@@ -95,54 +92,12 @@ export const Route = createFileRoute("/api/slack/events")({
           return ok({ ok: true });
         }
 
-        const threadId = `slack-${channelId}-${threadTs}`;
+        // In a channel with message.channels subscribed, an @mention also arrives as a `message` event.
+        if (event.type === "app_mention" && slackChannelIntent(channelId)) {
+          return ok({ ok: true, ignored: "duplicate_mention" });
+        }
 
-        runInBackground(async () => {
-          try {
-            const result = await runManagerAgent({
-              threadId,
-              channel: "slack",
-              userMessage: cleanedText,
-              channelRef: { channelId, threadTs },
-            });
-
-            await postSlackMessage({
-              channel: channelId,
-              threadTs,
-              text: result.reply,
-            });
-
-            for (const proposal of result.pendingActions) {
-              const blocks = buildProposalCardBlocks(proposal);
-              const posted = await postSlackMessage({
-                channel: channelId,
-                threadTs,
-                text: proposal.summary,
-                blocks,
-              });
-
-              if (posted?.ts) {
-                await db.pendingAction.update({
-                  where: { id: proposal.id },
-                  data: {
-                    channelRef: {
-                      channelId,
-                      messageTs: posted.ts,
-                      threadTs,
-                    } as Prisma.InputJsonValue,
-                  },
-                });
-              }
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : "Unexpected assistant error";
-            await postSlackMessage({
-              channel: channelId,
-              threadTs,
-              text: `⚠️ Xin lỗi, mình gặp sự cố khi xử lý yêu cầu này: ${msg}`,
-            }).catch(() => {});
-          }
-        });
+        runInBackground(() => runSlackAgentTurn({ channelId, threadTs, userMessage: cleanedText }));
 
         return ok({ ok: true });
       },
