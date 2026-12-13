@@ -8,6 +8,7 @@ interface StoredHabitLog {
   date: Date;
   value: number;
   note: string | null;
+  level: string;
   createdAt: Date;
 }
 
@@ -37,6 +38,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
       create: vi.fn(),
       delete: vi.fn(),
       deleteMany: vi.fn(),
+      updateMany: vi.fn(),
     },
   },
   mockRequireAuth: vi.fn(),
@@ -147,11 +149,12 @@ describe("Habit logs & preferences routes", () => {
     );
 
     mockDb.habitLog.findMany.mockImplementation(
-      async ({ where }: { where: { itemId: string; date?: { gte?: Date } } }) => {
+      async ({ where }: { where: { itemId: string; date?: { gte?: Date; lt?: Date } } }) => {
         return habitLogs
           .filter((l) => {
             if (l.itemId !== where.itemId) return false;
             if (where.date?.gte && l.date < where.date.gte) return false;
+            if (where.date?.lt && l.date >= where.date.lt) return false;
             return true;
           })
           .sort((a, b) => b.date.getTime() - a.date.getTime());
@@ -162,7 +165,13 @@ describe("Habit logs & preferences routes", () => {
       async ({
         data,
       }: {
-        data: { itemId: string; date: Date; value?: number; note?: string | null };
+        data: {
+          itemId: string;
+          date: Date;
+          value?: number;
+          note?: string | null;
+          level?: string;
+        };
       }) => {
         const created: StoredHabitLog = {
           id: `hlog-${++logSeq}`,
@@ -170,10 +179,27 @@ describe("Habit logs & preferences routes", () => {
           date: data.date,
           value: data.value ?? 1,
           note: data.note ?? null,
+          level: data.level ?? "normal",
           createdAt: new Date(),
         };
         habitLogs.push(created);
         return created;
+      },
+    );
+
+    mockDb.habitLog.updateMany.mockImplementation(
+      async ({
+        where,
+        data,
+      }: {
+        where: { itemId: string; date: { gte: Date; lt: Date } };
+        data: { level: string };
+      }) => {
+        const hits = habitLogs.filter(
+          (l) => l.itemId === where.itemId && l.date >= where.date.gte && l.date < where.date.lt,
+        );
+        for (const l of hits) l.level = data.level;
+        return { count: hits.length };
       },
     );
 
@@ -298,7 +324,7 @@ describe("Habit logs & preferences routes", () => {
       params: { id: "hab-2" },
     });
     expect(second.status).toBe(200);
-    expect(await second.json()).toEqual({ logged: false });
+    expect(await second.json()).toEqual({ logged: false, level: null });
     expect(habitLogs).toHaveLength(0);
 
     // Third POST recreates (1 row)
@@ -326,6 +352,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-06-30T23:59:59.999Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-06-30T23:59:59.999Z"),
       },
       {
@@ -334,6 +361,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T17:00:00.000Z"),
         value: 1,
         note: "legacy",
+        level: "normal",
         createdAt: new Date("2026-07-01T17:00:00.000Z"),
       },
       {
@@ -342,6 +370,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-02T00:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-02T00:00:00.000Z"),
       },
       {
@@ -350,6 +379,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T17:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-01T17:00:00.000Z"),
       },
     );
@@ -371,7 +401,7 @@ describe("Habit logs & preferences routes", () => {
       params: { id: "hab-legacy" },
     });
     expect(uncheckRes.status).toBe(200);
-    expect(await uncheckRes.json()).toEqual({ logged: false });
+    expect(await uncheckRes.json()).toEqual({ logged: false, level: null });
     expect(habitLogs.map((l) => l.id)).toEqual(["hlog-prev", "hlog-next", "hlog-other"]);
 
     // Re-checking writes the canonical UTC-midnight row
@@ -395,6 +425,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T00:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-01T00:00:00.000Z"),
       },
       {
@@ -403,6 +434,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T17:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-01T17:00:00.000Z"),
       },
     );
@@ -413,7 +445,7 @@ describe("Habit logs & preferences routes", () => {
       params: { id: "hab-dup-web" },
     });
     expect(dupWebRes.status).toBe(200);
-    expect(await dupWebRes.json()).toEqual({ logged: false });
+    expect(await dupWebRes.json()).toEqual({ logged: false, level: null });
     expect(habitLogs.filter((l) => l.itemId === "hab-dup-web")).toHaveLength(0);
 
     // Single AI toggleHabit also removes all rows for an already-duplicated key
@@ -424,6 +456,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T00:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-01T00:00:00.000Z"),
       },
       {
@@ -432,6 +465,7 @@ describe("Habit logs & preferences routes", () => {
         date: new Date("2026-07-01T17:00:00.000Z"),
         value: 1,
         note: null,
+        level: "normal",
         createdAt: new Date("2026-07-01T17:00:00.000Z"),
       },
     );
@@ -599,5 +633,49 @@ describe("Habit logs & preferences routes", () => {
       expect(serverBody.logged).toBe(true);
       expect(clientBody.log.date).toBe(serverBody.log.date);
     }
+  });
+
+  it("POST level: same level removes, other level switches in place, one row per day", async () => {
+    const { post } = getHabitLogsHandlers();
+    const send = async (body: Record<string, unknown>) => {
+      const res = await post({
+        request: jsonRequest("http://localhost/api/items/hab-lvl/habit-logs", "POST", {
+          date: "2026-07-01",
+          ...body,
+        }),
+        params: { id: "hab-lvl" },
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as { logged: boolean; level: string | null };
+    };
+
+    expect(await send({ level: "minimum" })).toMatchObject({ logged: true, level: "minimum" });
+    expect(habitLogs).toMatchObject([{ level: "minimum", value: 1 }]);
+    habitLogs[0]!.note = "kept";
+
+    expect(await send({ level: "normal" })).toMatchObject({ logged: true, level: "normal" });
+    expect(habitLogs).toHaveLength(1);
+    expect(habitLogs[0]).toMatchObject({ level: "normal", value: 1, note: "kept" });
+
+    // No level means "normal": same level as stored, so it unchecks
+    expect(await send({})).toEqual({ logged: false, level: null });
+    expect(habitLogs).toHaveLength(0);
+
+    expect(await send({})).toMatchObject({ logged: true, level: "normal" });
+    expect(await send({ level: "minimum" })).toMatchObject({ logged: true, level: "minimum" });
+    expect(await send({ level: "minimum" })).toEqual({ logged: false, level: null });
+    expect(habitLogs).toHaveLength(0);
+  });
+
+  it("POST rejects an unknown level with 400", async () => {
+    const { post } = getHabitLogsHandlers();
+    const res = await post({
+      request: jsonRequest("http://localhost/api/items/hab-lvl/habit-logs", "POST", {
+        level: "partial",
+      }),
+      params: { id: "hab-lvl" },
+    });
+    expect(res.status).toBe(400);
+    expect(habitLogs).toHaveLength(0);
   });
 });

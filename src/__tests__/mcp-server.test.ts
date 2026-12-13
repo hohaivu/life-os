@@ -3744,6 +3744,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           title: "Morning walk",
           doneToday: true,
           consistency7d: 14,
+          minLabel: null,
         },
       ]);
 

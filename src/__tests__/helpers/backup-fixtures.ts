@@ -172,7 +172,15 @@ export function makeFullDatabaseSnapshot() {
     ],
     reviewItem: [{ reviewId: "rev-1", itemId: "item-1", note: "Paid on time" }],
     habitLog: [
-      { id: "hlog-1", itemId: "item-2", date: t1, value: 1, note: "Logged dinner", createdAt: t1 },
+      {
+        id: "hlog-1",
+        itemId: "item-2",
+        date: t1,
+        value: 1,
+        note: "Logged dinner",
+        level: "minimum",
+        createdAt: t1,
+      },
     ],
     reminder: [
       {
