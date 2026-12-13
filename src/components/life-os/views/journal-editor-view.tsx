@@ -1,18 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  useItem,
-  useCreateItem,
-  useUpdateItem,
-  useDeleteItem,
-  useItems,
-  useDomains,
-} from "@/lib/hooks";
+import { useItem, useCreateItem, useUpdateItem, useDeleteItem, useDomains } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -31,7 +23,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Progress } from "@/components/ui/progress";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
 import { getErrorMessage, parseJsonObject } from "@/lib/api";
@@ -42,18 +33,6 @@ import ReactMarkdown from "react-markdown";
 import { RichTextEditor } from "../rich-text-editor";
 
 const ACCENT = "#a78bfa";
-const DEFAULT_DAILY_GOAL = 500;
-const GOAL_STORAGE_KEY = "lifeos-daily-writing-goal";
-
-function getWritingGoal(): number {
-  if (typeof window === "undefined") return DEFAULT_DAILY_GOAL;
-  try {
-    const stored = localStorage.getItem(GOAL_STORAGE_KEY);
-    return stored ? parseInt(stored, 10) || DEFAULT_DAILY_GOAL : DEFAULT_DAILY_GOAL;
-  } catch {
-    return DEFAULT_DAILY_GOAL;
-  }
-}
 
 /** Compute rich text statistics from markdown content */
 function computeStats(content: string) {
@@ -73,7 +52,7 @@ function computeStats(content: string) {
 }
 
 export function JournalEditorView() {
-  const { journalEditId, setView, openItemDetail } = useLifeOS();
+  const { journalEditId, setView } = useLifeOS();
   const { data: existingItem, isLoading } = useItem(journalEditId);
   const create = useCreateItem();
   const update = useUpdateItem();
@@ -88,22 +67,9 @@ export function JournalEditorView() {
   const [showPreview, setShowPreview] = useState(false);
   const [saved, setSaved] = useState(false);
   const [lastKey, setLastKey] = useState("");
-  const [dailyGoal, setDailyGoal] = useState(getWritingGoal);
-  const [showGoalInput, setShowGoalInput] = useState(false);
-  const [goalInput, setGoalInput] = useState(() => String(getWritingGoal()));
 
   const domains = domData?.domains || [];
   const lifeDomain = domains.find((d) => d.key === "life");
-
-  const handleGoalSave = useCallback(() => {
-    const val = parseInt(goalInput, 10);
-    if (val > 0) {
-      setDailyGoal(val);
-      localStorage.setItem(GOAL_STORAGE_KEY, String(val));
-      notify.success(`Daily goal set to ${val} words`);
-    }
-    setShowGoalInput(false);
-  }, [goalInput]);
 
   // Load existing item or initialize new
   const loadKey = journalEditId ? (existingItem ? `edit:${existingItem.id}` : "loading") : "new";
@@ -158,8 +124,6 @@ export function JournalEditorView() {
   }
 
   const stats = computeStats(content);
-  const goalProgress = Math.min(100, Math.round((stats.words / dailyGoal) * 100));
-  const goalReached = stats.words >= dailyGoal;
 
   async function save() {
     if (!title.trim()) {
@@ -387,95 +351,28 @@ export function JournalEditorView() {
           )}
         </div>
 
-        {/* Live word count + writing goal bar */}
+        {/* Domain + live stats */}
         <div className="border-t border-border/40 bg-muted/20 px-5 py-3">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Domain
-              </span>
-              <Select
-                value={resolvedDomainId || "none"}
-                onValueChange={(v) => setDomainId(v === "none" ? "" : v)}
-              >
-                <SelectTrigger className="h-7 w-36 text-xs">
-                  <SelectValue placeholder="None" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {domains.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Live word count with goal progress */}
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2">
-                {showGoalInput ? (
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      value={goalInput}
-                      onChange={(e) => setGoalInput(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && handleGoalSave()}
-                      className="h-6 w-16 rounded border border-border bg-background px-2 text-[10px] outline-none"
-                      min={1}
-                      autoFocus
-                    />
-                    <span className="text-[10px] text-muted-foreground">words</span>
-                    <button
-                      onClick={handleGoalSave}
-                      className="text-[10px] text-violet-500 hover:underline"
-                    >
-                      Set
-                    </button>
-                    <button
-                      onClick={() => setShowGoalInput(false)}
-                      className="text-[10px] text-muted-foreground hover:underline"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setShowGoalInput(true)}
-                    className="group flex items-center gap-1.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
-                    title="Click to change daily writing goal"
-                  >
-                    <Icon name="Target" className="h-3 w-3" />
-                    <span>{dailyGoal} word goal</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Goal progress bar */}
-              <div className="flex items-center gap-2">
-                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-muted">
-                  <motion.div
-                    className={cn(
-                      "h-full rounded-full",
-                      goalReached ? "bg-emerald-500" : "bg-violet-500",
-                    )}
-                    initial={{ width: 0 }}
-                    animate={{ width: `${goalProgress}%` }}
-                    transition={{ duration: 0.3, ease: "easeOut" }}
-                  />
-                </div>
-                <span
-                  className={cn(
-                    "text-[10px] font-medium",
-                    goalReached ? "text-emerald-500" : "text-muted-foreground",
-                  )}
-                >
-                  {stats.words}/{dailyGoal}
-                </span>
-                {goalReached && <Icon name="CheckCircle2" className="h-3 w-3 text-emerald-500" />}
-              </div>
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              Domain
+            </span>
+            <Select
+              value={resolvedDomainId || "none"}
+              onValueChange={(v) => setDomainId(v === "none" ? "" : v)}
+            >
+              <SelectTrigger className="h-7 w-36 text-xs">
+                <SelectValue placeholder="None" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                {domains.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Detailed stats row */}
