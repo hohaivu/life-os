@@ -76,6 +76,7 @@ export const Route = createFileRoute("/api/finance/transactions/")({
             occurredAt,
             accountId: normalizedAccountId,
             projectId: normalizedProjectId,
+            source: "manual",
           },
           include: FINANCE_TX_ACCOUNT_INCLUDE,
         });

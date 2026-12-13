@@ -128,6 +128,16 @@ export const Route = createFileRoute("/api/slack/interactions")({
                 continue;
               }
 
+              if (prefix === "tx_undo" && arg) {
+                const { count } = await db.financeTransaction.deleteMany({ where: { id: arg } });
+                await replyInThread(
+                  count === 1
+                    ? "Đã hoàn tác giao dịch này."
+                    : "Giao dịch này đã được xoá trước đó.",
+                );
+                continue;
+              }
+
               if (prefix === "task_slip" && arg) {
                 const item = await db.item.findUnique({ where: { id: arg } });
                 if (!item) continue;

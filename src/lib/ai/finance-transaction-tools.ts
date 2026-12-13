@@ -1,6 +1,7 @@
 import type { FinanceTransaction, Prisma } from "@prisma/client";
 import { tool } from "ai";
 import { z } from "zod";
+import { parseVietnameseAmount } from "@/lib/currency";
 import { db } from "@/lib/db";
 import {
   MAX_FINANCE_DECIMAL_AMOUNT,
@@ -27,9 +28,26 @@ const LOG_FINANCE_TRANSACTION_KIND_ENUM = financeTransactionKindEnum([
   "transfer",
 ]);
 
+export type LoggedTransaction = {
+  id: string;
+  kind: string;
+  amount: number;
+  currency: string;
+  category: string;
+};
+
 export interface BuildFinanceTransactionToolsOptions {
   defaultCurrency: "VND" | "USD";
   timezone: string;
+  /** buildManagerTools source: "web", "slack" or "mcp". */
+  source: string;
+  /** Collects every row logFinanceTransaction creates in this run. */
+  loggedTransactions?: LoggedTransaction[];
+}
+
+/** Map the tool caller to FinanceTransaction.source. */
+export function transactionSourceFor(toolSource: string): string {
+  return toolSource === "slack" || toolSource === "mcp" ? toolSource : "chat";
 }
 
 function serializeToolTransaction(
@@ -65,7 +83,7 @@ function validateTransactionAmount(amount: number): void {
  * Build AI/MCP tools for creating, updating, and deleting ordinary FinanceTransaction rows.
  */
 export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsOptions) {
-  const { defaultCurrency, timezone } = opts;
+  const { defaultCurrency, timezone, source, loggedTransactions } = opts;
 
   return {
     logFinanceTransaction: tool({
@@ -73,7 +91,19 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category. For a shared bill, ask once 'Bạn trả phần mình hay ứng cả bàn?' first: if paying only your share, log your share; if fronting the whole table, log the full amount with note 'ứng cả bàn'. When friends repay later, prefer manageFinanceTransaction with action 'repay' (repayments arriving after balanceAsOf for bills dated at or before balanceAsOf count as income; repayments for bills dated after balanceAsOf lower the original expense without creating income).",
       inputSchema: z.object({
         kind: LOG_FINANCE_TRANSACTION_KIND_ENUM,
-        amount: z.number().positive(),
+        amount: z
+          .number()
+          .positive()
+          .optional()
+          .describe("A computed number, e.g. one person's share. Send this or amountText."),
+        amountText: z
+          .string()
+          .min(1)
+          .max(40)
+          .optional()
+          .describe(
+            "The amount exactly as the owner typed it, e.g. 45k, 1tr2 (VND only). Send this or amount.",
+          ),
         currency: FINANCE_CURRENCY_ENUM.optional(),
         category: z.string().min(1).max(80),
         note: z.string().max(500).optional(),
@@ -84,6 +114,27 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       }),
       execute: async (args) => {
         const currency = args.currency ?? defaultCurrency;
+        if ((args.amount === undefined) === (args.amountText === undefined)) {
+          return { logged: false, error: "Send exactly one of 'amount' or 'amountText'." };
+        }
+        let amount = args.amount ?? 0;
+        if (args.amountText !== undefined) {
+          // shortcut: parser is VND-only; the model passes a numeric amount for other currencies.
+          if (currency !== "VND") {
+            return { logged: false, error: "'amountText' works only for VND; send 'amount'." };
+          }
+          const parsed = parseVietnameseAmount(args.amountText);
+          if (parsed.confidence === "confirm") {
+            return {
+              logged: false,
+              needsConfirmation: true,
+              amountText: args.amountText,
+              suggestedAmount: parsed.amount,
+            };
+          }
+          amount = parsed.amount;
+        }
+        validateTransactionAmount(amount);
         const category = args.category.trim();
         const occurredAt = args.occurredAt ? new Date(args.occurredAt) : new Date();
         const safeDate = Number.isNaN(occurredAt.getTime()) ? new Date() : occurredAt;
@@ -91,7 +142,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         const tx = await db.financeTransaction.create({
           data: {
             kind: args.kind,
-            amount: args.amount,
+            amount,
             currency,
             category,
             note: args.note ?? null,
@@ -99,7 +150,15 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
             accountId: args.accountId ?? null,
             projectId: args.projectId ?? null,
             recurringRule: args.recurringRule ?? null,
+            source: transactionSourceFor(source),
           },
+        });
+        loggedTransactions?.push({
+          id: tx.id,
+          kind: tx.kind,
+          amount: Number(tx.amount),
+          currency: tx.currency,
+          category: tx.category,
         });
 
         const normalizedCategory = normalizeFinanceCategory(category);

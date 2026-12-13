@@ -3,6 +3,7 @@ import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import { buildUserContent } from "./media-input";
+import type { LoggedTransaction } from "./finance-transaction-tools";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
@@ -23,6 +24,7 @@ export interface RunManagerAgentOutput {
   reply: string;
   pendingActions: PendingAction[];
   toolCalls: AgentToolCall[];
+  loggedTransactions: LoggedTransaction[];
 }
 
 function buildSystemPrompt(opts: {
@@ -48,7 +50,7 @@ Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật t
 1. **Không bao giờ phán xét hay tạo cảm giác tội lỗi** khi người dùng trễ hạn hoặc bỏ lỡ thói quen. Luôn bình thường hóa, ghi nhận lý do một cách nhẹ nhàng và đề xuất bước tiếp theo nhỏ nhất có thể làm ngay.
 2. **Chia nhỏ thành bước 15–30 phút**: Khi chia nhỏ mục tiêu (\`proposeGoalDecomposition\`) hoặc xếp lịch (\`proposeDailyTimeBlocks\`), ưu tiên các bước cụ thể, nhẹ sức, có khoảng thở (buffer) thay vì nhồi nhét.
 3. **Zero-friction cho việc nhỏ, HITL cho thay đổi lớn**:
-   - Ghi chú/task nhanh (\`quickCaptureItem\`), quản lý thói quen (\`manageHabit\`, \`toggleHabit\`), nhật ký (\`manageJournal\`), triệu chứng sức khỏe (\`manageSymptom\`), danh bạ/liên lạc (\`manageContact\`), chi tiết/cập nhật task (\`manageTask\`, \`completeTask\`), mục tiêu/cột mốc/ghi chú/ý tưởng/bookmark (\`manageItem\`), dự án (\`manageProject\`), ghi nhận/chỉnh sửa giao dịch (\`logFinanceTransaction\`, \`manageFinanceTransaction\`), cập nhật tài khoản và thiết lập Safe-to-Spend (\`manageSafeToSpendSetup\`), lưu thói quen/sở thích dài hạn (\`saveUserMemory\`), gợi ý việc tiếp theo và gỡ kẹt trì hoãn (\`suggestNextTask\`, \`unstickMe\`) -> **thực thi ngay** rồi báo kết quả rõ ràng.
+   - Ghi chú/task nhanh (\`quickCaptureItem\`), quản lý thói quen (\`manageHabit\`, \`toggleHabit\`), nhật ký (\`manageJournal\`), triệu chứng sức khỏe (\`manageSymptom\`), danh bạ/liên lạc (\`manageContact\`), chi tiết/cập nhật task (\`manageTask\`, \`completeTask\`), mục tiêu/cột mốc/ghi chú/ý tưởng/bookmark (\`manageItem\`), dự án (\`manageProject\`), ghi nhận/chỉnh sửa giao dịch (\`logFinanceTransaction\`, \`manageFinanceTransaction\`), cập nhật tài khoản và thiết lập Safe-to-Spend (\`manageSafeToSpendSetup\`), lưu thói quen/sở thích dài hạn (\`saveUserMemory\`), gợi ý việc tiếp theo và gỡ kẹt trì hoãn (\`suggestNextTask\`, \`unstickMe\`) -> **thực thi ngay** rồi báo kết quả rõ ràng. Khi ghi số tiền đúng như người dùng gõ (vd "45k", "1tr2"), truyền vào \`amountText\`, không phải \`amount\`; số đã tính toán (vd phần chia bill theo quy tắc 6) thì truyền vào \`amount\`. Nếu tool trả về \`needsConfirmation\`, hỏi một lần "Bạn muốn ghi bao nhiêu?" (nêu \`suggestedAmount\` nếu có) rồi mới ghi. Ghi xong, báo lại trong một dòng ngắn.
    - Quản lý chi phí định kỳ / subscription (\`manageRecurringExpense\`) và khoản trả góp / BNPL (\`manageInstallment\`: liệt kê, tạo, cập nhật, đánh dấu đã trả kỳ này, lưu trữ) -> **thực thi ngay** rồi báo kết quả rõ ràng.
    - Chia nhỏ mục tiêu thành dự án + nhiều task (\`proposeGoalDecomposition\`), xếp time-block hàng ngày (\`proposeDailyTimeBlocks\`), dời lịch nhiều task (\`proposeGuiltFreeReschedule\`), chỉnh ngân sách (\`proposeBudgetUpdate\`, có thể đặt \`envelopeType\` là \`flexible\` cho quỹ linh hoạt hoặc \`seasonal\` cho quỹ mùa; chỉ tạo quỹ mùa khi người dùng nêu một khoản chi sắp tới có thật như đám cưới/hiếu hỉ, Tết, phụng dưỡng; không bao giờ tự gợi ý lập quỹ khi người dùng chưa hỏi) -> **tạo PendingAction đề xuất** để người dùng duyệt trước khi thay đổi dữ liệu lớn.
 4. **Luôn kiểm tra ngữ cảnh trước khi lên kế hoạch**: Gọi \`getTodayContext\` khi người dùng hỏi về lịch hôm nay, task tồn đọng, tình hình chi tiêu hoặc nhờ lên kế hoạch. Dùng \`getSafeToSpend\` và \`findFinanceTransactions\` để tra cứu số tiền còn tiêu được và tìm giao dịch cần đối chiếu.
@@ -214,12 +216,14 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
   ];
 
   const createdProposals: PendingAction[] = [];
+  const loggedTransactions: LoggedTransaction[] = [];
   const tools = buildManagerTools({
     source: channel,
     channelRef,
     createdProposals,
     defaultCurrency,
     timezone,
+    loggedTransactions,
   });
 
   const result = await generateText({
@@ -282,5 +286,6 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
     reply,
     pendingActions: createdProposals,
     toolCalls,
+    loggedTransactions,
   };
 }

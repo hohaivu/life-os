@@ -91,6 +91,7 @@ describe("Slack events route authorization (/api/slack/events)", () => {
       reply: "Done",
       pendingActions: [],
       toolCalls: [],
+      loggedTransactions: [],
     });
     mockPostSlackMessage.mockResolvedValue({ ok: true, ts: "1765400001.000200" });
   });
@@ -202,6 +203,7 @@ describe("Slack events route authorization (/api/slack/events)", () => {
       reply: "Done",
       pendingActions: [{ id: "pa-1", actionType: "reschedule", summary: "Dời việc", payload: {} }],
       toolCalls: [],
+      loggedTransactions: [],
     });
     const post = getEventsPostHandler();
 
@@ -226,6 +228,40 @@ describe("Slack events route authorization (/api/slack/events)", () => {
         },
       },
     });
+  });
+
+  it("posts one undo message per run with a neutral Hoàn tác button per logged transaction", async () => {
+    process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
+    mockRunManagerAgent.mockResolvedValue({
+      reply: "Đã ghi cà phê 45.000 ₫",
+      pendingActions: [],
+      toolCalls: [],
+      loggedTransactions: [
+        { id: "tx-1", kind: "expense", amount: 45000, currency: "VND", category: "Cà phê" },
+        { id: "tx-2", kind: "expense", amount: 300000, currency: "VND", category: "Ăn uống" },
+      ],
+    });
+    const post = getEventsPostHandler();
+
+    await post({ request: makeSignedSlackEventRequest(makeMessageEvent("U_OWNER")) });
+    await flushBackgroundTasks();
+
+    expect(mockPostSlackMessage).toHaveBeenCalledTimes(2);
+    const undo = mockPostSlackMessage.mock.calls[1]?.[0];
+    expect(undo).toMatchObject({
+      channel: "D12345",
+      threadTs: "1765400000.000100",
+      text: "Đã ghi 2 giao dịch",
+    });
+    const buttons = undo.blocks.map((b: { accessory: Record<string, unknown> }) => b.accessory);
+    expect(buttons.map((b: Record<string, unknown>) => b.action_id)).toEqual([
+      "tx_undo:tx-1",
+      "tx_undo:tx-2",
+    ]);
+    for (const b of buttons) {
+      expect(b).not.toHaveProperty("style");
+      expect(b).toMatchObject({ text: { text: "Hoàn tác" } });
+    }
   });
 
   it("adds the intent note for a configured channel and none for other channels", async () => {

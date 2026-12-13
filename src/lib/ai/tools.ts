@@ -24,7 +24,10 @@ import {
   PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
-import { buildFinanceTransactionTools } from "./finance-transaction-tools";
+import {
+  buildFinanceTransactionTools,
+  type LoggedTransaction,
+} from "./finance-transaction-tools";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
@@ -44,10 +47,12 @@ export interface BuildManagerToolsOptions {
   createdProposals: PendingAction[];
   defaultCurrency: "VND" | "USD";
   timezone: string;
+  loggedTransactions?: LoggedTransaction[];
 }
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
-  const { source, channelRef, createdProposals, defaultCurrency, timezone } = opts;
+  const { source, channelRef, createdProposals, defaultCurrency, timezone, loggedTransactions } =
+    opts;
 
   async function recordProposal<T extends Record<string, unknown> = Record<string, never>>(
     actionType: string,
@@ -395,7 +400,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       },
     }),
 
-    ...buildFinanceTransactionTools({ defaultCurrency, timezone }),
+    ...buildFinanceTransactionTools({ defaultCurrency, timezone, source, loggedTransactions }),
 
     ...buildFinanceTools({ defaultCurrency }),
 

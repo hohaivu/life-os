@@ -5,6 +5,7 @@ import { buildProposalCardBlocks } from "./blocks";
 import { prepareSlackMediaInput } from "./files";
 import { SLACK_INTENT_NOTES, slackChannelIntent } from "./channels";
 import { postSlackMessage } from "./client";
+import { postTransactionUndo } from "./transaction-undo";
 
 // Posts the approve/reject card in the thread and records its message ts so the card can be updated on resolve.
 export async function postProposalCard(
@@ -57,6 +58,7 @@ export async function runSlackAgentTurn(input: {
     for (const proposal of result.pendingActions) {
       await postProposalCard(proposal, channelId, threadTs);
     }
+    await postTransactionUndo({ channel: channelId, threadTs, transactions: result.loggedTransactions });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unexpected assistant error";
     await postSlackMessage({
