@@ -51,24 +51,38 @@ describe("recallLearning", () => {
     });
   });
 
-  it("returns the fixed question and trimmed takeaways capped at 280 chars", async () => {
-    mockDb.item.findMany.mockResolvedValue([
+  it("returns the fixed question and at most 3 trimmed takeaways capped at 280 chars", async () => {
+    // Fake honours `take` like Prisma does.
+    const rowsFor = (rows: unknown[]) =>
+      mockDb.item.findMany.mockImplementationOnce(async ({ take }: { take: number }) =>
+        rows.slice(0, take),
+      );
+    rowsFor([
       { id: "n1", title: "Long", type: "note", content: `  ${"a".repeat(400)}  ` },
-      { id: "b1", title: "Book", type: "bookmark", content: "  Neo giá cao trước  " },
       { id: "n2", title: "Blank", type: "note", content: "   " },
       { id: "n3", title: "Null", type: "note", content: null },
     ]);
-
-    const result = await runRecall("lương");
-
-    expect(result).toEqual({
+    expect(await runRecall("lương")).toEqual({
       question: QUESTION,
       notes: [
         { id: "n1", title: "Long", type: "note", takeaway: "a".repeat(280) },
-        { id: "b1", title: "Book", type: "bookmark", takeaway: "Neo giá cao trước" },
         { id: "n2", title: "Blank", type: "note", takeaway: null },
         { id: "n3", title: "Null", type: "note", takeaway: null },
       ],
+    });
+
+    rowsFor(
+      Array.from({ length: 5 }, (_, i) => ({
+        id: `b${i}`,
+        title: "Book",
+        type: "bookmark",
+        content: "  Neo giá cao trước  ",
+      })),
+    );
+    const book = { title: "Book", type: "bookmark", takeaway: "Neo giá cao trước" };
+    expect(await runRecall("lương")).toEqual({
+      question: QUESTION,
+      notes: [0, 1, 2].map((i) => ({ id: `b${i}`, ...book })),
     });
   });
 
