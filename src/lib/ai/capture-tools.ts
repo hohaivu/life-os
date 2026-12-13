@@ -4,7 +4,6 @@ import type { Prisma } from "@prisma/client";
 import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { parseVietnameseAmount } from "@/lib/currency";
 import { db } from "@/lib/db";
-import { recordCheckIn } from "@/lib/services/check-ins";
 import { logHabitForDayKey, requireCanonicalDomainId } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
 import { logFrictionlessOutputSchema, triageChaosOutputSchema } from "./output-schemas/core";
@@ -13,6 +12,25 @@ type TriageChaosOutput = z.infer<typeof triageChaosOutputSchema>;
 type LogFrictionlessOutput = z.infer<typeof logFrictionlessOutputSchema>;
 
 const DEFAULT_EXPENSE_CATEGORY = "Khác";
+
+/** Saves captured text as an inbox item at commitment "idea", so a capture never commits the user. */
+function createInboxIdea(
+  tx: Prisma.TransactionClient,
+  entry: { type: "task" | "idea" | "note"; text: string; content?: string },
+  domainId: string,
+) {
+  return tx.item.create({
+    data: {
+      type: entry.type,
+      status: "inbox",
+      commitment: "idea",
+      title: entry.text.slice(0, 200),
+      // Keep the full text when the title is cut.
+      content: entry.content ?? (entry.text.length > 200 ? entry.text : null),
+      domainId,
+    },
+  });
+}
 
 /**
  * Logs a `sure` Vietnamese amount as a VND expense; any other amount is saved as an inbox idea
@@ -45,16 +63,11 @@ async function saveExpenseOrConfirm(
     });
     return { transaction: { id: created.id, amount: parsed.amount, currency: "VND", category } };
   }
-  const created = await tx.item.create({
-    data: {
-      type: "idea",
-      status: "inbox",
-      commitment: "idea",
-      title: entry.text.slice(0, 200),
-      content: `Số tiền cần xác nhận: ${amountText}`,
-      domainId,
-    },
-  });
+  const created = await createInboxIdea(
+    tx,
+    { type: "idea", text: entry.text, content: `Số tiền cần xác nhận: ${amountText}` },
+    domainId,
+  );
   return {
     item: { id: created.id, kind: "idea", title: created.title },
     needsConfirm: { itemId: created.id, text: entry.text, amountText, guess: parsed.amount },
@@ -139,17 +152,7 @@ export function buildCaptureTools({ timezone }: { timezone: string }) {
                       domainId,
                     },
                   })
-                : await tx.item.create({
-                    data: {
-                      type: entry.kind,
-                      status: "inbox",
-                      commitment: "idea",
-                      title: entry.text.slice(0, 200),
-                      // Keep the full text when the title is cut.
-                      content: entry.text.length > 200 ? entry.text : null,
-                      domainId,
-                    },
-                  });
+                : await createInboxIdea(tx, { type: entry.kind, text: entry.text }, domainId);
             out.items.push({ id: created.id, kind: entry.kind, title: created.title });
           }
           return out;
@@ -241,7 +244,9 @@ export function buildCaptureTools({ timezone }: { timezone: string }) {
             noteItemId: null,
           };
           if (input.energy !== undefined) {
-            const row = await recordCheckIn({ energy: input.energy, valence: input.valence }, tx);
+            const row = await tx.checkIn.create({
+              data: { energy: input.energy, valence: input.valence ?? null },
+            });
             out.checkIn = { id: row.id, energy: row.energy, valence: row.valence };
           }
           for (const habit of habits) {
@@ -265,16 +270,7 @@ export function buildCaptureTools({ timezone }: { timezone: string }) {
             else out.needsConfirm.push(saved.needsConfirm);
           }
           if (input.note) {
-            const created = await tx.item.create({
-              data: {
-                type: "note",
-                status: "inbox",
-                commitment: "idea",
-                title: input.note.slice(0, 200),
-                content: input.note.length > 200 ? input.note : null,
-                domainId,
-              },
-            });
+            const created = await createInboxIdea(tx, { type: "note", text: input.note }, domainId);
             out.noteItemId = created.id;
           }
           return out;
