@@ -235,7 +235,7 @@ The user chooses the timezone in Settings, in the Appearance and Notifications c
 
 - `src/lib/ai/timezone.ts:17-18`: a saved timezone that is invalid falls back to `Asia/Ho_Chi_Minh`. It skips the `USER_TIMEZONE` value. The skip looks wrong because the environment value is the next candidate in the documented order.
 - `src/lib/ai/tools.ts:379`: `toggleHabit` uses today for a `date` that does not match the format. It returns no error. The Web route returns 400 for the same input.
-- `src/lib/services/life.ts:496-507`: `serializeHabit` uses the instant `now` as the anchor when `habitLogs` is set and `timezone` is absent. No caller in this code passes that combination.
+- `src/lib/services/life.ts`, `serializeHabit`: the function uses the instant `now` as the anchor when `habitLogs` is set and `timezone` is absent. No caller in this code passes that combination.
 - `src/store/life-os.ts:146`: until the shell loads preferences, the store uses the browser timezone. The Dashboard and the item detail sheet show that day until then. Toggle requests omit `date`, so the server still chooses the day.
 - `src/routes/api/cron/$job.ts:310-313`: the weekly Slack habit consistency passes the instant `now` and reads a rolling range. It does not use the anchor or the fetch window of this domain. The day rule does not cover it.
 - `src/routes/api/items/$id/habit-logs.ts:31-59` and `src/lib/ai/tools.ts:375-398`: neither path checks that the item has type `habit`. A HabitLog row can attach to any item.
