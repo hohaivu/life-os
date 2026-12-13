@@ -1013,6 +1013,7 @@ export function buildLifeTools(opts: { timezone: string }) {
           updateData,
           normalizeObligationFields(
             {
+              status: args.status,
               commitment: args.commitment,
               hardDeadline: args.hardDeadline,
               promisedTo: args.promisedTo,

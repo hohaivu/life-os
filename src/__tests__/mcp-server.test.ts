@@ -4989,6 +4989,206 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       });
     });
 
+    it("quickCaptureItem and manageTask promote idea to commit on status=active without explicit commitment", async () => {
+      const activeDefaultRes = await POST(
+        makeJsonRpcPost({
+          id: 962,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Send invoice",
+              domainKey: "work",
+              status: "active",
+            },
+          },
+        }),
+      );
+      const activeDefaultJson = await activeDefaultRes.json();
+      expect(activeDefaultJson.result.isError).not.toBe(true);
+      const activeDefaultBody = JSON.parse(activeDefaultJson.result.content[0].text);
+      expect(activeDefaultBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Send invoice",
+          status: "active",
+          commitment: "commit",
+        },
+      });
+      expect(store.items.get(activeDefaultBody.item.id)).toMatchObject({
+        status: "active",
+        commitment: "commit",
+      });
+
+      const activePromisedRes = await POST(
+        makeJsonRpcPost({
+          id: 963,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Promised active task",
+              domainKey: "work",
+              status: "active",
+              hardDeadline: true,
+              promisedTo: "  An  ",
+            },
+          },
+        }),
+      );
+      const activePromisedJson = await activePromisedRes.json();
+      expect(activePromisedJson.result.isError).not.toBe(true);
+      const activePromisedBody = JSON.parse(activePromisedJson.result.content[0].text);
+      expect(activePromisedBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Promised active task",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: true,
+          promisedTo: "An",
+        },
+      });
+
+      const explicitIdeaRes = await POST(
+        makeJsonRpcPost({
+          id: 964,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Active explicit idea",
+              domainKey: "growth",
+              status: "active",
+              commitment: "idea",
+              hardDeadline: true,
+              promisedTo: "Minh",
+            },
+          },
+        }),
+      );
+      const explicitIdeaJson = await explicitIdeaRes.json();
+      expect(explicitIdeaJson.result.isError).not.toBe(true);
+      const explicitIdeaBody = JSON.parse(explicitIdeaJson.result.content[0].text);
+      expect(explicitIdeaBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Active explicit idea",
+          status: "active",
+          commitment: "idea",
+          hardDeadline: false,
+          promisedTo: null,
+        },
+      });
+
+      const explicitWantRes = await POST(
+        makeJsonRpcPost({
+          id: 965,
+          method: "tools/call",
+          params: {
+            name: "quickCaptureItem",
+            arguments: {
+              title: "Active explicit want",
+              domainKey: "growth",
+              status: "active",
+              commitment: "want",
+            },
+          },
+        }),
+      );
+      const explicitWantJson = await explicitWantRes.json();
+      expect(explicitWantJson.result.isError).not.toBe(true);
+      const explicitWantBody = JSON.parse(explicitWantJson.result.content[0].text);
+      expect(explicitWantBody).toMatchObject({
+        captured: true,
+        item: {
+          title: "Active explicit want",
+          status: "active",
+          commitment: "want",
+        },
+      });
+
+      await mockDb.item.create({
+        data: {
+          id: "inbox-idea-1",
+          type: "task",
+          title: "Inbox idea to activate",
+          domainId: "dom-work",
+          status: "inbox",
+          commitment: "idea",
+        },
+      });
+      await mockDb.item.create({
+        data: {
+          id: "inbox-idea-2",
+          type: "task",
+          title: "Inbox idea kept explicit",
+          domainId: "dom-work",
+          status: "inbox",
+          commitment: "idea",
+        },
+      });
+
+      const activateTaskRes = await POST(
+        makeJsonRpcPost({
+          id: 966,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "inbox-idea-1",
+              status: "active",
+            },
+          },
+        }),
+      );
+      const activateTaskJson = await activateTaskRes.json();
+      expect(activateTaskJson.result.isError).not.toBe(true);
+      expect(JSON.parse(activateTaskJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        task: {
+          id: "inbox-idea-1",
+          status: "active",
+          commitment: "commit",
+        },
+      });
+      expect(store.items.get("inbox-idea-1")).toMatchObject({
+        status: "active",
+        commitment: "commit",
+      });
+
+      const keepIdeaTaskRes = await POST(
+        makeJsonRpcPost({
+          id: 967,
+          method: "tools/call",
+          params: {
+            name: "manageTask",
+            arguments: {
+              action: "update",
+              taskId: "inbox-idea-2",
+              status: "active",
+              commitment: "idea",
+            },
+          },
+        }),
+      );
+      const keepIdeaTaskJson = await keepIdeaTaskRes.json();
+      expect(keepIdeaTaskJson.result.isError).not.toBe(true);
+      expect(JSON.parse(keepIdeaTaskJson.result.content[0].text)).toMatchObject({
+        action: "update",
+        task: {
+          id: "inbox-idea-2",
+          status: "active",
+          commitment: "idea",
+        },
+      });
+      expect(store.items.get("inbox-idea-2")).toMatchObject({
+        status: "active",
+        commitment: "idea",
+      });
+    });
+
     it("manageTask enforces ask-first guard on hardDeadline/promisedTo without writing, allows confirmed edits, and leaves soft tasks unchanged", async () => {
       const initialDue = new Date("2026-12-15T10:00:00.000Z");
       const initialScheduled = new Date("2026-12-14T09:00:00.000Z");

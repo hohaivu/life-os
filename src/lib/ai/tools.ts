@@ -304,7 +304,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     quickCaptureItem: tool({
       description:
-        "Immediately capture a single task, note, idea, or goal into Life OS under one of the 4 canonical domains (life, work, growth, finance). Defaults to commitment 'idea' (status 'inbox'); only set commitment to 'commit' or 'scheduled' when the user explicitly commits.",
+        "Immediately capture a single task, note, idea, or goal into Life OS under one of the 4 canonical domains (life, work, growth, finance). Defaults to commitment 'idea' (status 'inbox'), or 'commit' when status is 'active' and commitment is omitted; explicit commitment values are always kept.",
       inputSchema: z.object({
         title: z.string().min(1).max(500),
         domainKey: CANONICAL_DOMAIN_ENUM,
@@ -312,11 +312,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .enum(["task", "note", "idea", "goal", "habit", "event", "journal"])
           .optional()
           .default("task"),
-        commitment: COMMITMENT_ENUM.optional()
-          .default("idea")
-          .describe(
-            "Commitment state; defaults to 'idea' unless the user explicitly commits ('commit' or 'scheduled')",
-          ),
+        commitment: COMMITMENT_ENUM.optional().describe(
+          "Commitment state; defaults to 'idea' (or 'commit' when status is 'active' and commitment is omitted). Explicit values are always kept.",
+        ),
         hardDeadline: z
           .boolean()
           .optional()
@@ -337,13 +335,17 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const domainId = await requireCanonicalDomainId(args.domainKey);
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
-        const commitment = args.commitment ?? "idea";
+        const obligation = normalizeObligationFields(
+          {
+            status: args.status,
+            commitment: args.commitment,
+            hardDeadline: args.hardDeadline,
+            promisedTo: args.promisedTo,
+          },
+          { commitment: "idea" },
+        );
+        const commitment = obligation.commitment ?? "idea";
         const status = args.status ?? (isCommittedState(commitment) ? "active" : "inbox");
-        const obligation = normalizeObligationFields({
-          commitment,
-          hardDeadline: args.hardDeadline,
-          promisedTo: args.promisedTo,
-        });
 
         const created = await db.item.create({
           data: {
@@ -354,6 +356,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             projectId: args.projectId ?? null,
             status,
             ...obligation,
+            commitment,
             priority: args.priority ?? 1,
             durationMinutes: args.durationMinutes ?? null,
             dueDate,

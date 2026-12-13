@@ -319,4 +319,54 @@ describe("Zod allowlist validators", () => {
     expect(hasRealObligation({ hardDeadline: true, promisedTo: null })).toBe(true);
     expect(hasRealObligation({ hardDeadline: false, promisedTo: "Minh" })).toBe(true);
   });
+
+  it("promotes idea to commit on active activation unless commitment is explicit", () => {
+    expect(normalizeObligationFields({ status: "active" }, { commitment: "idea" })).toEqual({
+      commitment: "commit",
+    });
+
+    expect(
+      normalizeObligationFields(
+        { status: "active", hardDeadline: true, promisedTo: "  Lan  " },
+        { commitment: "idea" },
+      ),
+    ).toEqual({
+      commitment: "commit",
+      hardDeadline: true,
+      promisedTo: "Lan",
+    });
+
+    expect(
+      normalizeObligationFields(
+        { status: "active", commitment: "idea", hardDeadline: true, promisedTo: "Minh" },
+        { commitment: "idea" },
+      ),
+    ).toEqual({
+      commitment: "idea",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(
+      normalizeObligationFields({ status: "active", commitment: "want" }, { commitment: "idea" }),
+    ).toEqual({
+      commitment: "want",
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(normalizeObligationFields({ status: "active" }, { commitment: "want" })).toEqual({
+      hardDeadline: false,
+      promisedTo: null,
+    });
+
+    expect(normalizeObligationFields({ status: "active" }, { commitment: "scheduled" })).toEqual(
+      {},
+    );
+
+    expect(normalizeObligationFields({ status: "archived" }, { commitment: "idea" })).toEqual({
+      hardDeadline: false,
+      promisedTo: null,
+    });
+  });
 });

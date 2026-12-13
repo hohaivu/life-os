@@ -126,7 +126,7 @@ export const Route = createFileRoute("/api/items/$id/")({
             }
 
             const obligation = normalizeObligationFields(
-              { commitment, hardDeadline, promisedTo },
+              { status: restData.status, commitment, hardDeadline, promisedTo },
               existing,
             );
             const normalizedData = { ...restData, ...obligation };

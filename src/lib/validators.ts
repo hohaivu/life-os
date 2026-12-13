@@ -39,6 +39,10 @@ export interface ObligationFields {
   promisedTo?: string | null;
 }
 
+export interface ObligationNormalizationInput extends ObligationFields {
+  status?: string | null;
+}
+
 /**
  * Return true when a string is a valid `CommitmentState`.
  */
@@ -65,17 +69,22 @@ export function hasRealObligation(item: {
 
 /**
  * Enforce the obligation invariant (`idea`/`want` => `hardDeadline=false`, `promisedTo=null`),
- * trim `promisedTo` (blank strings become `null`), and omit untouched fields on partial updates.
+ * promote `idea` -> `commit` when activating (`status === "active"`) without an explicit
+ * `commitment`, trim `promisedTo` (blank strings become `null`), and omit untouched fields on
+ * partial updates.
  */
 export function normalizeObligationFields(
-  data: ObligationFields,
+  data: ObligationNormalizationInput,
   existing?: { commitment?: string | null },
 ): ObligationFields {
-  const effectiveCommitment = data.commitment ?? existing?.commitment ?? "commit";
+  const promotedToCommit =
+    data.commitment === undefined && data.status === "active" && existing?.commitment === "idea";
+  const resolvedCommitment = data.commitment ?? (promotedToCommit ? "commit" : undefined);
+  const effectiveCommitment = resolvedCommitment ?? existing?.commitment ?? "commit";
   const result: ObligationFields = {};
 
-  if (data.commitment !== undefined) {
-    result.commitment = data.commitment;
+  if (resolvedCommitment !== undefined) {
+    result.commitment = resolvedCommitment;
   }
 
   if (!isCommittedState(effectiveCommitment)) {

@@ -1605,4 +1605,99 @@ describe("REST /api/items & /api/inbox commitment and obligation invariants", ()
       promisedTo: null,
     });
   });
+
+  it("promotes inbox idea to commit when PATCH activates status without explicit commitment", async () => {
+    const InboxPOST = getInboxPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+
+    const ideaRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Review contract",
+        type: "task",
+      }),
+    });
+    expect(ideaRes.status).toBe(200);
+    const idea = await ideaRes.json();
+    expect(idea).toMatchObject({ status: "inbox", commitment: "idea" });
+
+    const activateRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${idea.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: idea.id },
+    });
+    expect(activateRes.status).toBe(200);
+    expect(await activateRes.json()).toMatchObject({
+      status: "active",
+      commitment: "commit",
+    });
+    expect(store.items.get(idea.id)).toMatchObject({
+      status: "active",
+      commitment: "commit",
+    });
+
+    const keepIdeaRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Keep as idea",
+        type: "task",
+      }),
+    });
+    const keepIdea = await keepIdeaRes.json();
+    const explicitIdeaActivateRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${keepIdea.id}`, "PATCH", {
+        status: "active",
+        commitment: "idea",
+      }),
+      params: { id: keepIdea.id },
+    });
+    expect(explicitIdeaActivateRes.status).toBe(200);
+    expect(await explicitIdeaActivateRes.json()).toMatchObject({
+      status: "active",
+      commitment: "idea",
+    });
+    expect(store.items.get(keepIdea.id)).toMatchObject({
+      status: "active",
+      commitment: "idea",
+    });
+
+    const wantRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Active want",
+        type: "task",
+        commitment: "want",
+      }),
+    });
+    const want = await wantRes.json();
+    const activateWantRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${want.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: want.id },
+    });
+    expect(activateWantRes.status).toBe(200);
+    expect(await activateWantRes.json()).toMatchObject({
+      status: "active",
+      commitment: "want",
+    });
+
+    const scheduledRes = await InboxPOST({
+      request: jsonRequest("http://localhost/api/inbox", "POST", {
+        title: "Scheduled item",
+        type: "task",
+        commitment: "scheduled",
+      }),
+    });
+    const scheduled = await scheduledRes.json();
+    const activateScheduledRes = await PATCH({
+      request: jsonRequest(`http://localhost/api/items/${scheduled.id}`, "PATCH", {
+        status: "active",
+      }),
+      params: { id: scheduled.id },
+    });
+    expect(activateScheduledRes.status).toBe(200);
+    expect(await activateScheduledRes.json()).toMatchObject({
+      status: "active",
+      commitment: "scheduled",
+    });
+  });
 });
