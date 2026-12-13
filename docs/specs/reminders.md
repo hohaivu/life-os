@@ -7,7 +7,7 @@ The reminders domain stores due times for Items and sends them to Slack. The AI 
 - **Item**: a Life OS record, such as a task. A reminder belongs to one Item.
 - **Reminder**: a row that asks for a Slack message at `remindAt`.
 - **Wall time**: a time with no offset. The app reads it in the user timezone.
-- **User timezone**: the timezone for wall times. `getEffectiveTimezone` uses the stored AI preference first, then `USER_TIMEZONE`, then `Asia/Ho_Chi_Minh`.
+- **User timezone**: the timezone for wall times. `loadStoredPrefs` reads `prefs.timezone` from `Setting` (`prefs-<userId>`). `getEffectiveTimezone` uses that value first, then `USER_TIMEZONE`, then `Asia/Ho_Chi_Minh`.
 - **Local day**: the calendar day in the user timezone.
 - **Morning digest**: the Slack message that the `morning` cron job sends.
 - **Manager tool**: a tool that the AI agent calls. `buildManagerTools` builds the set.
@@ -65,6 +65,12 @@ Reason for the actions and errors above: not stated in the code.
 
 The `morning` job runs when Vercel calls `/api/cron/morning` at `30 0 * * *`. That is 00:30 UTC, which is 07:30 in UTC+7, the default timezone.
 
+Before the Slack check and the notification policy gate, `morning` tries to take the daily `scheduler` lock (`channel: "system"`). When it gets that lock, it runs `runScheduler`. Reason: `vercel.json` schedules only `morning`, so the daily scheduler runs even when the route skips the briefing.
+
+The `morning` job belongs to notification group `info` (see `docs/specs/notifications.md`). The policy gate skips the briefing when `quietMode` is `true` (`quiet_mode`), `info` is `false` (`group_off`) or the local time is inside `quietHours` (`quiet_hours`). When the gate skips `morning`, the route takes no `morning` lock and posts nothing. Due reminders stay unsent until a later digest.
+
+When the gate allows the briefing and the route takes the `morning` lock:
+
 1. The job selects up to 20 unsent reminders with `remindAt` before the start of the next local day. The earliest reminder comes first. Reason: not stated in the code. A fixed 24-hour span selects the wrong hour on a DST day.
 2. The job adds a `⏰ Nhắc hôm nay:` section after the today-tasks section. Reason: not stated in the code.
 3. The job posts the digest to Slack.
@@ -90,6 +96,7 @@ The `reminders` job runs at `/api/cron/reminders`. No schedule calls it, and `ve
 2. The job posts `⏰ Nhắc nhẹ: *<title>*` to Slack for each reminder.
 3. The job marks each reminder sent only when Slack returns `ok`.
 
+- The `reminders` job belongs to notification group `consequence`. The policy gate never holds it, so it always sends when Slack is configured. Reason: see `docs/specs/notifications.md`.
 - The lock key includes the minute, so the job runs at most once in each minute. Reason: the code comment says the minute key lets reminders fire throughout the day.
 - An external scheduler or Vercel Pro can call the route. The request needs `Authorization: Bearer <CRON_SECRET>`. Reason: see the decision file.
 
@@ -112,9 +119,15 @@ Reason for the retry rules above: not stated in the code.
 
 - Each request needs `Authorization: Bearer <CRON_SECRET>`. The route compares the token with `crypto.timingSafeEqual`. Reason: not stated in the code.
 - If `CRON_SECRET` is not set, every request gets HTTP 401. Reason: not stated in the code.
-- An unknown job name gets HTTP 404. Reason: not stated in the code.
-- Every job except `scheduler` returns `skipped: true` when Slack is not configured. It takes no lock. Reason: not stated in the code.
-- The route inserts a NotificationLog row with `jobKey` and `dateKey`. A duplicate pair returns `skipped: true` with `reason: already_executed`. Reason: not stated in the code.
+- The route accepts `scheduler` and the notification jobs in `JOB_GROUP`. Any other job name gets HTTP 404. Reason: not stated in the code.
+- The route loads preferences with `loadStoredPrefs` to read `timezone`, `currency` and `notifications`. Reason: not stated in the code.
+- For `morning`, the route tries to take the `scheduler` lock (`channel: "system"`) and run `runScheduler` before the Slack check and the policy gate. Reason: the code comment states single-cron deploys (`vercel.json`) must run the daily scheduler before Slack or policy gates.
+- Every job except `scheduler` returns `skipped: true` with `reason: Slack is not configured` when Slack is not configured. It takes no Slack job lock, although `morning` already attempted the `scheduler` lock. Reason: not stated in the code.
+- For notification jobs, the route checks `shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone)` before it takes the Slack job lock. A skipped job returns `skipped: true` with `quiet_mode`, `group_off` or `quiet_hours`.
+  - `morning` belongs to group `info`. The gate skips it under `quietMode`, `info: false` or `quietHours`. Due reminders stay unsent until a later digest.
+  - `reminders` belongs to group `consequence`. It always passes the policy gate and always sends when Slack is configured.
+  - Reason: see `docs/specs/notifications.md`.
+- After the gate passes, the route inserts a NotificationLog row with `jobKey`, `dateKey` and `channel: "slack"`. A duplicate pair returns `skipped: true` with `reason: already_executed`. Reason: not stated in the code.
 - The lock stays in place when the job fails later. The route does not remove it. Reason: not stated in the code.
 - The `dateKey` is the week key for `weekly`, the local date and minute for `reminders`, and the local date for other jobs. Reason for `reminders`: the code comment says it allows periodic runs.
 
