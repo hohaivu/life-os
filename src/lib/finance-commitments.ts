@@ -503,14 +503,6 @@ export function sumExpenseByCategory(
   return spent;
 }
 
-/**
- * Upsert `update` fields for a month budget, shared by direct and approved updates: an omitted
- * type keeps the stored one, and converting to a category budget drops the carried balance.
- */
-export function budgetUpdateData<T extends { envelopeType?: string }>(fields: T) {
-  return { ...fields, ...(fields.envelopeType === "category" && { carryoverAmount: 0 }) };
-}
-
 /** A budget's month balance: a fund's carry-over adds to its limit; category budgets ignore it. */
 export function budgetBalance(
   budget: {

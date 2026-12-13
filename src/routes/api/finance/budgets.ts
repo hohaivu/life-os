@@ -4,7 +4,6 @@ import { ok, bad, getSearchParams, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { upsertFinanceBudgetSchema } from "@/lib/validators";
 import { serializeBudget } from "@/lib/services/finance";
-import { budgetUpdateData } from "@/lib/finance-commitments";
 
 export const Route = createFileRoute("/api/finance/budgets")({
   server: {
@@ -39,7 +38,7 @@ export const Route = createFileRoute("/api/finance/budgets")({
           where: {
             month_category: { month, category },
           },
-          update: budgetUpdateData({ limitAmount, currency, envelopeType }),
+          update: { limitAmount, currency, envelopeType },
           create: { month, category, limitAmount, currency, envelopeType },
         });
 

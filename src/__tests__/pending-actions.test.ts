@@ -248,16 +248,17 @@ describe("pending-actions service", () => {
       "carryoverAmount",
     );
 
-    // Converting a fund to a category budget clears its carried balance
+    // Converting a fund to a category budget keeps its carried balance (only the rollover writes it)
     const converted = createInMemoryPrisma(pending("pa-conv", { envelopeType: "category" }));
     await resolvePendingAction(
       "pa-conv",
       { decision: "approve", resolvedBy: "web" },
       converted.prisma as never,
     );
-    expect(converted.budgetUpserts[0]).toMatchObject({
-      update: { envelopeType: "category", carryoverAmount: 0 },
-    });
+    expect(converted.budgetUpserts[0]).toMatchObject({ update: { envelopeType: "category" } });
+    expect((converted.budgetUpserts[0] as { update: object }).update).not.toHaveProperty(
+      "carryoverAmount",
+    );
 
     const bad = createInMemoryPrisma(pending("pa-bad-type", { envelopeType: "sinking" }));
     const res = await resolvePendingAction(
