@@ -18,31 +18,31 @@ The Slack domain connects the owner's Slack workspace to the manager agent. It r
 
 ## Entry points
 
-| Entry point                          | Code                                                | Purpose                                                                                |
-| ------------------------------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `POST /api/slack/events`             | `src/routes/api/slack/events.ts`                    | Receives Slack messages and mentions. Starts one AI turn for each event that passes the checks. |
-| `POST /api/slack/interactions`       | `src/routes/api/slack/interactions.ts`              | Receives button taps. Runs one handler for each button.                                |
-| Agent turn                           | `src/lib/slack/agent-turn.ts` (`runSlackAgentTurn`) | Runs the manager agent, posts the reply and posts proposal cards.                      |
-| Intent channels                      | `src/lib/slack/channels.ts`                         | Maps a channel id to an intent and holds the intent prompt notes.                      |
-| Outbound client                      | `src/lib/slack/client.ts`                           | Posts messages, picks the default channel and updates proposal cards.                  |
-| Block builders                       | `src/lib/slack/blocks.ts`                           | Builds the Block Kit messages and `getAppBaseUrl`.                                     |
+| Entry point                    | Code                                                | Purpose                                                                                         |
+| ------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `POST /api/slack/events`       | `src/routes/api/slack/events.ts`                    | Receives Slack messages and mentions. Starts one AI turn for each event that passes the checks. |
+| `POST /api/slack/interactions` | `src/routes/api/slack/interactions.ts`              | Receives button taps. Runs one handler for each button.                                         |
+| Agent turn                     | `src/lib/slack/agent-turn.ts` (`runSlackAgentTurn`) | Runs the manager agent, posts the reply and posts proposal cards.                               |
+| Intent channels                | `src/lib/slack/channels.ts`                         | Maps a channel id to an intent and holds the intent prompt notes.                               |
+| Outbound client                | `src/lib/slack/client.ts`                           | Posts messages, picks the default channel and updates proposal cards.                           |
+| Block builders                 | `src/lib/slack/blocks.ts`                           | Builds the Block Kit messages and `getAppBaseUrl`.                                              |
 
 ## Environment variables
 
 Slack config uses env vars only. No Slack setting exists in the stored preferences. Reason: not stated in the code.
 
-| Variable                        | Required        | Purpose                                                                                  |
-| ------------------------------- | --------------- | ---------------------------------------------------------------------------------------- |
-| `SLACK_BOT_TOKEN`               | Yes             | Bot token for every Slack API call. Without it, no message posts.                        |
-| `SLACK_SIGNING_SECRET`          | Yes             | Checks the signature of each request from Slack.                                         |
-| `SLACK_ALLOWED_USER_ID`         | Yes             | The owner's Slack user id. The events route ignores other users.                         |
-| `SLACK_DEFAULT_CHANNEL_ID`      | No              | Outbound channel after `SLACK_TODAY_CHANNEL_ID`. Unset means the owner DM.               |
-| `SLACK_TODAY_CHANNEL_ID`        | No              | The #today channel. Outbound default. Unset means no change.                             |
-| `SLACK_DUMP_CHANNEL_ID`         | No              | The #dump channel. Unset means no intent note for #dump.                                 |
-| `SLACK_FINANCE_CHANNEL_ID`      | No              | The #finance channel. Unset means no intent note for #finance.                           |
-| `SLACK_WINS_CHANNEL_ID`         | No              | The #wins channel. Unset means no intent note for #wins.                                 |
-| `APP_BASE_URL`                  | Recommended     | The app base for links, such as `https://<production domain>`. No trailing slash.        |
-| `VERCEL_PROJECT_PRODUCTION_URL` | Set by Vercel   | The production host with no scheme. The owner does not set it. Used when `APP_BASE_URL` is empty. |
+| Variable                        | Required      | Purpose                                                                                           |
+| ------------------------------- | ------------- | ------------------------------------------------------------------------------------------------- |
+| `SLACK_BOT_TOKEN`               | Yes           | Bot token for every Slack API call. Without it, no message posts.                                 |
+| `SLACK_SIGNING_SECRET`          | Yes           | Checks the signature of each request from Slack.                                                  |
+| `SLACK_ALLOWED_USER_ID`         | Yes           | The owner's Slack user id. The events route ignores other users.                                  |
+| `SLACK_DEFAULT_CHANNEL_ID`      | No            | Outbound channel after `SLACK_TODAY_CHANNEL_ID`. Unset means the owner DM.                        |
+| `SLACK_TODAY_CHANNEL_ID`        | No            | The #today channel. Outbound default. Unset means no change.                                      |
+| `SLACK_DUMP_CHANNEL_ID`         | No            | The #dump channel. Unset means no intent note for #dump.                                          |
+| `SLACK_FINANCE_CHANNEL_ID`      | No            | The #finance channel. Unset means no intent note for #finance.                                    |
+| `SLACK_WINS_CHANNEL_ID`         | No            | The #wins channel. Unset means no intent note for #wins.                                          |
+| `APP_BASE_URL`                  | Recommended   | The app base for links, such as `https://<production domain>`. No trailing slash.                 |
+| `VERCEL_PROJECT_PRODUCTION_URL` | Set by Vercel | The production host with no scheme. The owner does not set it. Used when `APP_BASE_URL` is empty. |
 
 - The four intent vars are optional. Reason: the owner sets each channel id once, and an unset id changes nothing.
 
@@ -74,12 +74,12 @@ The owner also sets these in the Slack app, not in Vercel. Reason for each step:
 
 The owner sends a message in an intent channel. The events route runs an AI turn for it when the message passes the checks in the next section. The intent adds one line to the system prompt. Reason: the intent changes only the AI instructions, so the AI tools stay the only write path.
 
-| Intent   | Env var                    | Prompt note the AI receives                                                                 |
-| -------- | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `today`  | `SLACK_TODAY_CHANNEL_ID`   | None. The turn gets no extra line.                                                          |
-| `dump`   | `SLACK_DUMP_CHANNEL_ID`    | Split the text into items. Capture each item as an `idea` with `quickCaptureItem`. Log money with `logFinanceTransaction`. Do not set a deadline or a commitment. |
-| `finance`| `SLACK_FINANCE_CHANNEL_ID` | Treat the text as a transaction and log it with `logFinanceTransaction`. Ask one question when the amount or unit is unclear. |
-| `wins`   | `SLACK_WINS_CHANNEL_ID`    | Save the text with `manageJournal` action `create`. The title starts with `🎉 Win:`. Reply with one short congratulation. |
+| Intent    | Env var                    | Prompt note the AI receives                                                                                                                                       |
+| --------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `today`   | `SLACK_TODAY_CHANNEL_ID`   | None. The turn gets no extra line.                                                                                                                                |
+| `dump`    | `SLACK_DUMP_CHANNEL_ID`    | Split the text into items. Capture each item as an `idea` with `quickCaptureItem`. Log money with `logFinanceTransaction`. Do not set a deadline or a commitment. |
+| `finance` | `SLACK_FINANCE_CHANNEL_ID` | Treat the text as a transaction and log it with `logFinanceTransaction`. Ask one question when the amount or unit is unclear.                                     |
+| `wins`    | `SLACK_WINS_CHANNEL_ID`    | Save the text with `manageJournal` action `create`. The title starts with `🎉 Win:`. Reply with one short congratulation.                                         |
 
 - The notes are instructions to the AI. The code does not check the AI result against them. Reason: the AI tools are the only write path, so the code leaves the result to them.
 - A message in a DM, or in a channel with no intent var, gets no note. Reason: an unset intent changes nothing.
@@ -122,16 +122,16 @@ The route checks each request in this order:
 - Each reply goes to the thread of the tapped message: `message.thread_ts`, or `message.ts` when no thread exists. Reason: not stated in the code.
 - An action prefix with no handler does nothing. Reason: not stated in the code.
 
-| Prefix          | Argument               | What it does                                                                                      | Reply in the thread                                              |
-| --------------- | ---------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `hitl_approve`  | Pending action id      | Approves the pending action. The action runs after approval.                                      | Status note. A conflict or a missing action gets its own note.   |
-| `hitl_reject`   | Pending action id      | Rejects the pending action.                                                                       | `❌ Đã bỏ qua đề xuất`. A conflict gets its own note.             |
-| `task_done`     | Item id                | Sets the item `status` to `done` and `completedAt` to now.                                        | `🎉 Tuyệt vời!`. A missing item logs an error and gets no reply. |
-| `task_slip`     | Item id                | Creates a reschedule pending action for the next UTC day at 09:00 UTC. The item changes only on approval. | A proposal card. A missing item creates nothing.          |
-| `energy_pick`   | `1`, `2` or `3`        | Runs one AI turn that prompts for one main task and one light alternative at that energy. Needs the owner check below. | The AI reply. Other values do nothing.                   |
-| `unstick_me`    | Item id                | Runs one AI turn that prompts for help to unstick the named item. Needs the owner check below.   | The AI reply. A missing item does nothing.                       |
-| `mood_set`      | `1` to `5`             | Sets the mood of today's daily Review. It creates an `in_progress` Review when none exists.       | `💜 Đã ghi nhận tâm trạng hôm nay`.                              |
-| `slip_reason`   | Reason key             | Saves the reason label in user memory under `recent_slip_reason`. An unknown key saves the raw key. | `🌿 Cảm ơn bạn đã chia sẻ`.                                      |
+| Prefix         | Argument          | What it does                                                                                                           | Reply in the thread                                              |
+| -------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `hitl_approve` | Pending action id | Approves the pending action. The action runs after approval.                                                           | Status note. A conflict or a missing action gets its own note.   |
+| `hitl_reject`  | Pending action id | Rejects the pending action.                                                                                            | `❌ Đã bỏ qua đề xuất`. A conflict gets its own note.            |
+| `task_done`    | Item id           | Sets the item `status` to `done` and `completedAt` to now.                                                             | `🎉 Tuyệt vời!`. A missing item logs an error and gets no reply. |
+| `task_slip`    | Item id           | Creates a reschedule pending action for the next UTC day at 09:00 UTC. The item changes only on approval.              | A proposal card. A missing item creates nothing.                 |
+| `energy_pick`  | `1`, `2` or `3`   | Runs one AI turn that prompts for one main task and one light alternative at that energy. Needs the owner check below. | The AI reply. Other values do nothing.                           |
+| `unstick_me`   | Item id           | Runs one AI turn that prompts for help to unstick the named item. Needs the owner check below.                         | The AI reply. A missing item does nothing.                       |
+| `mood_set`     | `1` to `5`        | Sets the mood of today's daily Review. It creates an `in_progress` Review when none exists.                            | `💜 Đã ghi nhận tâm trạng hôm nay`.                              |
+| `slip_reason`  | Reason key        | Saves the reason label in user memory under `recent_slip_reason`. An unknown key saves the raw key.                    | `🌿 Cảm ơn bạn đã chia sẻ`.                                      |
 
 - The reason for each legacy row, from `hitl_approve` to `slip_reason`: not stated in the code. The two AI rows give their reasons in the sections below.
 
