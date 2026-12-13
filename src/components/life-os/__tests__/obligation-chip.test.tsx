@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, render, screen } from "@testing-library/react";
-import { ObligationChips, ObligationItemHeader, getObligationEyebrow } from "../obligation-chip";
+import { ObligationChips, getObligationEyebrow } from "../obligation-chip";
 
 describe("ObligationChip & ObligationChips", () => {
   beforeEach(() => {
@@ -17,15 +17,16 @@ describe("ObligationChip & ObligationChips", () => {
   });
 
   it("renders soft date, future real deadline, promised-to name, and past real deadline without rose/amber/red classes", () => {
+    const eyebrow = getObligationEyebrow({
+      dueDate: new Date(2026, 11, 15, 9, 0, 0),
+      hardDeadline: false,
+      promisedTo: null,
+    });
+    expect(eyebrow).toBe("Chi tiết · Dự kiến");
+
     const { container } = render(
       <div className="space-y-4">
-        <ObligationItemHeader
-          eyebrow={getObligationEyebrow({
-            dueDate: new Date(2026, 11, 15, 9, 0, 0),
-            hardDeadline: false,
-            promisedTo: null,
-          })}
-          title={<h3>Đọc sách về thiết kế</h3>}
+        <ObligationChips
           dueDate={new Date(2026, 11, 15, 9, 0, 0)}
           hardDeadline={false}
           promisedTo={null}
@@ -35,7 +36,6 @@ describe("ObligationChip & ObligationChips", () => {
       </div>,
     );
 
-    expect(screen.getByText("Chi tiết · Dự kiến")).toBeTruthy();
     const softChip = screen.getByText("Dự kiến 15/12");
     expect(softChip.getAttribute("data-kind")).toBe("soft");
 

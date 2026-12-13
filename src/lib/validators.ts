@@ -24,36 +24,33 @@ const ITEM_TYPE_VALUES = [
 
 const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snoozed"] as const;
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
+export const COMMITTED_STATES = ["commit", "scheduled"] as const;
 export type CommitmentState = (typeof COMMITMENT_VALUES)[number];
 const PROJECT_STATUS_VALUES = ["active", "paused", "completed", "archived"] as const;
 export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
 export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
 export const COMMITMENT_ENUM = z.enum(COMMITMENT_VALUES);
+export const PROMISED_TO_SCHEMA = z.string().trim().max(120).nullable().optional();
 export const PROJECT_STATUS_ENUM = z.enum(PROJECT_STATUS_VALUES);
 
-export interface ObligationFieldsInput {
-  commitment?: CommitmentState;
-  hardDeadline?: boolean;
-  promisedTo?: string | null;
-}
-
-export interface ExistingObligationState {
-  commitment?: string | null;
-  hardDeadline?: boolean;
-  promisedTo?: string | null;
-}
-
-export interface NormalizedObligationFields {
+export interface ObligationFields {
   commitment?: CommitmentState;
   hardDeadline?: boolean;
   promisedTo?: string | null;
 }
 
 /**
- * Return true when a commitment state represents an un-committed idea or wish.
+ * Return true when a string is a valid `CommitmentState`.
  */
-export function isNonObligationCommitment(commitment: string | null | undefined): boolean {
-  return commitment === "idea" || commitment === "want";
+export function isCommitmentState(value: string | null | undefined): value is CommitmentState {
+  return value === "idea" || value === "want" || value === "commit" || value === "scheduled";
+}
+
+/**
+ * Return true when a commitment state represents an active commitment (`commit` or `scheduled`).
+ */
+export function isCommittedState(commitment: string | null | undefined): boolean {
+  return commitment === "commit" || commitment === "scheduled";
 }
 
 /**
@@ -71,17 +68,17 @@ export function hasRealObligation(item: {
  * trim `promisedTo` (blank strings become `null`), and omit untouched fields on partial updates.
  */
 export function normalizeObligationFields(
-  data: ObligationFieldsInput,
-  existing?: ExistingObligationState,
-): NormalizedObligationFields {
+  data: ObligationFields,
+  existing?: { commitment?: string | null },
+): ObligationFields {
   const effectiveCommitment = data.commitment ?? existing?.commitment ?? "commit";
-  const result: NormalizedObligationFields = {};
+  const result: ObligationFields = {};
 
   if (data.commitment !== undefined) {
     result.commitment = data.commitment;
   }
 
-  if (isNonObligationCommitment(effectiveCommitment)) {
+  if (!isCommittedState(effectiveCommitment)) {
     result.hardDeadline = false;
     result.promisedTo = null;
     return result;
@@ -92,12 +89,8 @@ export function normalizeObligationFields(
   }
 
   if (data.promisedTo !== undefined) {
-    if (data.promisedTo === null) {
-      result.promisedTo = null;
-    } else {
-      const trimmed = data.promisedTo.trim();
-      result.promisedTo = trimmed.length > 0 ? trimmed : null;
-    }
+    const trimmed = data.promisedTo?.trim() ?? "";
+    result.promisedTo = trimmed.length > 0 ? trimmed : null;
   }
 
   return result;
@@ -195,7 +188,7 @@ export const createItemSchema = z.object({
   status: ITEM_STATUS_ENUM.optional(),
   commitment: COMMITMENT_ENUM.optional(),
   hardDeadline: z.boolean().optional(),
-  promisedTo: z.string().trim().max(120).nullable().optional(),
+  promisedTo: PROMISED_TO_SCHEMA,
   priority: z.number().int().min(0).max(4).optional(),
   energy: z.number().int().min(0).max(3).optional(),
   startDate: dateInputSchema,

@@ -1,8 +1,8 @@
+import type { PrismaClient } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   CLEAN_SLATE_SETTING_ID,
   type CleanSlateActionRow,
-  type CleanSlateDbClient,
   type CleanSlateTaskRow,
   applyCleanSlate,
   classifyCleanSlateCandidates,
@@ -340,7 +340,7 @@ describe("Clean Slate rules and service", () => {
     ];
     store.habitLogs = [{ id: "h1", createdAt: new Date(NOW.getTime() - 4 * DAY_MS) }];
 
-    const last = await computeLastActiveAt(mockDb as unknown as CleanSlateDbClient);
+    const last = await computeLastActiveAt(mockDb as unknown as PrismaClient);
     expect(last?.toISOString()).toBe(new Date(NOW.getTime() - 4 * DAY_MS).toISOString());
   });
 
@@ -407,11 +407,7 @@ describe("Clean Slate rules and service", () => {
       }),
     ];
 
-    const preview = await getCleanSlatePreview(
-      mockDb as unknown as CleanSlateDbClient,
-      NOW,
-      TIMEZONE,
-    );
+    const preview = await getCleanSlatePreview(mockDb as unknown as PrismaClient, NOW, TIMEZONE);
 
     expect(preview.offer).toBe(true);
     expect(preview.snooze).toHaveLength(1);
@@ -460,7 +456,7 @@ describe("Clean Slate rules and service", () => {
       makeAction({ id: "stale-act", createdAt: new Date(NOW.getTime() - 60 * HOUR_MS) }),
     ];
 
-    const result = await applyCleanSlate(mockDb as unknown as CleanSlateDbClient, NOW, TIMEZONE, {
+    const result = await applyCleanSlate(mockDb as unknown as PrismaClient, NOW, TIMEZONE, {
       snooze: ["soft-snooze", "became-hard", "recurring", "missing-id"],
       clearDate: ["soft-clear", "became-promised"],
       expireActions: ["stale-act"],
@@ -512,7 +508,7 @@ describe("Clean Slate rules and service", () => {
       makeAction({ id: "a2-edited", createdAt: new Date(NOW.getTime() - 60 * HOUR_MS) }),
     ];
 
-    await applyCleanSlate(mockDb as unknown as CleanSlateDbClient, NOW, TIMEZONE, {
+    await applyCleanSlate(mockDb as unknown as PrismaClient, NOW, TIMEZONE, {
       snooze: ["s1", "s2-edited"],
       clearDate: ["c1", "c2-edited"],
       expireActions: ["a1", "a2-edited"],
@@ -523,7 +519,7 @@ describe("Clean Slate rules and service", () => {
     store.items.find((i) => i.id === "c2-edited")!.dueDate = userNewDue;
     store.actions.find((a) => a.id === "a2-edited")!.status = "approved";
 
-    const firstUndo = await undoCleanSlate(mockDb as unknown as CleanSlateDbClient);
+    const firstUndo = await undoCleanSlate(mockDb as unknown as PrismaClient);
     expect(firstUndo).toEqual({ undone: true, restoredItems: 2, restoredActions: 1 });
 
     expect(store.items.find((i) => i.id === "s1")?.status).toBe("active");
@@ -537,7 +533,7 @@ describe("Clean Slate rules and service", () => {
     expect(store.actions.find((a) => a.id === "a2-edited")?.status).toBe("approved");
 
     // Second undo is a safe no-op
-    const secondUndo = await undoCleanSlate(mockDb as unknown as CleanSlateDbClient);
+    const secondUndo = await undoCleanSlate(mockDb as unknown as PrismaClient);
     expect(secondUndo).toEqual({ undone: false, restoredItems: 0, restoredActions: 0 });
   });
 
@@ -548,17 +544,17 @@ describe("Clean Slate rules and service", () => {
         updatedAt: new Date(NOW.getTime() - 15 * DAY_MS),
       }),
     ];
-    await dismissCleanSlate(mockDb as unknown as CleanSlateDbClient, NOW);
+    await dismissCleanSlate(mockDb as unknown as PrismaClient, NOW);
 
     const withinWindow = await getCleanSlatePreview(
-      mockDb as unknown as CleanSlateDbClient,
+      mockDb as unknown as PrismaClient,
       new Date(NOW.getTime() + 2 * DAY_MS),
       TIMEZONE,
     );
     expect(withinWindow.offer).toBe(false);
 
     const afterWindow = await getCleanSlatePreview(
-      mockDb as unknown as CleanSlateDbClient,
+      mockDb as unknown as PrismaClient,
       new Date(NOW.getTime() + 4 * DAY_MS),
       TIMEZONE,
     );

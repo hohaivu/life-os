@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { dateColor, smartDate } from "@/lib/dates";
+import { dateColor, isPastCalendarDay, smartDate } from "@/lib/dates";
 
 describe("smartDate", () => {
   beforeEach(() => {
@@ -78,5 +78,16 @@ describe("dateColor", () => {
       const target = new Date(2026, 5, 10 + offset, 9, 0, 0);
       expect(dateColor(target)).not.toMatch(/rose|red|amber|orange/i);
     }
+  });
+});
+
+describe("isPastCalendarDay", () => {
+  it("returns true only for dates strictly before today's local calendar day", () => {
+    const now = new Date(2026, 5, 10, 12, 0, 0);
+    expect(isPastCalendarDay(null, now)).toBe(false);
+    expect(isPastCalendarDay("invalid-date", now)).toBe(false);
+    expect(isPastCalendarDay(new Date(2026, 5, 9, 23, 59, 0), now)).toBe(true);
+    expect(isPastCalendarDay(new Date(2026, 5, 10, 0, 0, 0), now)).toBe(false);
+    expect(isPastCalendarDay(new Date(2026, 5, 11, 9, 0, 0), now)).toBe(false);
   });
 });

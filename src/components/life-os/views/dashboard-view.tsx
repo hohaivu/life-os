@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
-import { smartDate } from "@/lib/dates";
+import { isPastCalendarDay, smartDate } from "@/lib/dates";
 import { toStoredDateKey } from "@/lib/ai/timezone";
 import { hasRealObligation } from "@/lib/validators";
 import { getErrorMessage } from "@/lib/api";
@@ -161,9 +161,7 @@ export function DashboardView() {
     const d = new Date(t.dueDate);
     return d >= startOfToday && d <= endOfToday;
   });
-  const needsReplan = tasks.filter(
-    (t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done",
-  );
+  const needsReplan = tasks.filter((t) => isPastCalendarDay(t.dueDate, today));
   const pastRealObligations = needsReplan.filter((t) => hasRealObligation(t));
   const replanDisplayTasks = pastRealObligations.length > 0 ? pastRealObligations : needsReplan;
   const upcoming = tasks
@@ -316,80 +314,65 @@ export function DashboardView() {
         <div className="rounded-[10px] border border-border bg-muted px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             {pastRealObligations.length > 0 ? (
-              <>
-                <p className="text-sm text-foreground">
-                  Có {pastRealObligations.length} việc cần xử lý vì có hạn thật. Các việc khác có
-                  thể cất lại.
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setReplanOpen((v) => !v)}
-                    aria-expanded={replanOpen}
-                    className="gap-1.5 bg-background"
-                  >
-                    Xem {pastRealObligations.length} việc
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={triggerProposal.isPending}
-                    onClick={handleAiReflow}
-                    className="gap-1.5 bg-background"
-                  >
-                    <Icon
-                      name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
-                      className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
-                    />
-                    AI tự xếp lại
-                  </Button>
-                </div>
-              </>
+              <p className="text-sm text-foreground">
+                Có {pastRealObligations.length} việc cần xử lý vì có hạn thật. Các việc khác có thể
+                cất lại.
+              </p>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setReplanOpen((v) => !v)}
-                  className="flex items-center gap-2.5 text-left"
-                  aria-expanded={replanOpen}
-                >
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-background text-muted-foreground">
-                    <Icon name="CalendarClock" className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      Có thể xếp lại
-                      <Icon
-                        name="ChevronDown"
-                        className={cn(
-                          "h-4 w-4 text-muted-foreground transition-transform",
-                          replanOpen && "rotate-180",
-                        )}
-                      />
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Những việc này đang chờ ngày mới — dời nhẹ hoặc để AI đề xuất.
-                    </p>
-                  </div>
-                </button>
+              <button
+                type="button"
+                onClick={() => setReplanOpen((v) => !v)}
+                className="flex items-center gap-2.5 text-left"
+                aria-expanded={replanOpen}
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-background text-muted-foreground">
+                  <Icon name="CalendarClock" className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    Có thể xếp lại
+                    <Icon
+                      name="ChevronDown"
+                      className={cn(
+                        "h-4 w-4 text-muted-foreground transition-transform",
+                        replanOpen && "rotate-180",
+                      )}
+                    />
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Những việc này đang chờ ngày mới — dời nhẹ hoặc để AI đề xuất.
+                  </p>
+                </div>
+              </button>
+            )}
 
+            <div className="flex flex-wrap items-center gap-2">
+              {pastRealObligations.length > 0 && (
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
-                  disabled={triggerProposal.isPending}
-                  onClick={handleAiReflow}
+                  onClick={() => setReplanOpen((v) => !v)}
+                  aria-expanded={replanOpen}
                   className="gap-1.5 bg-background"
                 >
-                  <Icon
-                    name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
-                    className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
-                  />
-                  AI tự xếp lại
+                  Xem {pastRealObligations.length} việc
                 </Button>
-              </>
-            )}
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={triggerProposal.isPending}
+                onClick={handleAiReflow}
+                className="gap-1.5 bg-background"
+              >
+                <Icon
+                  name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
+                  className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
+                />
+                AI tự xếp lại
+              </Button>
+            </div>
           </div>
 
           <AnimatePresence initial={false}>

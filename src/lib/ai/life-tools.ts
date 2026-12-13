@@ -31,6 +31,7 @@ import {
   hasRealObligation,
   ITEM_STATUS_ENUM,
   normalizeObligationFields,
+  PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
 import { formatDateKeyInTimezone } from "./timezone";
 
@@ -49,10 +50,17 @@ function isDateChanged(
   return dateToMs(incoming) !== dateToMs(existing);
 }
 
-function buildObligationConfirmationRequired(item: {
-  hardDeadline?: boolean | null;
-  promisedTo?: string | null;
-}) {
+function guardObligationChange(
+  item: {
+    hardDeadline?: boolean | null;
+    promisedTo?: string | null;
+  },
+  shouldGuard: boolean,
+  confirmedByUser: boolean | undefined,
+) {
+  if (!shouldGuard || !hasRealObligation(item) || confirmedByUser === true) {
+    return null;
+  }
   const promised = item.promisedTo?.trim();
   const hasHard = Boolean(item.hardDeadline);
   const label =
@@ -827,13 +835,9 @@ export function buildLifeTools(opts: { timezone: string }) {
           "Commitment state: idea | want | commit | scheduled",
         ),
         hardDeadline: z.boolean().optional().describe("True only for a real external deadline"),
-        promisedTo: z
-          .string()
-          .trim()
-          .max(120)
-          .nullable()
-          .optional()
-          .describe("Person name this task is promised to, or null to clear"),
+        promisedTo: PROMISED_TO_SCHEMA.describe(
+          "Person name this task is promised to, or null to clear",
+        ),
         confirmedByUser: z
           .boolean()
           .optional()
@@ -921,8 +925,9 @@ export function buildLifeTools(opts: { timezone: string }) {
           if (!existing) {
             throw new Error("task item not found.");
           }
-          if (hasRealObligation(existing) && args.confirmedByUser !== true) {
-            return buildObligationConfirmationRequired(existing);
+          const guardResult = guardObligationChange(existing, true, args.confirmedByUser);
+          if (guardResult) {
+            return guardResult;
           }
           await db.item.update({
             where: { id: existing.id },
@@ -961,20 +966,10 @@ export function buildLifeTools(opts: { timezone: string }) {
         }
 
         // action === "update"
-        const nextDueDate =
-          args.dueDate !== undefined ? parseIsoDateInput(args.dueDate, "dueDate") : undefined;
-        const nextScheduledAt =
-          args.scheduledAt !== undefined
-            ? parseIsoDateInput(args.scheduledAt, "scheduledAt")
-            : undefined;
-        const nextTimeBlockStart =
-          args.timeBlockStart !== undefined
-            ? parseIsoDateInput(args.timeBlockStart, "timeBlockStart")
-            : undefined;
-        const nextTimeBlockEnd =
-          args.timeBlockEnd !== undefined
-            ? parseIsoDateInput(args.timeBlockEnd, "timeBlockEnd")
-            : undefined;
+        const nextDueDate = parseIsoDateInput(args.dueDate, "dueDate");
+        const nextScheduledAt = parseIsoDateInput(args.scheduledAt, "scheduledAt");
+        const nextTimeBlockStart = parseIsoDateInput(args.timeBlockStart, "timeBlockStart");
+        const nextTimeBlockEnd = parseIsoDateInput(args.timeBlockEnd, "timeBlockEnd");
 
         const touchesProtectedSchedule =
           isDateChanged(nextDueDate, existing.dueDate) ||
@@ -983,12 +978,13 @@ export function buildLifeTools(opts: { timezone: string }) {
           isDateChanged(nextTimeBlockEnd, existing.timeBlockEnd);
         const shelvesItem = args.status === "archived" || args.status === "snoozed";
 
-        if (
-          hasRealObligation(existing) &&
-          (touchesProtectedSchedule || shelvesItem) &&
-          args.confirmedByUser !== true
-        ) {
-          return buildObligationConfirmationRequired(existing);
+        const guardResult = guardObligationChange(
+          existing,
+          touchesProtectedSchedule || shelvesItem,
+          args.confirmedByUser,
+        );
+        if (guardResult) {
+          return guardResult;
         }
 
         const updateData: Prisma.ItemUncheckedUpdateInput = {};

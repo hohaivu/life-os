@@ -84,8 +84,6 @@ export const Route = createFileRoute("/api/items/$id/")({
             select: {
               id: true,
               commitment: true,
-              hardDeadline: true,
-              promisedTo: true,
             },
           });
           if (!exists) return notFound();
@@ -117,8 +115,6 @@ export const Route = createFileRoute("/api/items/$id/")({
                 type: true,
                 status: true,
                 commitment: true,
-                hardDeadline: true,
-                promisedTo: true,
                 startDate: true,
                 dueDate: true,
                 recurrenceRule: true,

@@ -42,7 +42,7 @@ import { Icon } from "./icon";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
 import { toDateInput, fromDateInput, toDateOnlyInput, fromDateOnlyInput } from "@/lib/dates";
-import { isNonObligationCommitment } from "@/lib/validators";
+import { isCommitmentState, isCommittedState, normalizeObligationFields } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
 const DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
@@ -121,17 +121,18 @@ function toItemType(v: string | undefined): ItemType {
 }
 
 function toCommitmentState(v: string | undefined, itemType: ItemType): CommitmentState {
-  if (v === "idea" || v === "want" || v === "commit" || v === "scheduled") {
-    return v;
-  }
-  return itemType === "idea" ? "idea" : "commit";
+  return isCommitmentState(v) ? v : itemType === "idea" ? "idea" : "commit";
 }
 
 function buildFormState(seed: ItemEditorSeed | null): ItemEditorFormState {
   const s: ItemEditorSeed = seed ?? {};
   const itemType = toItemType(s.type);
   const commitment = toCommitmentState(s.commitment, itemType);
-  const nonObligation = isNonObligationCommitment(commitment);
+  const obligation = normalizeObligationFields({
+    commitment,
+    hardDeadline: Boolean(s.hardDeadline),
+    promisedTo: s.promisedTo ?? null,
+  });
   const tagNames = Array.isArray(s.tagNames)
     ? s.tagNames
     : Array.isArray(s.tags)
@@ -144,8 +145,8 @@ function buildFormState(seed: ItemEditorSeed | null): ItemEditorFormState {
     content: s.content ?? "",
     status: isItemStatus(s.status) ? s.status : "active",
     commitment,
-    hardDeadline: nonObligation ? false : Boolean(s.hardDeadline),
-    promisedTo: nonObligation ? "" : (s.promisedTo ?? ""),
+    hardDeadline: Boolean(obligation.hardDeadline),
+    promisedTo: obligation.promisedTo ?? "",
     priority: s.priority ?? 0,
     energy: s.energy ?? 0,
     durationMinutes: s.durationMinutes ?? null,
@@ -207,7 +208,11 @@ export function ItemEditor() {
       notify.error("Title is required");
       return;
     }
-    const isCommitted = !isNonObligationCommitment(form.commitment);
+    const obligation = normalizeObligationFields({
+      commitment: form.commitment,
+      hardDeadline: form.hardDeadline,
+      promisedTo: form.promisedTo,
+    });
     const trimmedDue = form.dueDate.trim();
     const unchangedDue =
       Boolean(form.initialDueDateIso) && trimmedDue === toDateOnlyInput(form.initialDueDateIso);
@@ -224,9 +229,7 @@ export function ItemEditor() {
       title: form.title.trim(),
       content: form.content || undefined,
       status: form.status,
-      commitment: form.commitment,
-      hardDeadline: isCommitted ? form.hardDeadline : false,
-      promisedTo: isCommitted ? form.promisedTo.trim() || null : null,
+      ...obligation,
       priority: Number(form.priority) || 0,
       energy: Number(form.energy) || 0,
       durationMinutes: form.durationMinutes ? Number(form.durationMinutes) : null,
@@ -303,7 +306,7 @@ export function ItemEditor() {
   const isSymptom = form.type === "symptom";
   const isMedication = form.type === "medication";
   const isTaskOrEvent = form.type === "task" || form.type === "event";
-  const isCommitted = !isNonObligationCommitment(form.commitment);
+  const isCommitted = isCommittedState(form.commitment);
   const financeCurrency = form.metadata?.currency || storeCurrency || "VND";
 
   const typeHints: Record<string, string> = {
@@ -492,14 +495,13 @@ export function ItemEditor() {
                       role="radio"
                       aria-checked={selected}
                       onClick={() => {
-                        setForm((f) => {
-                          const nonObligation = isNonObligationCommitment(opt.value);
-                          return {
-                            ...f,
-                            commitment: opt.value,
-                            ...(nonObligation ? { hardDeadline: false, promisedTo: "" } : {}),
-                          };
-                        });
+                        setForm((f) => ({
+                          ...f,
+                          commitment: opt.value,
+                          ...(!isCommittedState(opt.value)
+                            ? { hardDeadline: false, promisedTo: "" }
+                            : {}),
+                        }));
                       }}
                       className={cn(
                         "rounded-[6px] px-3 py-1.5 text-sm font-medium leading-none transition-colors",
@@ -640,32 +642,14 @@ export function ItemEditor() {
               form.type === "journal") && (
               <div>
                 <SectionLabel icon="CalendarClock">Timing</SectionLabel>
-                <div
-                  className={cn(
-                    "grid gap-2",
-                    !isCommitted && form.type === "finance" ? "grid-cols-2" : "grid-cols-1",
-                  )}
-                >
-                  {!isCommitted && form.type === "finance" && (
-                    <div>
-                      <Input
-                        type="date"
-                        value={form.dueDate}
-                        onChange={(e) => set("dueDate", e.target.value)}
-                        className="h-9"
-                      />
-                      <p className="mt-1 text-[10px] text-muted-foreground">Due date</p>
-                    </div>
-                  )}
-                  <div>
-                    <Input
-                      type="datetime-local"
-                      value={toDateInput(form.scheduledAt)}
-                      onChange={(e) => set("scheduledAt", e.target.value)}
-                      className="h-9"
-                    />
-                    <p className="mt-1 text-[10px] text-muted-foreground">Scheduled / logged at</p>
-                  </div>
+                <div>
+                  <Input
+                    type="datetime-local"
+                    value={toDateInput(form.scheduledAt)}
+                    onChange={(e) => set("scheduledAt", e.target.value)}
+                    className="h-9"
+                  />
+                  <p className="mt-1 text-[10px] text-muted-foreground">Scheduled / logged at</p>
                 </div>
                 {isTaskOrEvent && (
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

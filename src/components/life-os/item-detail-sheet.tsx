@@ -23,7 +23,7 @@ import {
   useTodayKey,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
-import { ObligationItemHeader, getObligationEyebrow } from "./obligation-chip";
+import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
 import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
@@ -77,6 +77,13 @@ export function ItemDetailSheet() {
   const domain = item?.domain?.key ? DOMAIN_MAP[item.domain.key] : null;
   const isDone = item?.status === "done";
   const statusMeta = item ? getStatusMeta(item.status) : { name: "", color: "#71717a" };
+  const obligationEyebrow = item
+    ? getObligationEyebrow({
+        dueDate: item.dueDate,
+        hardDeadline: item.hardDeadline,
+        promisedTo: item.promisedTo,
+      })
+    : null;
 
   async function saveContent() {
     if (!item) return;
@@ -167,27 +174,27 @@ export function ItemDetailSheet() {
                   >
                     <Icon name={typeMeta.icon} className="h-6 w-6" />
                   </span>
-                  <ObligationItemHeader
-                    className="flex-1"
-                    eyebrow={getObligationEyebrow({
-                      dueDate: item.dueDate,
-                      hardDeadline: item.hardDeadline,
-                      promisedTo: item.promisedTo,
-                    })}
-                    title={
-                      <SheetTitle
-                        className={cn(
-                          "flex-1 text-xl font-semibold leading-tight tracking-tight",
-                          isDone && "text-muted-foreground line-through",
-                        )}
-                      >
-                        {item.title}
-                      </SheetTitle>
-                    }
-                    dueDate={item.dueDate}
-                    hardDeadline={item.hardDeadline}
-                    promisedTo={item.promisedTo}
-                  />
+                  <div className="min-w-0 flex-1">
+                    {obligationEyebrow && (
+                      <p className="mb-1.5 text-xs font-medium leading-none text-muted-foreground">
+                        {obligationEyebrow}
+                      </p>
+                    )}
+                    <SheetTitle
+                      className={cn(
+                        "text-xl font-semibold leading-tight tracking-tight",
+                        isDone && "text-muted-foreground line-through",
+                      )}
+                    >
+                      {item.title}
+                    </SheetTitle>
+                    <ObligationChips
+                      dueDate={item.dueDate}
+                      hardDeadline={item.hardDeadline}
+                      promisedTo={item.promisedTo}
+                      className="mt-2.5"
+                    />
+                  </div>
                 </div>
 
                 {/* Status + key meta pills */}

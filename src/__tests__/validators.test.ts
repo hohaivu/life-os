@@ -4,6 +4,8 @@ import {
   createItemSchema,
   updateItemSchema,
   quickCaptureSchema,
+  isCommitmentState,
+  isCommittedState,
   normalizeObligationFields,
   hasRealObligation,
   createProjectSchema,
@@ -202,6 +204,7 @@ describe("Zod allowlist validators", () => {
 
   it("validates commitment states, hardDeadline, promisedTo, and quickCaptureSchema", () => {
     for (const commitment of COMMITMENT_VALUES) {
+      expect(isCommitmentState(commitment)).toBe(true);
       const parsed = createItemSchema.parse({
         type: "task",
         title: `Task ${commitment}`,
@@ -214,6 +217,11 @@ describe("Zod allowlist validators", () => {
       expect(parsed.promisedTo).toBe("Minh");
       expect(quickCaptureSchema.parse({ title: "Quick", commitment }).commitment).toBe(commitment);
     }
+    expect(isCommitmentState("maybe")).toBe(false);
+    expect(isCommittedState("commit")).toBe(true);
+    expect(isCommittedState("scheduled")).toBe(true);
+    expect(isCommittedState("idea")).toBe(false);
+    expect(isCommittedState("want")).toBe(false);
 
     expect(
       createItemSchema.safeParse({ type: "task", title: "Bad", commitment: "maybe" }).success,
@@ -280,29 +288,16 @@ describe("Zod allowlist validators", () => {
     });
 
     // Partial updates against existing items
-    expect(
-      normalizeObligationFields(
-        {},
-        { commitment: "commit", hardDeadline: true, promisedTo: "Minh" },
-      ),
-    ).toEqual({});
+    expect(normalizeObligationFields({}, { commitment: "commit" })).toEqual({});
 
-    expect(
-      normalizeObligationFields(
-        { commitment: "want" },
-        { commitment: "commit", hardDeadline: true, promisedTo: "Minh" },
-      ),
-    ).toEqual({
+    expect(normalizeObligationFields({ commitment: "want" }, { commitment: "commit" })).toEqual({
       commitment: "want",
       hardDeadline: false,
       promisedTo: null,
     });
 
     expect(
-      normalizeObligationFields(
-        { hardDeadline: true, promisedTo: "Minh" },
-        { commitment: "idea", hardDeadline: false, promisedTo: null },
-      ),
+      normalizeObligationFields({ hardDeadline: true, promisedTo: "Minh" }, { commitment: "idea" }),
     ).toEqual({
       hardDeadline: false,
       promisedTo: null,
@@ -311,7 +306,7 @@ describe("Zod allowlist validators", () => {
     expect(
       normalizeObligationFields(
         { commitment: "commit", hardDeadline: true, promisedTo: "Lan" },
-        { commitment: "idea", hardDeadline: false, promisedTo: null },
+        { commitment: "idea" },
       ),
     ).toEqual({
       commitment: "commit",

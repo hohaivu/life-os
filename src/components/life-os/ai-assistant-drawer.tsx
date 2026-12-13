@@ -150,7 +150,7 @@ export function AiAssistantDrawer() {
 
               {pendingActions.length > 0 && (
                 <div className="space-y-2 pt-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     Đề xuất cần bạn duyệt ({pendingActions.length})
                   </p>
                   {pendingActions.map((action) => (

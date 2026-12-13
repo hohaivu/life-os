@@ -7,7 +7,7 @@ import { formatCurrency } from "@/lib/currency";
 import { useLifeOS } from "@/store/life-os";
 import { useUpdateItem } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
-import { ObligationItemHeader } from "./obligation-chip";
+import { ObligationChips } from "./obligation-chip";
 import { motion } from "framer-motion";
 import type { ItemDTO } from "@/types/life-os";
 
@@ -88,33 +88,32 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
       </div>
 
       <div className="min-w-0 flex-1">
-        <ObligationItemHeader
-          title={
-            <h4
-              className={cn(
-                "text-sm font-medium leading-snug",
-                done && "line-through text-muted-foreground",
-              )}
+        <div className="flex items-start justify-between gap-2">
+          <h4
+            className={cn(
+              "text-sm font-medium leading-snug",
+              done && "line-through text-muted-foreground",
+            )}
+          >
+            {item.title}
+          </h4>
+          {item.priority > 0 && (
+            <span
+              className="mt-0.5 flex-shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+              style={{
+                background: `${PRIORITY_META[item.priority]?.color}1a`,
+                color: PRIORITY_META[item.priority]?.color,
+              }}
             >
-              {item.title}
-            </h4>
-          }
-          trailing={
-            item.priority > 0 ? (
-              <span
-                className="mt-0.5 flex-shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-                style={{
-                  background: `${PRIORITY_META[item.priority]?.color}1a`,
-                  color: PRIORITY_META[item.priority]?.color,
-                }}
-              >
-                {PRIORITY_META[item.priority]?.name}
-              </span>
-            ) : null
-          }
+              {PRIORITY_META[item.priority]?.name}
+            </span>
+          )}
+        </div>
+        <ObligationChips
           dueDate={item.dueDate || item.scheduledAt}
           hardDeadline={item.hardDeadline}
           promisedTo={item.promisedTo}
+          className="mt-2.5"
         />
 
         {!compact && item.content && (

@@ -180,7 +180,11 @@ export const useLifeOS = create<LifeOSState>((set) => ({
     set((s) => ({ aiDrawerOpen: v, aiDrawerPrefill: v ? s.aiDrawerPrefill : null })),
   openAiDrawerWithPrompt: (prompt) => set({ aiDrawerOpen: true, aiDrawerPrefill: prompt }),
   clearAiDrawerPrefill: () => set({ aiDrawerPrefill: null }),
-  toggleAiDrawer: () => set((s) => ({ aiDrawerOpen: !s.aiDrawerOpen })),
+  toggleAiDrawer: () =>
+    set((s) => ({
+      aiDrawerOpen: !s.aiDrawerOpen,
+      aiDrawerPrefill: s.aiDrawerOpen ? null : s.aiDrawerPrefill,
+    })),
   toggleLayer: (id) =>
     set((s) => ({
       calendarLayers: s.calendarLayers.includes(id)

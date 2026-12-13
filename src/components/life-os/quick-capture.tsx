@@ -19,6 +19,7 @@ import { Icon } from "./icon";
 import { ObligationChip } from "./obligation-chip";
 import { ITEM_TYPE_MAP } from "@/lib/constants";
 import { fromDateOnlyInput } from "@/lib/dates";
+import { normalizeObligationFields } from "@/lib/validators";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -124,10 +125,12 @@ export function QuickCapture() {
         title,
         type: type === "idea" ? "task" : type,
         status: "active",
-        commitment: "commit",
+        ...normalizeObligationFields({
+          commitment: "commit",
+          hardDeadline,
+          promisedTo,
+        }),
         dueDate: fromDateOnlyInput(dueDate) ?? null,
-        hardDeadline,
-        promisedTo: promisedTo.trim() || null,
         domainId: domainId || null,
         projectId: projectId || null,
       });

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLifeOS } from "@/store/life-os";
 import { usePendingActions, useResolvePendingAction, type PendingActionItem } from "@/lib/hooks";
 import { Icon } from "./icon";
-import { formatDayMonth, ObligationChips } from "./obligation-chip";
+import { ObligationChips } from "./obligation-chip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
@@ -178,69 +178,47 @@ function extractRescheduleEntries(
 function buildRescheduleDetailLine(entry: PendingActionPayloadEntry): string | null {
   const workTarget = entry.scheduledAt || entry.timeBlockStart;
   const dueTarget = entry.dueDate || entry.newDueDate;
-  const currentDueText = formatDayMonth(entry.currentDueDate);
+  const currentDueText = fmtDate(entry.currentDueDate, "dd/MM");
+  const dueTargetText = fmtDate(dueTarget, "dd/MM");
+
+  const deadlineNote =
+    entry.hardDeadline && currentDueText
+      ? dueTargetText && dueTargetText !== currentDueText
+        ? `Đề xuất dời hạn thật từ ${currentDueText} sang ${dueTargetText}.`
+        : `Hạn thật ${currentDueText} vẫn giữ nguyên.`
+      : null;
 
   if (workTarget) {
-    const workText = formatDayMonth(workTarget);
-    const dueTargetText = formatDayMonth(dueTarget);
+    const workText = fmtDate(workTarget, "dd/MM");
     const base = workText ? `Dời giờ làm sang ${workText}.` : "Đề xuất dời giờ làm.";
-    if (
-      entry.hardDeadline &&
-      currentDueText &&
-      (!dueTargetText || dueTargetText === currentDueText)
-    ) {
-      return `${base} Hạn thật ${currentDueText} vẫn giữ nguyên.`;
-    }
-    if (entry.hardDeadline && currentDueText && dueTargetText && dueTargetText !== currentDueText) {
-      return `${base} Đề xuất dời hạn thật từ ${currentDueText} sang ${dueTargetText}.`;
-    }
-    return base;
+    return deadlineNote ? `${base} ${deadlineNote}` : base;
   }
 
-  const dueText = formatDayMonth(dueTarget);
-  if (dueText) {
-    if (entry.hardDeadline && currentDueText && dueText !== currentDueText) {
-      return `Đề xuất dời hạn thật từ ${currentDueText} sang ${dueText}.`;
+  if (dueTargetText) {
+    if (entry.hardDeadline && currentDueText && dueTargetText !== currentDueText) {
+      return deadlineNote;
     }
-    if (entry.hardDeadline && currentDueText && dueText === currentDueText) {
-      return `Dời sang ${dueText}. Hạn thật ${currentDueText} vẫn giữ nguyên.`;
-    }
-    return `Dời sang ${dueText}.`;
+    return deadlineNote
+      ? `Dời sang ${dueTargetText}. ${deadlineNote}`
+      : `Dời sang ${dueTargetText}.`;
   }
 
   return entry.lastSlipReason || null;
 }
 
-function RescheduleApprovalCard({
+function RescheduleProposalBody({
   action,
-  highlighted,
-  compact,
   isPending,
-  cardRef,
   onResolve,
 }: {
   action: PendingActionItem;
-  highlighted: boolean;
-  compact: boolean;
   isPending: boolean;
-  cardRef: React.RefObject<HTMLDivElement | null>;
   onResolve: (decision: "approve" | "reject") => void;
 }) {
   const entries = extractRescheduleEntries(action.payload);
 
   return (
-    <motion.div
-      ref={cardRef}
-      layout
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
-      className={cn(
-        "rounded-[10px] border bg-card transition-all",
-        compact ? "p-4" : "p-5",
-        highlighted ? "border-foreground ring-2 ring-ring/30 shadow-sm" : "border-border",
-      )}
-    >
+    <>
       <p className="text-xs font-medium text-muted-foreground">Đề xuất dời việc · cần bạn duyệt</p>
 
       {entries.length > 0 ? (
@@ -297,7 +275,7 @@ function RescheduleApprovalCard({
           {isPending ? "Đang xử lý…" : "Duyệt dời"}
         </Button>
       </div>
-    </motion.div>
+    </>
   );
 }
 
@@ -322,6 +300,7 @@ export function PendingActionCard({
     }
   }, [highlighted]);
 
+  const isReschedule = action.actionType === "reschedule" || action.actionType === "reflow_slipped";
   const meta = ACTION_TYPE_LABELS[action.actionType] || {
     label: action.actionType.replace(/_/g, " "),
     color: "#6366f1",
@@ -338,19 +317,6 @@ export function PendingActionCard({
     }
   }
 
-  if (action.actionType === "reschedule" || action.actionType === "reflow_slipped") {
-    return (
-      <RescheduleApprovalCard
-        action={action}
-        highlighted={highlighted}
-        compact={compact}
-        isPending={resolve.isPending}
-        cardRef={cardRef}
-        onResolve={(decision) => void handleResolve(decision)}
-      />
-    );
-  }
-
   return (
     <motion.div
       ref={cardRef}
@@ -359,60 +325,79 @@ export function PendingActionCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       className={cn(
-        "rounded-xl border bg-card/80 transition-all",
-        compact ? "p-3" : "p-3.5",
-        highlighted
-          ? "border-emerald-500 ring-2 ring-emerald-500/30 shadow-md"
-          : "border-border/60",
+        "border transition-all",
+        isReschedule
+          ? cn(
+              "rounded-[10px] bg-card",
+              compact ? "p-4" : "p-5",
+              highlighted ? "border-foreground ring-2 ring-ring/30 shadow-sm" : "border-border",
+            )
+          : cn(
+              "rounded-xl bg-card/80",
+              compact ? "p-3" : "p-3.5",
+              highlighted
+                ? "border-emerald-500 ring-2 ring-emerald-500/30 shadow-md"
+                : "border-border/60",
+            ),
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
-              style={{ background: `${meta.color}1a`, color: meta.color }}
-            >
-              <Icon name={meta.icon} className="h-3 w-3" />
-              {meta.label}
-            </span>
-            {action.source && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                {action.source}
-              </span>
-            )}
+      {isReschedule ? (
+        <RescheduleProposalBody
+          action={action}
+          isPending={resolve.isPending}
+          onResolve={(decision) => void handleResolve(decision)}
+        />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                  style={{ background: `${meta.color}1a`, color: meta.color }}
+                >
+                  <Icon name={meta.icon} className="h-3 w-3" />
+                  {meta.label}
+                </span>
+                {action.source && (
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                    {action.source}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm font-medium leading-snug text-foreground">{action.summary}</p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={resolve.isPending}
+                onClick={() => handleResolve("reject")}
+                className="h-7 gap-1 px-2.5 text-xs text-muted-foreground hover:text-rose-500"
+              >
+                <Icon name="X" className="h-3 w-3" />
+                Từ chối
+              </Button>
+              <Button
+                size="sm"
+                disabled={resolve.isPending}
+                onClick={() => handleResolve("approve")}
+                className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
+              >
+                {resolve.isPending ? (
+                  <Icon name="Loader2" className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Icon name="Check" className="h-3 w-3" />
+                )}
+                Duyệt
+              </Button>
+            </div>
           </div>
-          <p className="text-sm font-medium leading-snug text-foreground">{action.summary}</p>
-        </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={resolve.isPending}
-            onClick={() => handleResolve("reject")}
-            className="h-7 gap-1 px-2.5 text-xs text-muted-foreground hover:text-rose-500"
-          >
-            <Icon name="X" className="h-3 w-3" />
-            Từ chối
-          </Button>
-          <Button
-            size="sm"
-            disabled={resolve.isPending}
-            onClick={() => handleResolve("approve")}
-            className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
-          >
-            {resolve.isPending ? (
-              <Icon name="Loader2" className="h-3 w-3 animate-spin" />
-            ) : (
-              <Icon name="Check" className="h-3 w-3" />
-            )}
-            Duyệt
-          </Button>
-        </div>
-      </div>
-
-      <PayloadPreview payload={action.payload} currency={currency} />
+          <PayloadPreview payload={action.payload} currency={currency} />
+        </>
+      )}
     </motion.div>
   );
 }

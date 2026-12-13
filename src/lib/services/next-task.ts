@@ -1,9 +1,8 @@
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
-import { hasRealObligation } from "@/lib/validators";
+import { COMMITTED_STATES, hasRealObligation, isCommittedState } from "@/lib/validators";
 
 export type EnergyLevel = 1 | 2 | 3;
 export type TaskIntensity = "normal" | "light";
-export const COMMITTED_NEXT_TASK_STATES = ["commit", "scheduled"] as const;
 
 export type NextTaskCandidate = {
   id: string;
@@ -97,16 +96,16 @@ function compareMainCandidates(
   b: NextTaskCandidate,
   todayEndMs: number,
 ): number {
-  const aObligationToday = hasRealObligation(a) && hasRealConsequence(a, todayEndMs);
-  const bObligationToday = hasRealObligation(b) && hasRealConsequence(b, todayEndMs);
+  const aDueToday = hasRealConsequence(a, todayEndMs);
+  const bDueToday = hasRealConsequence(b, todayEndMs);
+  const aObligationToday = hasRealObligation(a) && aDueToday;
+  const bObligationToday = hasRealObligation(b) && bDueToday;
   if (aObligationToday !== bObligationToday) {
     return aObligationToday ? -1 : 1;
   }
 
-  const aHasConsequence = hasRealConsequence(a, todayEndMs);
-  const bHasConsequence = hasRealConsequence(b, todayEndMs);
-  if (aHasConsequence !== bHasConsequence) {
-    return aHasConsequence ? -1 : 1;
+  if (aDueToday !== bDueToday) {
+    return aDueToday ? -1 : 1;
   }
 
   if (a.priority !== b.priority) {
@@ -148,9 +147,7 @@ export function pickMainAndLight(
   opts: PickMainAndLightOptions,
 ): PickMainAndLightResult {
   const intensity: TaskIntensity = opts.energy === 1 ? "light" : "normal";
-  const eligible = tasks.filter(
-    (task) => task.commitment === "commit" || task.commitment === "scheduled",
-  );
+  const eligible = tasks.filter((task) => isCommittedState(task.commitment));
   if (eligible.length === 0) {
     return { main: null, light: null, intensity };
   }
@@ -191,7 +188,7 @@ export async function loadNextTaskCandidates(
     where: {
       type: "task",
       status: "active",
-      commitment: { in: [...COMMITTED_NEXT_TASK_STATES] },
+      commitment: { in: [...COMMITTED_STATES] },
     },
     select: NEXT_TASK_SELECT,
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],

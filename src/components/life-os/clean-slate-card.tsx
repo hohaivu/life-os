@@ -2,17 +2,41 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { formatDayMonth, ObligationChips } from "./obligation-chip";
+import { getErrorMessage } from "@/lib/api";
+import { fmtDate } from "@/lib/dates";
 import {
   useApplyCleanSlate,
   useCleanSlate,
   useDismissCleanSlate,
   useUndoCleanSlate,
 } from "@/lib/hooks";
-import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
+import { ObligationChips } from "./obligation-chip";
 
 type CleanSlatePhase = "idle" | "preview" | "done";
+
+function CleanSlatePreviewGroup({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: Array<{ id: string; label: string; detail: string }>;
+}) {
+  if (rows.length === 0) return null;
+  return (
+    <div className="mt-5">
+      <p className="text-sm font-medium">{title}</p>
+      <div className="mt-1 divide-y divide-border">
+        {rows.map((row) => (
+          <div key={row.id} className="flex items-center justify-between gap-4 py-2.5 text-sm">
+            <span className="text-foreground">{row.label}</span>
+            <span className="shrink-0 text-muted-foreground">{row.detail}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function CleanSlateCard() {
   const { data } = useCleanSlate();
@@ -105,60 +129,34 @@ export function CleanSlateCard() {
           Chỉ chạm vào áp dụng mới được đổi gì. Không xóa gì.
         </p>
 
-        {data.snooze.length > 0 && (
-          <div className="mt-5">
-            <p className="text-sm font-medium">Sẽ cất lại · không chạm từ 14 ngày trở lên</p>
-            <div className="mt-1 divide-y divide-border">
-              {data.snooze.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 py-2.5 text-sm"
-                >
-                  <span className="text-foreground">{item.title}</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    Không mở từ {formatDayMonth(item.updatedAt)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <CleanSlatePreviewGroup
+          title="Sẽ cất lại · không chạm từ 14 ngày trở lên"
+          rows={data.snooze.map((item) => ({
+            id: item.id,
+            label: item.title,
+            detail: `Không mở từ ${fmtDate(item.updatedAt, "dd/MM")}`,
+          }))}
+        />
 
-        {data.clearDate.length > 0 && (
-          <div className="mt-5">
-            <p className="text-sm font-medium">Bỏ ngày cũ · việc mềm</p>
-            <div className="mt-1 divide-y divide-border">
-              {data.clearDate.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 py-2.5 text-sm"
-                >
-                  <span className="text-foreground">{item.title}</span>
-                  <span className="shrink-0 text-muted-foreground">
-                    {item.dueDate ? `Dự kiến ${formatDayMonth(item.dueDate)} → bỏ ngày` : "Bỏ ngày"}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <CleanSlatePreviewGroup
+          title="Bỏ ngày cũ · việc mềm"
+          rows={data.clearDate.map((item) => ({
+            id: item.id,
+            label: item.title,
+            detail: item.dueDate
+              ? `Dự kiến ${fmtDate(item.dueDate, "dd/MM")} → bỏ ngày`
+              : "Bỏ ngày",
+          }))}
+        />
 
-        {data.expireActions.length > 0 && (
-          <div className="mt-5">
-            <p className="text-sm font-medium">Đề xuất AI sẽ hết hạn</p>
-            <div className="mt-1 divide-y divide-border">
-              {data.expireActions.map((action) => (
-                <div
-                  key={action.id}
-                  className="flex items-center justify-between gap-4 py-2.5 text-sm"
-                >
-                  <span className="text-foreground">{action.summary}</span>
-                  <span className="shrink-0 text-muted-foreground">Hết hạn khi áp dụng</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <CleanSlatePreviewGroup
+          title="Đề xuất AI sẽ hết hạn"
+          rows={data.expireActions.map((action) => ({
+            id: action.id,
+            label: action.summary,
+            detail: "Hết hạn khi áp dụng",
+          }))}
+        />
 
         <div className="mt-5 rounded-[10px] bg-muted p-4">
           <p className="text-sm font-medium">Giữ nguyên · không chạm tới</p>

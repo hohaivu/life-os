@@ -16,7 +16,9 @@ import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
   FINANCE_CURRENCY_ENUM,
+  isCommittedState,
   normalizeObligationFields,
+  PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools } from "./finance-transaction-tools";
@@ -321,15 +323,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .describe(
             "True only for a real external deadline (commit/scheduled only; cleared on idea/want)",
           ),
-        promisedTo: z
-          .string()
-          .trim()
-          .max(120)
-          .nullable()
-          .optional()
-          .describe(
-            "Free-text person name this item is promised to (commit/scheduled only; cleared on idea/want)",
-          ),
+        promisedTo: PROMISED_TO_SCHEMA.describe(
+          "Free-text person name this item is promised to (commit/scheduled only; cleared on idea/want)",
+        ),
         status: z.enum(["inbox", "active"]).optional(),
         content: z.string().optional(),
         priority: z.number().int().min(0).max(4).optional(),
@@ -342,9 +338,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
         const commitment = args.commitment ?? "idea";
-        const status =
-          args.status ??
-          (commitment === "commit" || commitment === "scheduled" ? "active" : "inbox");
+        const status = args.status ?? (isCommittedState(commitment) ? "active" : "inbox");
         const obligation = normalizeObligationFields({
           commitment,
           hardDeadline: args.hardDeadline,

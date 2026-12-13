@@ -11,6 +11,7 @@ import type {
   FinanceBudget,
 } from "@prisma/client";
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
+import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type { CommitmentState, FinanceAccountType } from "@/lib/validators";
@@ -858,24 +859,14 @@ export interface UpdateSafeToSpendSettingsPayload {
 
 // ── Next Task & Clean Slate DTOs ────────────────────────────────────────────
 
-export interface NextTaskItemDTO {
-  id: string;
-  title: string;
-  dueDate: string | null;
-  priority: number;
-  energy: number;
-  durationMinutes: number | null;
-  rescheduleCount: number;
-  commitment: string;
-  hardDeadline: boolean;
-  promisedTo: string | null;
+export interface NextTaskItemDTO extends Omit<Serialized<NextTaskCandidate>, "domain"> {
   domain: string | null;
 }
 
 export interface NextTaskResponse {
   main: NextTaskItemDTO | null;
   light: NextTaskItemDTO | null;
-  intensity: "normal" | "light";
+  intensity: TaskIntensity;
 }
 
 export interface CleanSlateItemDTO {

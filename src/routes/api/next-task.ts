@@ -8,20 +8,13 @@ import {
   type NextTaskCandidate,
   pickMainAndLight,
 } from "@/lib/services/next-task";
+import type { NextTaskItemDTO } from "@/types/life-os";
 
-function serializeNextTask(task: NextTaskCandidate | null) {
+function serializeNextTask(task: NextTaskCandidate | null): NextTaskItemDTO | null {
   if (!task) return null;
   return {
-    id: task.id,
-    title: task.title,
+    ...task,
     dueDate: toIsoOrNull(task.dueDate),
-    priority: task.priority,
-    energy: task.energy,
-    durationMinutes: task.durationMinutes,
-    rescheduleCount: task.rescheduleCount,
-    commitment: task.commitment,
-    hardDeadline: task.hardDeadline,
-    promisedTo: task.promisedTo,
     domain: task.domain ?? null,
   };
 }

@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { parseItemMetadata } from "@/lib/api";
+import { parseItemMetadata, parseJsonObject } from "@/lib/api";
 import { toIsoOrNull } from "@/lib/dates";
 import {
   dateKeyToStoredDate,
@@ -687,24 +687,11 @@ export function getEffectiveTimestampMs(item: {
  * Load the effective IANA timezone from the user's preferences Setting row (`prefs-<userId>`).
  * Falls back to `getEffectiveTimezone()` if preferences are missing or invalid.
  */
-export async function loadUserTimezone(
-  userId?: string,
-  prisma: {
-    user: {
-      findFirst(args: {
-        orderBy: { createdAt: "asc" };
-        select: { id: true };
-      }): Promise<{ id: string } | null>;
-    };
-    setting: {
-      findUnique(args: { where: { id: string } }): Promise<{ id: string; value: string } | null>;
-    };
-  } = db,
-): Promise<string> {
+export async function loadUserTimezone(userId?: string): Promise<string> {
   try {
     let targetUserId = userId && userId !== "api-token" ? userId : undefined;
     if (!targetUserId) {
-      const primaryUser = await prisma.user.findFirst({
+      const primaryUser = await db.user.findFirst({
         orderBy: { createdAt: "asc" },
         select: { id: true },
       });
@@ -712,11 +699,11 @@ export async function loadUserTimezone(
     }
 
     const setting = targetUserId
-      ? await prisma.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
+      ? await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
       : null;
 
-    if (setting?.value) {
-      const parsed = JSON.parse(setting.value) as { timezone?: unknown };
+    const parsed = parseJsonObject<{ timezone?: unknown }>(setting?.value);
+    if (parsed) {
       return getEffectiveTimezone(
         typeof parsed.timezone === "string" ? parsed.timezone : undefined,
       );

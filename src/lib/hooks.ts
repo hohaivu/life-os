@@ -168,22 +168,29 @@ export function useItem(id: string | null) {
   });
 }
 
+function invalidateItemDependents(
+  qc: ReturnType<typeof useQueryClient>,
+  extraKeys: ReadonlyArray<readonly unknown[]> = [],
+) {
+  for (const queryKey of [
+    ["items"],
+    qk.stats,
+    ["calendar"],
+    qk.nextTask,
+    qk.cleanSlate,
+    ...extraKeys,
+  ]) {
+    void qc.invalidateQueries({ queryKey });
+  }
+}
+
 export function useCreateItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateItemPayload) =>
       jfetch<ItemDTO>("/api/items", { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: qk.inbox });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: qk.nextTask });
-      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-    },
+    onSuccess: () =>
+      invalidateItemDependents(qc, [qk.inbox, ["project"], ["projects"], ["finance"]]),
   });
 }
 
@@ -192,18 +199,14 @@ export function useUpdateItem() {
   return useMutation({
     mutationFn: ({ id, ...body }: UpdateItemPayload & { id: string }) =>
       jfetch<ItemDTO>(`/api/items/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: qk.item(vars.id) });
-      qc.invalidateQueries({ queryKey: qk.inbox });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: qk.nextTask });
-      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-    },
+    onSuccess: (_d, vars) =>
+      invalidateItemDependents(qc, [
+        qk.item(vars.id),
+        qk.inbox,
+        ["project"],
+        ["projects"],
+        ["finance"],
+      ]),
   });
 }
 
@@ -211,17 +214,8 @@ export function useDeleteItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => jfetch<DeleteResponse>(`/api/items/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: qk.inbox });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: qk.nextTask });
-      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-    },
+    onSuccess: () =>
+      invalidateItemDependents(qc, [qk.inbox, ["project"], ["projects"], ["finance"]]),
   });
 }
 
@@ -594,18 +588,14 @@ export function useResolvePendingAction() {
           body: JSON.stringify({ decision, ...(editedPayload ? { editedPayload } : {}) }),
         },
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["actions"] });
-      qc.invalidateQueries({ queryKey: ["aiChat"] });
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["project"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: qk.nextTask });
-      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-    },
+    onSuccess: () =>
+      invalidateItemDependents(qc, [
+        ["actions"],
+        ["aiChat"],
+        ["projects"],
+        ["project"],
+        ["finance"],
+      ]),
   });
 }
 
@@ -631,17 +621,14 @@ export function useSendAiMessage() {
           body: JSON.stringify({ message, threadId }),
         },
       ),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ["aiChat", vars.threadId || "web-main"] });
-      qc.invalidateQueries({ queryKey: ["aiChat"] });
-      qc.invalidateQueries({ queryKey: ["actions"] });
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: qk.nextTask });
-    },
+    onSuccess: (_d, vars) =>
+      invalidateItemDependents(qc, [
+        ["aiChat", vars.threadId || "web-main"],
+        ["aiChat"],
+        ["actions"],
+        ["projects"],
+        ["finance"],
+      ]),
   });
 }
 
@@ -951,15 +938,6 @@ export function useCleanSlate() {
   });
 }
 
-function invalidateCleanSlateDependents(qc: ReturnType<typeof useQueryClient>) {
-  void qc.invalidateQueries({ queryKey: ["items"] });
-  void qc.invalidateQueries({ queryKey: qk.stats });
-  void qc.invalidateQueries({ queryKey: ["actions"] });
-  void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-  void qc.invalidateQueries({ queryKey: qk.nextTask });
-  void qc.invalidateQueries({ queryKey: ["calendar"] });
-}
-
 export function useApplyCleanSlate() {
   const qc = useQueryClient();
   return useMutation({
@@ -968,7 +946,7 @@ export function useApplyCleanSlate() {
         method: "POST",
         body: JSON.stringify({ action: "apply", ...body }),
       }),
-    onSuccess: () => invalidateCleanSlateDependents(qc),
+    onSuccess: () => invalidateItemDependents(qc, [["actions"]]),
   });
 }
 
@@ -980,7 +958,7 @@ export function useUndoCleanSlate() {
         method: "POST",
         body: JSON.stringify({ action: "undo" }),
       }),
-    onSuccess: () => invalidateCleanSlateDependents(qc),
+    onSuccess: () => invalidateItemDependents(qc, [["actions"]]),
   });
 }
 
