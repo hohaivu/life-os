@@ -3,6 +3,7 @@ import { getEffectiveTimezone, getLocalAnchorUtcDate, toStoredDateKey } from "@/
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import { advanceRecurringDate, normalizeRecurrenceRule } from "@/lib/recurrence";
+import { rollOverFinanceFunds } from "@/lib/services/finance-funds";
 
 /**
  * Gentle 7-day habit consistency percentage (0-100) without punitive streak resets.
@@ -35,6 +36,7 @@ export interface SchedulerResult {
   results: { type: string; created: number; details: string[] }[];
   summary: {
     financeUpdated: number;
+    fundsRolledOver: number;
     tasksUpdated: number;
     habitsEvaluated: number;
   };
@@ -85,6 +87,12 @@ export async function runScheduler(
   });
   if (financeDetails.length) {
     results.push({ type: "finance", created: financeDetails.length, details: financeDetails });
+  }
+
+  // 1b. Carry flexible/seasonal fund balances into the new month (idempotent)
+  const fundsRolledOver = await rollOverFinanceFunds(prisma, now, timezone);
+  if (fundsRolledOver) {
+    results.push({ type: "finance-funds", created: fundsRolledOver, details: [] });
   }
 
   // 2. Recurring tasks past their due date
@@ -145,6 +153,7 @@ export async function runScheduler(
     results,
     summary: {
       financeUpdated: financeDetails.length,
+      fundsRolledOver,
       tasksUpdated: taskDetails.length,
       habitsEvaluated: habits.length,
     },

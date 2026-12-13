@@ -42,6 +42,7 @@ describe("scheduler service", () => {
     const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
 
     const prismaMock = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -103,6 +104,7 @@ describe("scheduler service", () => {
 
     const vnUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const vnPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -138,6 +140,7 @@ describe("scheduler service", () => {
 
     const laUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const laPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()

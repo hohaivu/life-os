@@ -292,10 +292,12 @@ model FinanceBudget {
   id          String   @id @default(cuid())
   month       String
   category    String
-  limitAmount Decimal  @db.Decimal(14, 2)
-  currency    String   @default("VND")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  limitAmount     Decimal  @db.Decimal(14, 2)
+  currency        String   @default("VND")
+  envelopeType    String   @default("category")
+  carryoverAmount Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([month, category])
 }

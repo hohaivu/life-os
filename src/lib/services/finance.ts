@@ -74,6 +74,23 @@ export function sumIncomeExpense(
   return { income, expense, net: roundCurrency(income - expense) };
 }
 
+/** Expense totals keyed by normalized category; the one spent rule budgets and fund rollover share. */
+export function sumExpenseByCategory(
+  transactions: ReadonlyArray<{ kind: string; amount: FinanceNumericInput; category: string }>,
+): Map<string, number> {
+  const spent = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.kind !== "expense") continue;
+    const key = normalizeFinanceCategory(tx.category);
+    spent.set(key, roundCurrency((spent.get(key) ?? 0) + toFinanceNumber(tx.amount)));
+  }
+  return spent;
+}
+
+export function budgetSpent(spentByCategory: Map<string, number>, category: string): number {
+  return spentByCategory.get(normalizeFinanceCategory(category)) ?? 0;
+}
+
 export type FinanceTransactionLike = {
   id: string;
   kind: string;
@@ -93,6 +110,8 @@ export type FinanceBudgetLike = {
   category: string;
   limitAmount: number | string | { toNumber(): number };
   currency?: string;
+  envelopeType?: string;
+  carryoverAmount?: number | string | { toNumber(): number };
 };
 
 export type FinanceAccountLike = {
@@ -111,7 +130,7 @@ export type SerializedTransaction<T extends FinanceTransactionLike = FinanceTran
 };
 
 export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = {
-  [K in keyof T]: K extends "limitAmount" ? number : T[K];
+  [K in keyof T]: K extends "limitAmount" | "carryoverAmount" ? number : T[K];
 };
 
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
@@ -397,6 +416,9 @@ export function serializeBudget<T extends FinanceBudgetLike>(budget: T): Seriali
   return {
     ...budget,
     limitAmount: toFinanceNumber(budget.limitAmount),
+    ...(budget.carryoverAmount !== undefined && {
+      carryoverAmount: toFinanceNumber(budget.carryoverAmount),
+    }),
   } as SerializedBudget<T>;
 }
 
@@ -487,15 +509,13 @@ export function computeMonthlySummary(params: {
   let income = 0;
   let expense = 0;
   let saving = 0;
-  const spentByCategory = new Map<string, number>();
+  const spentByCategory = sumExpenseByCategory(monthTransactions);
 
   for (const tx of monthTransactions) {
     if (tx.kind === "income") {
       income += tx.amount;
     } else if (tx.kind === "expense") {
       expense += tx.amount;
-      const key = normalizeFinanceCategory(tx.category);
-      spentByCategory.set(key, roundCurrency((spentByCategory.get(key) ?? 0) + tx.amount));
     } else if (tx.kind === "saving") {
       saving += tx.amount;
     }
@@ -510,13 +530,18 @@ export function computeMonthlySummary(params: {
     .filter((b) => b.month === month)
     .map((b) => {
       const limitAmount = toFinanceNumber(b.limitAmount);
-      const spent = spentByCategory.get(normalizeFinanceCategory(b.category)) ?? 0;
-      const remaining = roundCurrency(limitAmount - spent);
-      const percent = limitAmount > 0 ? Math.round((spent / limitAmount) * 100) : 0;
+      const carryoverAmount = toFinanceNumber(b.carryoverAmount ?? 0);
+      const available = roundCurrency(limitAmount + carryoverAmount);
+      const spent = budgetSpent(spentByCategory, b.category);
+      const remaining = roundCurrency(available - spent);
+      const percent = available > 0 ? Math.round((spent / available) * 100) : 0;
       return {
         id: b.id,
         category: b.category,
+        envelopeType: b.envelopeType ?? "category",
         limitAmount,
+        carryoverAmount,
+        available,
         spent,
         remaining,
         percent,

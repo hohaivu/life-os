@@ -132,6 +132,9 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           ),
         );
         const budgetLimit = budget ? Number(budget.limitAmount) : null;
+        const carryoverAmount = budget ? Number(budget.carryoverAmount) : null;
+        const available =
+          budgetLimit !== null ? roundCurrency(budgetLimit + (carryoverAmount ?? 0)) : null;
 
         return {
           logged: true,
@@ -139,9 +142,12 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           budgetSummary: {
             month: monthKey,
             category: budget ? budget.category : category,
+            envelopeType: budget ? budget.envelopeType : null,
             limitAmount: budgetLimit,
+            carryoverAmount,
+            available,
             spentThisMonth,
-            remaining: budgetLimit !== null ? roundCurrency(budgetLimit - spentThisMonth) : null,
+            remaining: available !== null ? roundCurrency(available - spentThisMonth) : null,
             currency: budget ? budget.currency : currency,
           },
         };

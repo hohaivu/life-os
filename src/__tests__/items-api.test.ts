@@ -90,6 +90,9 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     financeTransaction: {
       create: vi.fn(),
     },
+    financeBudget: {
+      findMany: vi.fn(async () => []),
+    },
     $transaction: vi.fn(),
   },
   mockRequireAuth: vi.fn(),

@@ -455,7 +455,11 @@ export interface FinanceBudgetDTO extends Omit<Serialized<FinanceBudget>, "limit
 export interface FinanceBudgetItem {
   id: string;
   category: string;
+  envelopeType: string;
   limitAmount: number;
+  carryoverAmount: number;
+  /** limitAmount + carryoverAmount */
+  available: number;
   spent: number;
   remaining: number;
   percent: number;

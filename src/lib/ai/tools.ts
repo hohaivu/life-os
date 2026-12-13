@@ -17,6 +17,7 @@ import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
+  ENVELOPE_TYPES,
   FINANCE_CURRENCY_ENUM,
   isCommittedState,
   normalizeObligationFields,
@@ -241,11 +242,15 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             expenseByCategory: Object.fromEntries(expenseByCategoryMap),
             budgets: monthBudgets.map((b) => {
               const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
+              const available = Number(b.limitAmount) + Number(b.carryoverAmount);
               return {
                 category: b.category,
+                envelopeType: b.envelopeType,
                 limitAmount: Number(b.limitAmount),
+                carryoverAmount: Number(b.carryoverAmount),
+                available,
                 spent,
-                remaining: Number(b.limitAmount) - spent,
+                remaining: available - spent,
                 currency: b.currency,
               };
             }),
@@ -640,6 +645,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         category: z.string().min(1).max(80),
         limitAmount: z.number().nonnegative(),
         currency: FINANCE_CURRENCY_ENUM.optional(),
+        envelopeType: z.enum(ENVELOPE_TYPES).optional(),
       }),
       execute: async (args) =>
         recordProposal("budget_update", args.summary, {
@@ -647,6 +653,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           category: args.category,
           limitAmount: args.limitAmount,
           currency: args.currency ?? defaultCurrency,
+          envelopeType: args.envelopeType,
         }),
     }),
   };
