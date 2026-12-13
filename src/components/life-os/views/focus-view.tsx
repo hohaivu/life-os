@@ -68,9 +68,7 @@ export function FocusView() {
     selectedItemType,
     soundEnabled,
   } = focusTimer;
-  const { data: focusToday } = useFocusToday();
-  const completedSessions = focusToday?.sessions ?? 0;
-  const todayMinutes = focusToday?.minutes ?? 0;
+  const { sessions, minutes } = useFocusToday().data ?? { sessions: 0, minutes: 0 };
 
   function toggleSound() {
     const v = !soundEnabled;
@@ -316,21 +314,21 @@ export function FocusView() {
           <SectionCard title="Today" icon="Flame">
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-amber-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-amber-500">{completedSessions}</div>
+                <div className="text-3xl font-bold text-amber-500">{sessions}</div>
                 <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
                   sessions
                 </div>
               </div>
               <div className="rounded-xl bg-emerald-500/10 p-4 text-center">
-                <div className="text-3xl font-bold text-emerald-500">{todayMinutes}</div>
+                <div className="text-3xl font-bold text-emerald-500">{minutes}</div>
                 <div className="mt-1 text-[11px] uppercase tracking-wide text-muted-foreground">
                   focus minutes
                 </div>
               </div>
             </div>
-            {completedSessions > 0 && (
+            {sessions > 0 && (
               <div className="mt-3 flex justify-center gap-1.5">
-                {Array.from({ length: Math.min(completedSessions, 8) }).map((_, i) => (
+                {Array.from({ length: Math.min(sessions, 8) }).map((_, i) => (
                   <motion.span
                     key={i}
                     initial={{ scale: 0 }}
@@ -341,8 +339,8 @@ export function FocusView() {
                     <Icon name="CircleDot" className="h-4 w-4" />
                   </motion.span>
                 ))}
-                {completedSessions > 8 && (
-                  <span className="text-sm text-muted-foreground">+{completedSessions - 8}</span>
+                {sessions > 8 && (
+                  <span className="text-sm text-muted-foreground">+{sessions - 8}</span>
                 )}
               </div>
             )}

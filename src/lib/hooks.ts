@@ -362,9 +362,16 @@ export function useSearch(q: string) {
   });
 }
 
-// ── Habit logs & timezone day helpers ──
-export function invalidateHabitDayQueries(qc: QueryClient): void {
-  invalidateKeys(qc, [["habitLogs"], ["items"], ["item"], qk.stats]);
+// ── Day-scoped queries & timezone day helpers ──
+export function invalidateDayQueries(qc: QueryClient): void {
+  invalidateKeys(qc, [
+    ["habitLogs"],
+    ["items"],
+    ["item"],
+    qk.stats,
+    qk.checkInToday,
+    qk.focusToday,
+  ]);
 }
 
 export function applyHydratedPreferences(
@@ -380,7 +387,7 @@ export function applyHydratedPreferences(
   if (timezoneChanged) {
     state.setTimezone(nextTimezone);
     if (qc) {
-      invalidateHabitDayQueries(qc);
+      invalidateDayQueries(qc);
     }
   }
   return timezoneChanged;

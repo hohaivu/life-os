@@ -3,12 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS, VALID_VIEWS, type ViewKey } from "@/store/life-os";
 import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
-import {
-  applyHydratedPreferences,
-  invalidateHabitDayQueries,
-  qk,
-  subscribeTodayKey,
-} from "@/lib/hooks";
+import { applyHydratedPreferences, invalidateDayQueries, subscribeTodayKey } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -270,12 +265,10 @@ export function Shell() {
       .catch(() => {});
   }, [queryClient]);
 
-  // Refresh habit day indicators when local calendar day rolls over in the effective timezone
+  // Refresh day-scoped queries when the local calendar day rolls over in the effective timezone
   useEffect(() => {
     return subscribeTodayKey(timezone, () => {
-      invalidateHabitDayQueries(queryClient);
-      void queryClient.invalidateQueries({ queryKey: qk.checkInToday });
-      void queryClient.invalidateQueries({ queryKey: qk.focusToday });
+      invalidateDayQueries(queryClient);
     });
   }, [timezone, queryClient]);
 

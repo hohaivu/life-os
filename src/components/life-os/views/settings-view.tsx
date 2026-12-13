@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS } from "@/store/life-os";
 import {
   applyHydratedPreferences,
-  invalidateHabitDayQueries,
+  invalidateDayQueries,
   usePreferences,
   useUpdatePreferences,
   useSlackStatus,
@@ -720,7 +720,7 @@ export function SettingsView() {
                   const updated = await updatePrefs({ timezone: v });
                   if (!updated) return;
                   setTimezone(updated.timezone || v);
-                  invalidateHabitDayQueries(queryClient);
+                  invalidateDayQueries(queryClient);
                 }}
               >
                 <SelectTrigger className="h-9">
