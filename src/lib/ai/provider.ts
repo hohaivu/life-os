@@ -3,8 +3,8 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { db } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
+import { loadStoredPrefs } from "@/lib/services/preferences";
 
 export type SupportedProvider =
   | "google"
@@ -31,16 +31,6 @@ export interface ResolvedLanguageModel {
   modelId: string;
 }
 
-const DEFAULT_STORED_PREFS: StoredAiPreferences = {
-  aiEnabled: true,
-  aiSmartInbox: true,
-  aiProvider: "z-ai-sdk",
-  aiApiKey: "",
-  aiBaseUrl: "",
-  aiModel: "",
-  currency: "VND",
-};
-
 const DEFAULT_MODELS: Record<"google" | "openai" | "anthropic" | "openai-compatible", string> = {
   google: "gemini-2.5-flash",
   openai: "gpt-4o-mini",
@@ -55,47 +45,20 @@ export class AiConfigurationError extends Error {
   }
 }
 
-async function resolveTargetUserId(userId?: string): Promise<string | null> {
-  if (userId && userId !== "api-token") {
-    return userId;
-  }
-  const primaryUser = await db.user.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-  return primaryUser?.id ?? null;
-}
-
 export async function loadDecryptedAiPreferences(userId?: string): Promise<StoredAiPreferences> {
-  const targetUserId = await resolveTargetUserId(userId);
-  const setting = targetUserId
-    ? await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
-    : null;
+  const prefs = await loadStoredPrefs(userId);
+  let aiApiKey = prefs.aiApiKey;
 
-  let parsed: Partial<StoredAiPreferences> = {};
-  if (setting?.value) {
+  if (aiApiKey) {
     try {
-      parsed = JSON.parse(setting.value) as Partial<StoredAiPreferences>;
-    } catch {
-      parsed = {};
-    }
-  }
-
-  const merged: StoredAiPreferences = {
-    ...DEFAULT_STORED_PREFS,
-    ...parsed,
-  };
-
-  if (merged.aiApiKey) {
-    try {
-      merged.aiApiKey = decryptSecret(merged.aiApiKey);
+      aiApiKey = decryptSecret(aiApiKey);
     } catch {
       // Leave empty if decryption fails (e.g. rotated APP_ENCRYPTION_KEY) so env fallback still works
-      merged.aiApiKey = "";
+      aiApiKey = "";
     }
   }
 
-  return merged;
+  return { ...prefs, aiApiKey };
 }
 
 function inferEnvProvider(): "google" | "openai" | "anthropic" | "openai-compatible" | null {

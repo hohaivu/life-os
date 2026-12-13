@@ -130,10 +130,23 @@ export function defaultInstallmentAmount(total: number, months: number, currency
   return currency.trim().toUpperCase() === "VND" ? Math.round(raw) : roundCurrency(raw);
 }
 
-function parseDateOrNull(value: Date | string | null | undefined): Date | null {
+export function parseDateOrNull(value: Date | string | null | undefined): Date | null {
   if (!value) return null;
   const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Parse a billing date or ISO timestamp, normalizing date-only `YYYY-MM-DD` strings to UTC noon
+ * so the civil billing day is preserved across UTC-12..UTC+11 while keeping explicit timestamps intact.
+ */
+export function parseBillingDateOrNull(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+  }
+  const iso = parseDateInputToIso(value);
+  return iso ? new Date(iso) : null;
 }
 
 export interface InstallmentState {
@@ -143,6 +156,8 @@ export interface InstallmentState {
   remainingCount: number;
   monthlyAmount: number;
   remainingAmount: number;
+  fee: number;
+  obligationTotal: number;
   nextDueDate: Date | null;
   finished: boolean;
 }
@@ -160,9 +175,15 @@ export function installmentState(
 
   const currency = resolveFinanceCurrency(meta);
   const explicitAmount = toFinanceNumber(meta?.amount);
-  const monthlyAmount =
-    explicitAmount > 0 ? explicitAmount : defaultInstallmentAmount(total, months, currency);
-  const remainingAmount = roundCurrency(remainingCount * monthlyAmount);
+  const defaultAmount = defaultInstallmentAmount(total, months, currency);
+  const monthlyAmount = explicitAmount > 0 ? explicitAmount : defaultAmount;
+  const isDefaultRoundedAmount = explicitAmount > 0 && explicitAmount === defaultAmount;
+  const fee =
+    explicitAmount > 0 && months > 0 && !isDefaultRoundedAmount
+      ? Math.max(0, roundCurrency(months * explicitAmount - total))
+      : 0;
+  const obligationTotal = roundCurrency(total + fee);
+  const remainingAmount = Math.min(obligationTotal, roundCurrency(remainingCount * monthlyAmount));
 
   const parsedStart = parseDateOrNull(startDate);
   const nextDueDate = finished || !parsedStart ? null : addUtcMonths(parsedStart, paidCount);
@@ -174,9 +195,47 @@ export function installmentState(
     remainingCount,
     monthlyAmount,
     remainingAmount,
+    fee,
+    obligationTotal,
     nextDueDate,
     finished,
   };
+}
+
+/**
+ * Count remaining unpaid installment periods whose scheduled due date falls strictly before `before`.
+ */
+export function countInstallmentPeriodsDueBefore(
+  inst: {
+    months: number;
+    paidCount: number;
+    startDate?: Date | string | null;
+    dueDate?: Date | string | null;
+  },
+  before: Date,
+): number {
+  const months = Math.max(0, Math.floor(toFinanceNumber(inst.months)));
+  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
+  const parsedStart = parseBillingDateOrNull(inst.startDate);
+  const fallbackDue = parseBillingDateOrNull(inst.dueDate);
+  if (!parsedStart && !fallbackDue) {
+    return 0;
+  }
+
+  const beforeMs = before.getTime();
+  let periodsDue = 0;
+
+  for (let j = paidCount; j < months; j++) {
+    const due = parsedStart
+      ? addUtcMonths(parsedStart, j)
+      : addUtcMonths(fallbackDue!, j - paidCount);
+    if (due.getTime() >= beforeMs) {
+      break;
+    }
+    periodsDue++;
+  }
+
+  return periodsDue;
 }
 
 export interface InstallmentItemFields {

@@ -16,6 +16,7 @@ import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
+import { buildSafeToSpendTools } from "./safe-to-spend-tools";
 import {
   formatMonthKeyInTimezone,
   getDayBoundsInTimezone,
@@ -346,6 +347,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     ...buildFinanceTransactionTools({ defaultCurrency, timezone }),
 
     ...buildFinanceTools({ defaultCurrency }),
+
+    ...buildSafeToSpendTools({ defaultCurrency }),
 
     completeTask: tool({
       description: "Mark a task item as done right away.",

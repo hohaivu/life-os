@@ -15,10 +15,11 @@ import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
+import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
 import {
   FinanceCommitmentListState,
   FinanceKpiTile,
-  type FinanceQueryState,
+  getFinanceQueryState,
 } from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -103,8 +104,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const [budgetLimit, setBudgetLimit] = useState("");
 
   const displayCurrency = (summary?.currency || storeCurrency || "VND") as "VND" | "USD";
-  const summaryStatus: FinanceQueryState =
-    isLoading && !summary ? "loading" : isSummaryError && !summary ? "error" : "ready";
+  const summaryStatus = getFinanceQueryState(isLoading, isSummaryError, Boolean(summary));
   const totals = summary?.totals || { income: 0, expense: 0, saving: 0, net: 0, fixedMonthly: 0 };
   const budgets = summary?.budgets || [];
   const subscriptions = summary?.subscriptions || [];
@@ -190,6 +190,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   return (
     <div className="space-y-4">
+      <FinanceSafeToSpendCard />
+
       {/* Month switcher & Quick Log Bar */}
       <SectionCard className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-transparent">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -510,7 +512,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       </div>
 
       {/* Subscriptions & Installments */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <section
+        id="finance-commitments"
+        aria-label="Các khoản cố định và trả góp"
+        tabIndex={-1}
+        className="grid gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:grid-cols-2"
+      >
         {/* Recurring Expenses (Subscriptions) */}
         <FinanceRecurringCard
           subscriptions={subscriptions}
@@ -532,7 +539,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           onRetry={() => void refetchSummary()}
           onOpenDetail={openItemDetail}
         />
-      </div>
+      </section>
 
       {/* Monthly Transactions List */}
       <SectionCard

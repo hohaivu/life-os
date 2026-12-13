@@ -7,6 +7,7 @@ const { mockDb, mockRequireAuth, mockPostSlackMessage, mockRunScheduler } = vi.h
     },
     setting: {
       findUnique: vi.fn(),
+      upsert: vi.fn(),
     },
     item: {
       count: vi.fn(),
@@ -33,6 +34,10 @@ const { mockDb, mockRequireAuth, mockPostSlackMessage, mockRunScheduler } = vi.h
     },
     financeAccount: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
     },
     notificationLog: {
       create: vi.fn(),
@@ -65,8 +70,12 @@ vi.mock("@/lib/services/scheduler", () => ({
 }));
 
 import { Route as CronRoute } from "@/routes/api/cron/$job";
+import { Route as AccountsByIdRoute } from "@/routes/api/finance/accounts/$id";
+import { Route as AccountsIndexRoute } from "@/routes/api/finance/accounts/index";
+import { Route as SafeToSpendRoute } from "@/routes/api/finance/safe-to-spend";
 import { Route as TransactionsRoute } from "@/routes/api/finance/transactions/index";
 import { Route as InsightsRoute } from "@/routes/api/insights";
+import { Route as PreferencesRoute } from "@/routes/api/preferences";
 import { Route as ProjectByIdRoute } from "@/routes/api/projects/$id";
 import { Route as StatsRoute } from "@/routes/api/stats";
 
@@ -74,7 +83,7 @@ type HandlerFn<TArgs = { request: Request }> = (ctx: TArgs) => Promise<Response>
 
 function getHandler<TArgs = { request: Request }>(
   route: { options: { server?: unknown } },
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH" | "DELETE",
 ): HandlerFn<TArgs> {
   const server = route.options.server as
     | { handlers?: Record<string, HandlerFn<TArgs>> }
@@ -368,5 +377,285 @@ describe("Finance routes read FinanceTransaction and timezone month bounds", () 
       if (prevCronSecret === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = prevCronSecret;
     }
+  });
+
+  it("handles GET, POST, PATCH (balanceAsOf only on balance), and DELETE for /api/finance/accounts", async () => {
+    const createdAt = new Date("2026-12-01T00:00:00.000Z");
+    const initialAsOf = new Date("2026-12-10T08:00:00.000Z");
+    const baseAccount = {
+      id: "acc-1",
+      name: "VCB",
+      type: "bank",
+      balance: 9_000_000,
+      currency: "VND",
+      balanceAsOf: initialAsOf,
+      createdAt,
+      updatedAt: initialAsOf,
+    };
+
+    mockDb.financeAccount.findMany.mockResolvedValueOnce([baseAccount]);
+    const listRes = await getHandler(
+      AccountsIndexRoute,
+      "GET",
+    )({
+      request: new Request("http://localhost/api/finance/accounts"),
+    });
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json();
+    expect(listBody.accounts).toHaveLength(1);
+    expect(listBody.accounts[0]).toMatchObject({
+      id: "acc-1",
+      name: "VCB",
+      type: "bank",
+      balance: 9_000_000,
+      currency: "VND",
+      balanceAsOf: initialAsOf.toISOString(),
+    });
+
+    mockDb.financeAccount.create.mockResolvedValueOnce(baseAccount);
+    const createRes = await getHandler(
+      AccountsIndexRoute,
+      "POST",
+    )({
+      request: new Request("http://localhost/api/finance/accounts", {
+        method: "POST",
+        body: JSON.stringify({ name: "VCB", type: "bank", balance: 9_000_000, currency: "VND" }),
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const createBody = await createRes.json();
+    expect(createBody.account.balanceAsOf).toBe(initialAsOf.toISOString());
+
+    // Rename keeps balanceAsOf unchanged
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(baseAccount);
+    mockDb.financeAccount.update.mockImplementationOnce(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...baseAccount,
+        ...data,
+      }),
+    );
+    const renameRes = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "PATCH",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/acc-1", {
+        method: "PATCH",
+        body: JSON.stringify({ name: "VCB Salary" }),
+      }),
+      params: { id: "acc-1" },
+    });
+    expect(renameRes.status).toBe(200);
+    const renameCall = mockDb.financeAccount.update.mock.calls[0]?.[0] as {
+      data: Record<string, unknown>;
+    };
+    expect(renameCall.data).toEqual({ name: "VCB Salary" });
+    expect("balanceAsOf" in renameCall.data).toBe(false);
+    const renameBody = await renameRes.json();
+    expect(renameBody.account.balanceAsOf).toBe(initialAsOf.toISOString());
+
+    // Balance update advances balanceAsOf
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(baseAccount);
+    mockDb.financeAccount.update.mockImplementationOnce(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...baseAccount,
+        ...data,
+      }),
+    );
+    const balanceRes = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "PATCH",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/acc-1", {
+        method: "PATCH",
+        body: JSON.stringify({ balance: 10_500_000 }),
+      }),
+      params: { id: "acc-1" },
+    });
+    expect(balanceRes.status).toBe(200);
+    const balanceCall = mockDb.financeAccount.update.mock.calls[1]?.[0] as {
+      data: Record<string, unknown>;
+    };
+    expect(balanceCall.data.balance).toBe(10_500_000);
+    expect(balanceCall.data.balanceAsOf).toBeInstanceOf(Date);
+
+    // Empty body -> 400; missing account -> 404
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(baseAccount);
+    const emptyPatch = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "PATCH",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/acc-1", {
+        method: "PATCH",
+        body: JSON.stringify({}),
+      }),
+      params: { id: "acc-1" },
+    });
+    expect(emptyPatch.status).toBe(400);
+
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(null);
+    const missingPatch = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "PATCH",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/missing", {
+        method: "PATCH",
+        body: JSON.stringify({ name: "X" }),
+      }),
+      params: { id: "missing" },
+    });
+    expect(missingPatch.status).toBe(404);
+
+    // DELETE: 404 when missing, 200 when present
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(null);
+    const missingDel = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "DELETE",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/missing", { method: "DELETE" }),
+      params: { id: "missing" },
+    });
+    expect(missingDel.status).toBe(404);
+
+    mockDb.financeAccount.findUnique.mockResolvedValueOnce(baseAccount);
+    mockDb.financeAccount.delete.mockResolvedValueOnce(baseAccount);
+    const okDel = await getHandler<{ request: Request; params: { id: string } }>(
+      AccountsByIdRoute,
+      "DELETE",
+    )({
+      request: new Request("http://localhost/api/finance/accounts/acc-1", { method: "DELETE" }),
+      params: { id: "acc-1" },
+    });
+    expect(okDel.status).toBe(200);
+    expect(await okDel.json()).toEqual({ ok: true });
+  });
+
+  it("validates auth and ?purchase on GET /api/finance/safe-to-spend and returns computed result", async () => {
+    const GET = getHandler(SafeToSpendRoute, "GET");
+
+    mockRequireAuth.mockResolvedValueOnce(null);
+    const unauthRes = await GET({
+      request: new Request("http://localhost/api/finance/safe-to-spend"),
+    });
+    expect(unauthRes.status).toBe(401);
+
+    for (const badPurchase of ["", "abc", "0", "-5000"]) {
+      const badRes = await GET({
+        request: new Request(
+          `http://localhost/api/finance/safe-to-spend?purchase=${encodeURIComponent(badPurchase)}`,
+        ),
+      });
+      expect(badRes.status).toBe(400);
+    }
+
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-15T03:00:00.000Z"));
+      mockDb.setting.findUnique.mockResolvedValueOnce({
+        id: "prefs-user-1",
+        value: JSON.stringify({
+          currency: "VND",
+          timezone: "Asia/Ho_Chi_Minh",
+          paydayDayOfMonth: 25,
+          essentialsPerDay: 100_000,
+          minimumBuffer: 2_000_000,
+        }),
+      });
+      mockDb.financeAccount.findMany.mockResolvedValueOnce([
+        {
+          id: "acc-1",
+          name: "VCB",
+          type: "bank",
+          balance: 9_000_000,
+          currency: "VND",
+          balanceAsOf: new Date("2026-12-14T10:00:00.000Z"),
+        },
+        {
+          id: "acc-2",
+          name: "Visa",
+          type: "credit",
+          balance: 1_000_000,
+          currency: "VND",
+          balanceAsOf: new Date("2026-12-14T10:00:00.000Z"),
+        },
+      ]);
+      mockDb.financeTransaction.findMany.mockResolvedValueOnce([
+        {
+          kind: "saving",
+          amount: 1_000_000,
+          currency: "VND",
+          occurredAt: new Date("2026-12-14T12:00:00.000Z"),
+        },
+      ]);
+      mockDb.item.findMany.mockResolvedValueOnce([]);
+
+      const okRes = await GET({
+        request: new Request("http://localhost/api/finance/safe-to-spend?purchase=500000"),
+      });
+      expect(okRes.status).toBe(200);
+      const body = await okRes.json();
+      expect(body.status).toBe("ok");
+      expect(body.safeToSpend).toBe(4_000_000);
+      expect(body.purchaseAmount).toBe(500_000);
+      expect(body.afterPurchase).toBe(3_500_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps PATCH /api/preferences idempotent and preserves aiProvider, currency, and encrypted aiApiKey", async () => {
+    let storedSetting = JSON.stringify({
+      aiEnabled: true,
+      aiSmartInbox: true,
+      aiProvider: "openai",
+      aiApiKey: "enc:secret-key-blob",
+      aiBaseUrl: "",
+      aiModel: "gpt-4o-mini",
+      qrLoginEnabled: true,
+      notificationsEnabled: false,
+      currency: "USD",
+      timezone: "America/New_York",
+    });
+
+    mockDb.setting.findUnique.mockImplementation(async () => ({
+      id: "prefs-user-1",
+      value: storedSetting,
+    }));
+    mockDb.setting.upsert.mockImplementation(async ({ update }: { update: { value: string } }) => {
+      storedSetting = update.value;
+      return { id: "prefs-user-1", value: storedSetting };
+    });
+
+    const PATCH = getHandler(PreferencesRoute, "PATCH");
+    const payload = {
+      paydayDayOfMonth: 25,
+      essentialsPerDay: 100_000,
+      minimumBuffer: 2_000_000,
+    };
+
+    const firstRes = await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    });
+    expect(firstRes.status).toBe(200);
+    const afterFirst = storedSetting;
+
+    const secondRes = await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }),
+    });
+    expect(secondRes.status).toBe(200);
+    expect(storedSetting).toBe(afterFirst);
+
+    const parsedStored = JSON.parse(storedSetting) as Record<string, unknown>;
+    expect(parsedStored.aiProvider).toBe("openai");
+    expect(parsedStored.currency).toBe("USD");
+    expect(parsedStored.aiApiKey).toBe("enc:secret-key-blob");
+    expect(parsedStored.paydayDayOfMonth).toBe(25);
+    expect(parsedStored.essentialsPerDay).toBe(100_000);
+    expect(parsedStored.minimumBuffer).toBe(2_000_000);
   });
 });

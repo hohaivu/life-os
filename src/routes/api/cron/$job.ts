@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ok, bad, notFound } from "@/lib/api";
 import { db } from "@/lib/db";
 import { formatCurrency } from "@/lib/currency";
-import { loadDecryptedAiPreferences } from "@/lib/ai/provider";
+import { loadStoredPrefs } from "@/lib/services/preferences";
 import {
   formatDateKeyInTimezone,
   formatMonthKeyInTimezone,
@@ -94,7 +94,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     return notFound(`Unknown cron job: ${job}`);
   }
 
-  const prefs = await loadDecryptedAiPreferences();
+  const prefs = await loadStoredPrefs();
   const timezone = getEffectiveTimezone(prefs.timezone);
   const currency = prefs.currency === "USD" ? "USD" : "VND";
   const now = new Date();

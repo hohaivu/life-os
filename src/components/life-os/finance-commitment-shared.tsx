@@ -21,16 +21,33 @@ import { Icon } from "./icon";
 
 export type FinanceQueryState = "loading" | "error" | "ready";
 
-interface FinanceAmountInputProps extends Omit<
-  ComponentProps<"input">,
-  "type" | "min" | "step" | "inputMode"
-> {
-  currency: "VND" | "USD";
+export function getFinanceQueryState(
+  isLoading: boolean,
+  isError: boolean,
+  hasData: boolean,
+): FinanceQueryState {
+  if (isLoading && !hasData) return "loading";
+  if (isError && !hasData) return "error";
+  return "ready";
 }
 
-export function FinanceAmountInput({ currency, ...props }: FinanceAmountInputProps) {
-  const { min, step, inputMode } = financeAmountInputConstraints(currency);
-  return <Input type="number" min={min} step={step} inputMode={inputMode} {...props} />;
+interface FinanceAmountInputProps extends Omit<
+  ComponentProps<"input">,
+  "type" | "step" | "inputMode"
+> {
+  currency: string;
+  allowNegative?: boolean;
+}
+
+export function FinanceAmountInput({
+  currency,
+  min,
+  allowNegative = false,
+  ...props
+}: FinanceAmountInputProps) {
+  const { min: defaultMin, step, inputMode } = financeAmountInputConstraints(currency);
+  const resolvedMin = min ?? (allowNegative ? undefined : defaultMin);
+  return <Input type="number" min={resolvedMin} step={step} inputMode={inputMode} {...props} />;
 }
 
 export function FinanceCommitmentHeaderTotal({

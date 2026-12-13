@@ -92,6 +92,8 @@ describe("finance commitments domain helpers", () => {
       remainingCount: 12,
       monthlyAmount: 1_000_000,
       remainingAmount: 12_000_000,
+      fee: 0,
+      obligationTotal: 12_000_000,
       nextDueDate: start,
       finished: false,
     });
@@ -421,5 +423,65 @@ describe("finance commitments domain helpers", () => {
     expect(clearedEmpty.status).toBe("active");
     expect(clearedEmpty.dueDate?.toISOString()).toBe("2026-03-15T00:00:00.000Z");
     expect("provider" in clearedEmpty.metadata).toBe(false);
+  });
+
+  it("computes BNPL fee and obligationTotal cleanly without inventing fees on default rounding", () => {
+    const startDate = new Date("2026-12-01T00:00:00.000Z");
+
+    const withFee = installmentState(
+      {
+        kind: "installment",
+        total: 1_140_000,
+        months: 3,
+        amount: 400_000,
+        paidCount: 0,
+        currency: "VND",
+      },
+      startDate,
+    );
+    expect(withFee.fee).toBe(60_000);
+    expect(withFee.obligationTotal).toBe(1_200_000);
+    expect(withFee.remainingAmount).toBe(1_200_000);
+
+    const noExplicitAmount = installmentState(
+      {
+        kind: "installment",
+        total: 1_000_000,
+        months: 3,
+        paidCount: 0,
+        currency: "VND",
+      },
+      startDate,
+    );
+    expect(noExplicitAmount.monthlyAmount).toBe(333_333);
+    expect(noExplicitAmount.fee).toBe(0);
+    expect(noExplicitAmount.obligationTotal).toBe(1_000_000);
+    expect(noExplicitAmount.remainingAmount).toBe(999_999);
+
+    const persistedDefaultRoundUp = buildInstallmentFields({
+      total: 1_000_000,
+      months: 6,
+      currency: "VND",
+      startDate,
+    });
+    const roundUpState = installmentState(persistedDefaultRoundUp.metadata, startDate);
+    expect(roundUpState.monthlyAmount).toBe(166_667);
+    expect(roundUpState.fee).toBe(0);
+    expect(roundUpState.obligationTotal).toBe(1_000_000);
+    expect(roundUpState.remainingAmount).toBeLessThanOrEqual(roundUpState.obligationTotal);
+
+    const lowerExplicit = installmentState(
+      {
+        kind: "installment",
+        total: 1_000_000,
+        months: 3,
+        amount: 300_000,
+        paidCount: 0,
+        currency: "VND",
+      },
+      startDate,
+    );
+    expect(lowerExplicit.fee).toBe(0);
+    expect(lowerExplicit.obligationTotal).toBe(1_000_000);
   });
 });

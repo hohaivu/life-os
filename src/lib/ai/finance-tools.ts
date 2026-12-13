@@ -22,7 +22,7 @@ import {
   type FinanceItemLike,
 } from "@/lib/services/finance";
 import { payInstallmentItem } from "@/lib/services/finance-installments";
-import { findCanonicalDomainId, parseIsoDateInput } from "@/lib/services/life";
+import { findCanonicalDomainId } from "@/lib/services/life";
 import {
   FINANCE_CURRENCY_ENUM,
   SUBSCRIPTION_RECURRING_RULE_ENUM,
@@ -41,6 +41,19 @@ function requireSavedMetadata(metadata: string | null): FinanceMetadata {
     throw new Error("Saved finance item metadata is invalid.");
   }
   return parsed;
+}
+
+function parseBillingDateInput(
+  value: string | null | undefined,
+  fieldName: string,
+): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value.trim() === "") return null;
+  const iso = parseDateInputToIso(value);
+  if (!iso) {
+    throw new Error(`Invalid date for '${fieldName}': ${value}`);
+  }
+  return new Date(iso);
 }
 
 function formatGoalResponse(
@@ -241,7 +254,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             );
           }
           const title = args.title;
-          const dueDate = parseIsoDateInput(dueInput, dueField) ?? new Date();
+          const dueDate = parseBillingDateInput(dueInput, dueField) ?? new Date();
           const [financeDomainId, existingSubs, legacyTxs] = await Promise.all([
             findCanonicalDomainId("finance"),
             findMatchingFinanceItemsByTitle("subscription", title),
@@ -349,7 +362,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           category: args.category ?? currentSub.category,
         };
         const nextTitle = args.newTitle ?? (id && args.title ? args.title : existing.title);
-        const nextDueDate = parseIsoDateInput(dueInput, dueField);
+        const nextDueDate = parseBillingDateInput(dueInput, dueField);
 
         const updated = await db.item.update({
           where: { id: existing.id },
@@ -372,7 +385,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
 
     manageInstallment: tool({
       description:
-        "List, create, update, pay, or archive installment payments ('Trả góp') in Finance. For 'pay', marks one period paid, updates dueDate/status, and optionally logs an expense FinanceTransaction with category 'Trả góp'.",
+        "List, create, update, pay, or archive installment or BNPL (Mua trước trả sau, e.g. SPayLater, Kredivo, Home PayLater) payments ('Trả góp') in Finance. Log a BNPL purchase ONLY as an installment, never as a full expense too. Always state 'N kỳ × X = tổng' plus the fee when fee > 0. For 'pay', marks one period paid, updates dueDate/status, and optionally logs an expense FinanceTransaction with category 'Trả góp'.",
       inputSchema: z.object({
         action: z.enum(["list", "create", "update", "pay", "archive"]),
         installmentId: optionalId("Existing installment Item ID (optional if title matches)"),

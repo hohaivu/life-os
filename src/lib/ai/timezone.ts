@@ -1,12 +1,18 @@
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
+const VALID_TIMEZONE_CACHE = new Set<string>();
+const DATE_KEY_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
 
 export function isValidIanaTimezone(timeZone: string): boolean {
   if (!IANA_TIMEZONE_RE.test(timeZone)) {
     return false;
   }
+  if (VALID_TIMEZONE_CACHE.has(timeZone)) {
+    return true;
+  }
   try {
     Intl.DateTimeFormat("en-US", { timeZone });
+    VALID_TIMEZONE_CACHE.add(timeZone);
     return true;
   } catch {
     return false;
@@ -14,7 +20,9 @@ export function isValidIanaTimezone(timeZone: string): boolean {
 }
 
 export function getEffectiveTimezone(preferred?: string | null): string {
-  const candidate = preferred?.trim() || process.env.USER_TIMEZONE?.trim() || DEFAULT_TIMEZONE;
+  const envTimezone =
+    typeof process !== "undefined" ? process.env.USER_TIMEZONE?.trim() : undefined;
+  const candidate = preferred?.trim() || envTimezone || DEFAULT_TIMEZONE;
   return isValidIanaTimezone(candidate) ? candidate : DEFAULT_TIMEZONE;
 }
 
@@ -50,6 +58,20 @@ export function getLocalAnchorUtcDate(
   return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }
 
+function getDateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = DATE_KEY_FORMATTER_CACHE.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    DATE_KEY_FORMATTER_CACHE.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /**
  * Returns YYYY-MM-DD in the given IANA timezone.
  */
@@ -57,12 +79,7 @@ export function formatDateKeyInTimezone(
   date: Date = new Date(),
   timeZone = getEffectiveTimezone(),
 ): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return getDateKeyFormatter(timeZone).format(date);
 }
 
 /**
@@ -232,22 +249,38 @@ function getTimezoneOffsetMs(date: Date, timeZone: string): number {
 const MONTH_KEY_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const MAX_TIMEZONE_OFFSET_SECONDS = 36 * 3600;
 
-function isInOrAfterMonth(
-  parts: Pick<LocalDateTimeParts, "year" | "month">,
+function isInOrAfterLocalDate(
+  parts: Pick<LocalDateTimeParts, "year" | "month" | "day">,
   targetYear: number,
   targetMonth: number,
+  targetDay: number,
 ): boolean {
-  return parts.year > targetYear || (parts.year === targetYear && parts.month >= targetMonth);
+  if (parts.year !== targetYear) return parts.year > targetYear;
+  if (parts.month !== targetMonth) return parts.month > targetMonth;
+  return parts.day >= targetDay;
 }
 
-function getMonthStartInstant(year: number, month: number, timeZone: string): Date {
-  const anchorSec = Math.floor(makeUtcTimestamp(year, month, 1) / 1000);
+/**
+ * Computes the first UTC instant belonging to the local civil date `(year, month, day)` in
+ * `timeZone` (local 00:00, the transition instant when midnight is skipped, or the first
+ * occurrence when midnight repeats).
+ */
+export function getLocalDateStartInstant(
+  year: number,
+  month: number,
+  day: number,
+  timeZone = getEffectiveTimezone(),
+): Date {
+  const effectiveTimeZone = getEffectiveTimezone(timeZone);
+  const anchorSec = Math.floor(makeUtcTimestamp(year, month, day) / 1000);
   let lo = anchorSec - MAX_TIMEZONE_OFFSET_SECONDS;
   let hi = anchorSec + MAX_TIMEZONE_OFFSET_SECONDS;
 
   while (lo < hi) {
     const mid = lo + Math.floor((hi - lo) / 2);
-    if (isInOrAfterMonth(getLocalDateTimeParts(mid * 1000, timeZone), year, month)) {
+    if (
+      isInOrAfterLocalDate(getLocalDateTimeParts(mid * 1000, effectiveTimeZone), year, month, day)
+    ) {
       hi = mid;
     } else {
       lo = mid + 1;
@@ -280,7 +313,7 @@ export function getMonthBoundsInTimezone(
   const nextMonth = month === 12 ? 1 : month + 1;
 
   return {
-    start: getMonthStartInstant(year, month, effectiveTimeZone),
-    end: getMonthStartInstant(nextYear, nextMonth, effectiveTimeZone),
+    start: getLocalDateStartInstant(year, month, 1, effectiveTimeZone),
+    end: getLocalDateStartInstant(nextYear, nextMonth, 1, effectiveTimeZone),
   };
 }
