@@ -17,6 +17,7 @@ import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type {
   CommitmentState,
+  EnvelopeType,
   FinanceAccountType,
   FinanceTransactionKind,
   PendingActionPayload,
@@ -448,8 +449,12 @@ export interface FinanceAccountDTO extends Omit<Serialized<FinanceAccount>, "bal
   balance: number;
 }
 
-export interface FinanceBudgetDTO extends Omit<Serialized<FinanceBudget>, "limitAmount"> {
+export interface FinanceBudgetDTO extends Omit<
+  Serialized<FinanceBudget>,
+  "limitAmount" | "carryoverAmount"
+> {
   limitAmount: number;
+  carryoverAmount: number;
 }
 
 export interface FinanceBudgetItem {
@@ -770,6 +775,7 @@ export interface UpsertFinanceBudgetPayload {
   category: string;
   limitAmount: number;
   currency?: CurrencyCode;
+  envelopeType?: EnvelopeType;
 }
 
 export interface CreateFinanceAccountPayload {

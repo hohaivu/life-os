@@ -202,6 +202,8 @@ export function makeFullDatabaseSnapshot() {
         category: "Utilities",
         limitAmount: new Prisma.Decimal("2000000.00"),
         currency: "VND",
+        envelopeType: "seasonal",
+        carryoverAmount: new Prisma.Decimal("-150000.50"),
         createdAt: t0,
         updatedAt: t1,
       },

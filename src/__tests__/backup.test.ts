@@ -196,7 +196,14 @@ describe("/api/backup v2", () => {
       data: [expect.objectContaining({ id: "acc-1", balance: "15250000.5", currency: "VND" })],
     });
     expect(firstRun.financeBudget).toEqual({
-      data: [expect.objectContaining({ id: "bud-1", limitAmount: "2000000" })],
+      data: [
+        expect.objectContaining({
+          id: "bud-1",
+          limitAmount: "2000000",
+          envelopeType: "seasonal",
+          carryoverAmount: "-150000.5",
+        }),
+      ],
     });
     expect(firstRun.financeTransaction).toEqual({
       data: [

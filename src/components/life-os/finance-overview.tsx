@@ -6,14 +6,13 @@ import {
   useFinanceSummary,
   useCreateFinanceTransaction,
   useDeleteFinanceTransaction,
-  useUpsertFinanceBudget,
-  useDeleteFinanceBudget,
   useItems,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
+import { FinanceBudgetsCard } from "./finance-budgets-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
 import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
@@ -87,8 +86,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   const createTx = useCreateFinanceTransaction();
   const deleteTx = useDeleteFinanceTransaction();
-  const upsertBudget = useUpsertFinanceBudget();
-  const deleteBudget = useDeleteFinanceBudget();
 
   // Quick Log Bar state
   const [txKind, setTxKind] = useState<"expense" | "income" | "saving">("expense");
@@ -98,11 +95,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const [txRecurringRule, setTxRecurringRule] = useState<
     "one-time" | "daily" | "weekly" | "monthly" | "yearly"
   >("one-time");
-
-  // Inline budget form state
-  const [budgetFormOpen, setBudgetFormOpen] = useState(false);
-  const [budgetCategory, setBudgetCategory] = useState("Ăn uống");
-  const [budgetLimit, setBudgetLimit] = useState("");
 
   const displayCurrency = (summary?.currency || storeCurrency || "VND") as "VND" | "USD";
   const summaryStatus = getFinanceQueryState(isLoading, isSummaryError, Boolean(summary));
@@ -146,37 +138,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       notify.success("Đã ghi nhận giao dịch");
     } catch (err) {
       notify.error(getErrorMessage(err, "Không thể ghi nhận giao dịch"));
-    }
-  }
-
-  async function handleSaveBudget(e: React.FormEvent) {
-    e.preventDefault();
-    const limit = Number(budgetLimit.replace(/[,\s]/g, ""));
-    if (!Number.isFinite(limit) || limit < 0 || !budgetCategory.trim()) {
-      notify.error("Nhập danh mục và hạn mức hợp lệ");
-      return;
-    }
-    try {
-      await upsertBudget.mutateAsync({
-        month: monthKey,
-        category: budgetCategory.trim(),
-        limitAmount: limit,
-        currency: displayCurrency,
-      });
-      setBudgetLimit("");
-      setBudgetFormOpen(false);
-      notify.success("Đã lưu hạn mức tháng");
-    } catch (err) {
-      notify.error(getErrorMessage(err, "Không thể lưu hạn mức"));
-    }
-  }
-
-  async function handleDeleteBudget(id: string) {
-    try {
-      await deleteBudget.mutateAsync(id);
-      notify.success("Đã xóa hạn mức");
-    } catch (err) {
-      notify.error(getErrorMessage(err, "Không thể xóa hạn mức"));
     }
   }
 
@@ -383,121 +344,14 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
       {/* Category Budgets + Savings Goals */}
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Category Budgets */}
-        <SectionCard
-          title="Hạn mức chi tiêu tháng"
-          icon="PieChart"
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1 text-xs"
-              onClick={() => setBudgetFormOpen((v) => !v)}
-            >
-              <Icon name="Plus" className="h-3 w-3" />+ Đặt hạn mức tháng
-            </Button>
-          }
-        >
-          {budgetFormOpen && (
-            <form
-              onSubmit={handleSaveBudget}
-              className="mb-3 grid gap-2 rounded-xl border border-border/60 bg-muted/30 p-3 sm:grid-cols-12"
-            >
-              <div className="sm:col-span-5">
-                <Input
-                  value={budgetCategory}
-                  onChange={(e) => setBudgetCategory(e.target.value)}
-                  list="finance-category-list"
-                  placeholder="Danh mục"
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="sm:col-span-5">
-                <Input
-                  type="number"
-                  min="0"
-                  step={displayCurrency === "VND" ? "50000" : "1"}
-                  value={budgetLimit}
-                  onChange={(e) => setBudgetLimit(e.target.value)}
-                  placeholder={`Hạn mức (${displayCurrency})`}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={upsertBudget.isPending}
-                  className="h-8 w-full text-xs"
-                >
-                  Lưu
-                </Button>
-              </div>
-            </form>
-          )}
-
-          {summaryStatus !== "ready" || budgets.length === 0 ? (
-            <FinanceCommitmentListState
-              state={summaryStatus}
-              loadingLabel="Đang tải hạn mức tháng..."
-              errorLabel="Không thể tải hạn mức chi tiêu."
-              emptyLabel={`Chưa đặt hạn mức nào cho tháng ${monthLabel}. Nhấn "+ Đặt hạn mức tháng" để bắt đầu.`}
-              onRetry={() => void refetchSummary()}
-            />
-          ) : (
-            <div className="space-y-3">
-              {budgets.map((b) => {
-                const pct = Math.min(100, Math.max(0, Math.round(b.percent || 0)));
-                const over = b.spent > b.limitAmount && b.limitAmount > 0;
-                const near = !over && pct >= 80;
-                const barColor = over ? "#f97316" : near ? "#f59e0b" : "#10b981";
-                return (
-                  <div
-                    key={b.id}
-                    className="rounded-xl border border-border/50 bg-background/50 p-3"
-                  >
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{b.category}</span>
-                        {over && (
-                          <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-medium text-orange-700 dark:text-orange-300">
-                            Vượt hạn mức
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="tabular-nums text-muted-foreground">
-                          {formatCurrency(b.spent, displayCurrency)} /{" "}
-                          {formatCurrency(b.limitAmount, displayCurrency)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBudget(b.id)}
-                          aria-label={`Delete budget ${b.category}`}
-                          className="text-muted-foreground transition-colors hover:text-foreground"
-                        >
-                          <Icon name="Trash2" className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${pct}%`, backgroundColor: barColor }}
-                      />
-                    </div>
-                    <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
-                      <span>{Math.round(b.percent || 0)}% đã dùng</span>
-                      <span>
-                        Còn lại: {formatCurrency(Math.max(0, b.remaining), displayCurrency)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </SectionCard>
+        <FinanceBudgetsCard
+          budgets={budgets}
+          monthKey={monthKey}
+          monthLabel={monthLabel}
+          displayCurrency={displayCurrency}
+          status={summaryStatus}
+          onRetry={() => void refetchSummary()}
+        />
 
         {/* Savings Goals */}
         <FinanceSavingsGoalsCard
