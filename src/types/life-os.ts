@@ -805,6 +805,15 @@ export interface NextTaskResponse {
   intensity: TaskIntensity;
 }
 
+// ── Check-In DTO ────────────────────────────────────────────────────────────
+
+export interface CheckInDTO {
+  id: string;
+  energy: number;
+  valence: number | null;
+  createdAt: string;
+}
+
 export interface CleanSlateItemDTO {
   id: string;
   title: string;

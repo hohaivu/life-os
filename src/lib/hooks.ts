@@ -12,6 +12,7 @@ import type {
   AgentMessageItem,
   AgentToolCall,
   ApiTokenSummary,
+  CheckInDTO,
   CalendarResponse,
   CleanSlateApplyPayload,
   CleanSlateApplyResponse,
@@ -104,6 +105,7 @@ export const qk = {
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
   nextTask: ["next-task"] as const,
+  checkInToday: ["check-in", "today"] as const,
   cleanSlate: ["clean-slate"] as const,
   preferences: ["preferences"] as const,
 };
@@ -786,6 +788,25 @@ export function useDismissCleanSlate() {
     () => jmutate<CleanSlateDismissResponse>("/api/clean-slate", "POST", { action: "dismiss" }),
     [qk.cleanSlate],
   );
+}
+
+// ── Check-In ──
+export function useTodayCheckIn() {
+  return useQuery({
+    queryKey: qk.checkInToday,
+    queryFn: () => jfetch<{ checkIn: CheckInDTO | null }>("/api/check-ins"),
+  });
+}
+
+export function useRecordCheckIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { energy: number; valence: number | null }) =>
+      jmutate<{ checkIn: CheckInDTO }>("/api/check-ins", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.checkInToday, data);
+    },
+  });
 }
 
 // ── Preferences ──

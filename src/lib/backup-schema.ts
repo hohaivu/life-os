@@ -202,6 +202,13 @@ const backupAgentMessageSchema = z.object({
   ...requiredCreatedAt,
 });
 
+const backupCheckInSchema = z.object({
+  id: z.string().min(1),
+  energy: z.number().int(),
+  valence: z.number().int().nullable().optional(),
+  ...requiredCreatedAt,
+});
+
 const backupV1PayloadSchema = z.object({
   version: z.literal(1),
   exportedAt: z.string().optional(),
@@ -233,6 +240,7 @@ const backupV2PayloadSchema = z.object({
   userMemories: z.array(backupUserMemorySchema).optional(),
   pendingActions: z.array(backupPendingActionSchema).optional(),
   agentMessages: z.array(backupAgentMessageSchema).optional(),
+  checkIns: z.array(backupCheckInSchema).optional(),
 });
 
 export const backupPayloadSchema = z.union([backupV1PayloadSchema, backupV2PayloadSchema]);

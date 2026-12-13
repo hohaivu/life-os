@@ -6,6 +6,7 @@ import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
 import {
   applyHydratedPreferences,
   invalidateHabitDayQueries,
+  qk,
   subscribeTodayKey,
   useItems,
   useToggleHabit,
@@ -275,6 +276,7 @@ export function Shell() {
   useEffect(() => {
     return subscribeTodayKey(timezone, () => {
       invalidateHabitDayQueries(queryClient);
+      void queryClient.invalidateQueries({ queryKey: qk.checkInToday });
     });
   }, [timezone, queryClient]);
 

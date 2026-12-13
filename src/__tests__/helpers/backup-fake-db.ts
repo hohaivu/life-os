@@ -68,6 +68,7 @@ const MODELS_WITH_CREATED_AT = new Set<ModelName>([
   "userMemory",
   "pendingAction",
   "agentMessage",
+  "checkIn",
 ]);
 
 const MODEL_DEFAULTS: Partial<Record<ModelName, Row>> = {

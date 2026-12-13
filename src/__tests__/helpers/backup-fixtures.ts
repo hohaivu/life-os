@@ -22,6 +22,7 @@ export const BACKED_UP_MODELS = [
   "userMemory",
   "pendingAction",
   "agentMessage",
+  "checkIn",
 ] as const;
 
 export const EXCLUDED_MODELS = [
@@ -286,6 +287,10 @@ export function makeFullDatabaseSnapshot() {
         toolCalls: null,
         createdAt: t2,
       },
+    ],
+    checkIn: [
+      { id: "checkin-1", energy: 2, valence: null, createdAt: t1 },
+      { id: "checkin-2", energy: 3, valence: -2, createdAt: t2 },
     ],
   };
 }

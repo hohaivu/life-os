@@ -233,6 +233,11 @@ export const createReviewSchema = z.object({
 
 export const updateReviewSchema = createReviewSchema.partial();
 
+export const createCheckInSchema = z.object({
+  energy: z.number().int().min(1).max(3),
+  valence: z.number().int().min(-2).max(2).nullable().optional(),
+});
+
 const hhmmSchema = z.string().regex(HHMM_REGEX, "Time must be in HH:mm format");
 
 const updateNotificationPrefsSchema = z

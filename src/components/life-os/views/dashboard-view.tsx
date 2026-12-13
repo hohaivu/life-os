@@ -18,7 +18,7 @@ import { Icon } from "../icon";
 import { CleanSlateCard } from "../clean-slate-card";
 import { SectionCard, StatPill, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
-import { MoodCheckIn } from "../mood-check-in";
+import { CheckInCard } from "../check-in-card";
 import { NextTaskCard } from "../next-task-card";
 import { ObligationChips } from "../obligation-chip";
 import { PendingActionsPanel } from "../pending-actions-panel";
@@ -614,7 +614,7 @@ export function DashboardView() {
           </SectionCard>
 
           {/* Mood check-in */}
-          <MoodCheckIn />
+          <CheckInCard />
 
           {/* Review prompt */}
           <SectionCard

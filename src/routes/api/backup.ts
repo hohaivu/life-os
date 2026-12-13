@@ -30,6 +30,7 @@ export const Route = createFileRoute("/api/backup")({
           userMemories,
           pendingActions,
           agentMessages,
+          checkIns,
         ] = await Promise.all([
           db.domain.findMany(),
           db.project.findMany(),
@@ -47,6 +48,7 @@ export const Route = createFileRoute("/api/backup")({
           db.userMemory.findMany(),
           db.pendingAction.findMany(),
           db.agentMessage.findMany(),
+          db.checkIn.findMany(),
         ]);
 
         return ok({
@@ -68,6 +70,7 @@ export const Route = createFileRoute("/api/backup")({
           userMemories,
           pendingActions,
           agentMessages,
+          checkIns,
         });
       }),
 

@@ -264,6 +264,16 @@ model AgentMessage {
   @@index([threadId, createdAt])
 }
 
+// ─── Daily Energy Check-In ───────────────────────────────────────────────────
+model CheckIn {
+  id        String   @id @default(cuid())
+  energy    Int // 1..3
+  valence   Int? // -2..+2, optional
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 // ─── Agent Long-Term User Memory ─────────────────────────────────────────────
 model UserMemory {
   id         String   @id @default(cuid())
