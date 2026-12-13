@@ -26,6 +26,19 @@ import {
 import { buildCoolingOffTools } from "./cooling-off-tools";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools, type LoggedTransaction } from "./finance-transaction-tools";
+import {
+  completeTaskOutputSchema,
+  getTodayContextOutputSchema,
+  proposalOutputSchema,
+  proposeBudgetUpdateOutputSchema,
+  proposeDailyTimeBlocksOutputSchema,
+  proposeGoalDecompositionOutputSchema,
+  proposeGuiltFreeRescheduleOutputSchema,
+  quickCaptureItemOutputSchema,
+  saveUserMemoryOutputSchema,
+  searchItemsOutputSchema,
+  toggleHabitOutputSchema,
+} from "./output-schemas/core";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
@@ -56,7 +69,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     summary: string,
     payload: PendingActionPayload,
     extra?: T,
-  ) {
+  ): Promise<z.infer<typeof proposalOutputSchema> & T> {
     const proposal = await createPendingAction({
       source,
       channelRef,
@@ -70,7 +83,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       status: proposal.status,
       actionType: proposal.actionType,
       summary: proposal.summary,
-      ...extra,
+      ...(extra as T),
     };
   }
 
@@ -79,7 +92,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       description:
         "Fetch today's active tasks, scheduled time blocks, overdue tasks, active habits with today's logs, active projects, current month's finance summary & budgets, and long-term user memories.",
       inputSchema: z.object({}),
-      execute: async () => {
+      outputSchema: getTodayContextOutputSchema,
+      execute: async (): Promise<z.infer<typeof getTodayContextOutputSchema>> => {
         const now = new Date();
         const { dateKey, start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
         const monthKey = formatMonthKeyInTimezone(now, timezone);
@@ -261,7 +275,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         status: z.string().optional(),
         limit: z.number().int().min(1).max(30).optional(),
       }),
-      execute: async (input) => {
+      outputSchema: searchItemsOutputSchema,
+      execute: async (input): Promise<z.infer<typeof searchItemsOutputSchema>> => {
         const { query, domainKey, type, status, limit = 15 } = input;
         const where: Prisma.ItemWhereInput = {};
         if (type) where.type = type;
@@ -347,7 +362,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         dueDate: z.string().optional().describe("ISO date/datetime string"),
         projectId: z.string().optional(),
       }),
-      execute: async (args) => {
+      outputSchema: quickCaptureItemOutputSchema,
+      execute: async (args): Promise<z.infer<typeof quickCaptureItemOutputSchema>> => {
         const domainId = await requireCanonicalDomainId(args.domainKey);
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
@@ -410,7 +426,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       inputSchema: z.object({
         itemId: z.string().min(1),
       }),
-      execute: async ({ itemId }) => {
+      outputSchema: completeTaskOutputSchema,
+      execute: async ({ itemId }): Promise<z.infer<typeof completeTaskOutputSchema>> => {
         const updated = await db.item.update({
           where: { id: itemId },
           data: { status: "done", completedAt: new Date() },
@@ -439,7 +456,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .describe("Completion count/amount for quantitative habits; defaults to 1"),
         note: z.string().optional(),
       }),
-      execute: async (input) => {
+      outputSchema: toggleHabitOutputSchema,
+      execute: async (input): Promise<z.infer<typeof toggleHabitOutputSchema>> => {
         const { itemId, date, value, note } = input;
         const now = new Date();
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
@@ -478,7 +496,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         value: z.string().min(1).max(1000),
         confidence: z.number().min(0).max(1).optional(),
       }),
-      execute: async ({ category, key, value, confidence = 1 }) => {
+      outputSchema: saveUserMemoryOutputSchema,
+      execute: async ({
+        category,
+        key,
+        value,
+        confidence = 1,
+      }): Promise<z.infer<typeof saveUserMemoryOutputSchema>> => {
         const mem = await db.userMemory.upsert({
           where: { key: key.trim() },
           update: { category: category.trim(), value: value.trim(), confidence },
@@ -517,7 +541,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(12),
       }),
-      execute: async (args) => {
+      outputSchema: proposeGoalDecompositionOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeGoalDecompositionOutputSchema>> => {
         await requireCanonicalDomainId(args.domainKey);
         return recordProposal(
           "decompose_goal",
@@ -554,7 +579,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(12),
       }),
-      execute: async (args) => {
+      outputSchema: proposeDailyTimeBlocksOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeDailyTimeBlocksOutputSchema>> => {
         const suppliedDomainKeys = new Set<string>();
         for (const block of args.blocks) {
           if (block.domainKey !== undefined) {
@@ -594,7 +620,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(15),
       }),
-      execute: async (args) => {
+      outputSchema: proposeGuiltFreeRescheduleOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeGuiltFreeRescheduleOutputSchema>> => {
         const itemIds = Array.from(new Set(args.updates.map((u) => u.itemId)));
         const referencedItems = await db.item.findMany({
           where: { id: { in: itemIds } },
@@ -636,7 +663,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         currency: FINANCE_CURRENCY_ENUM.optional(),
         envelopeType: z.enum(ENVELOPE_TYPES).optional(),
       }),
-      execute: async (args) =>
+      outputSchema: proposeBudgetUpdateOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeBudgetUpdateOutputSchema>> =>
         recordProposal("budget_update", args.summary, {
           month: args.month,
           category: args.category,
