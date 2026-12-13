@@ -16,8 +16,7 @@ export const Route = createFileRoute("/api/focus-sessions")({
       POST: withApiAuth(async ({ request, auth }) => {
         const parsed = await parseValidatedBody(request, createFocusSessionSchema);
         if (!parsed.success) return bad(parsed.error, 400);
-        await recordFocusSession(parsed.data);
-        return ok(await getTodayFocusStats(await loadUserTimezone(auth.userId)));
+        return ok(await recordFocusSession(parsed.data, await loadUserTimezone(auth.userId)));
       }),
     },
   },
