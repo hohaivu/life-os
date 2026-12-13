@@ -69,6 +69,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import { runScheduler } from "@/lib/services/scheduler";
+import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { DELETE, GET, OPTIONS, POST } from "@/routes/api/mcp";
 
 const MCP_URL = "http://localhost:3000/api/mcp";
@@ -100,6 +101,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       tokenId: "tok-mcp-1",
       twoFactorVerified: true,
       via: "api-token",
+      scope: "full",
     });
     mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
     mockDb.setting.findUnique.mockResolvedValue({
@@ -111,14 +113,50 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     });
   });
 
-  it("handles OPTIONS preflight with 204 and CORS headers", async () => {
-    const res = await OPTIONS();
+  it("handles OPTIONS with 204, Allow header, and no CORS headers", async () => {
+    const res = await OPTIONS(new Request(MCP_URL, { method: "OPTIONS" }));
 
     expect(res.status).toBe(204);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(res.headers.get("Access-Control-Allow-Methods")).toBe("POST, GET, DELETE, OPTIONS");
-    expect(res.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
-    expect(res.headers.get("Access-Control-Expose-Headers")).toBe("Mcp-Session-Id");
+    expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("rejects a foreign Origin with 403 before auth runs", async () => {
+    const res = await POST(
+      makeJsonRpcPost(
+        { id: 1, method: "tools/list", params: {} },
+        { Origin: "https://evil.example" },
+      ),
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(mockRequireAuth).not.toHaveBeenCalled();
+    const optionsRes = await OPTIONS(
+      new Request(MCP_URL, { method: "OPTIONS", headers: { Origin: "https://evil.example" } }),
+    );
+    expect(optionsRes.status).toBe(403);
+  });
+
+  it("accepts an Origin matching the request host or APP_BASE_URL, and a missing Origin", async () => {
+    const prevBase = process.env.APP_BASE_URL;
+    process.env.APP_BASE_URL = "https://life.example.com";
+    try {
+      for (const headers of <Record<string, string>[]>[
+        { Origin: "http://localhost:3000" },
+        { Origin: "https://life.example.com" },
+        {},
+      ]) {
+        const res = await POST(
+          makeJsonRpcPost({ id: 1, method: "tools/list", params: {} }, headers),
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+      }
+    } finally {
+      if (prevBase === undefined) delete process.env.APP_BASE_URL;
+      else process.env.APP_BASE_URL = prevBase;
+    }
   });
 
   it("rejects unauthenticated POST with 401, WWW-Authenticate, and JSON-RPC -32001", async () => {
@@ -131,7 +169,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
     expect(res.status).toBe(401);
     expect(res.headers.get("WWW-Authenticate")).toBe('Bearer realm="life-os-mcp"');
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect(json).toEqual({
       jsonrpc: "2.0",
       error: {
@@ -150,7 +188,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       const json = await res.json();
       expect(res.status).toBe(405);
       expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
-      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
       expect(json).toEqual({
         jsonrpc: "2.0",
         error: {
@@ -180,8 +218,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(mockRequireAuth).toHaveBeenCalledWith(expect.any(Request), { allowApiToken: true });
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(mockRequireAuth).toHaveBeenCalledWith(expect.any(Request), {
+      allowApiToken: true,
+      scopeEnforcedByHandler: true,
+    });
     expect(json.result.serverInfo).toEqual({ name: "life-os", version: "1.0.0" });
     expect(json.result.capabilities.tools).toBeDefined();
     expect(json.result.capabilities.resources).toBeDefined();
@@ -252,6 +293,86 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       "transfer",
       "saving",
     ]);
+  });
+
+  it("annotates every tool from MCP_TOOL_ANNOTATIONS", async () => {
+    const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
+    const json = await res.json();
+    const tools = json.result.tools as Array<{ name: McpToolName; annotations?: unknown }>;
+
+    expect(tools).toHaveLength(Object.keys(MCP_TOOL_ANNOTATIONS).length);
+    for (const t of tools) {
+      expect(t.annotations).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
+    }
+  });
+
+  it("limits a read-scope token to read-only tools and blocks write calls", async () => {
+    mockRequireAuth.mockResolvedValue({
+      userId: "api-token",
+      tokenId: "tok-mcp-read",
+      twoFactorVerified: true,
+      via: "api-token",
+      scope: "read",
+    });
+
+    const listRes = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
+    const listJson = await listRes.json();
+    const names = (listJson.result.tools as Array<{ name: string }>).map((t) => t.name).sort();
+    expect(names).toEqual(
+      [
+        "findFinanceTransactions",
+        "getFinanceSummary",
+        "getSafeToSpend",
+        "getTodayContext",
+        "listGoalsAndProjects",
+        "listPendingActions",
+        "searchItems",
+        "suggestNextTask",
+      ].sort(),
+    );
+
+    const callRes = await POST(
+      makeJsonRpcPost({
+        id: 3,
+        method: "tools/call",
+        params: { name: "quickCaptureItem", arguments: { title: "Nope", domainKey: "life" } },
+      }),
+    );
+    const callJson = await callRes.json();
+    expect(callJson.result?.isError === true || callJson.error !== undefined).toBe(true);
+    expect(mockDb.item.create).not.toHaveBeenCalled();
+
+    const resourcesRes = await POST(
+      makeJsonRpcPost({ id: 4, method: "resources/list", params: {} }),
+    );
+    expect((await resourcesRes.json()).result.resources).toHaveLength(4);
+    const promptsRes = await POST(makeJsonRpcPost({ id: 5, method: "prompts/list", params: {} }));
+    expect((await promptsRes.json()).result.prompts).toHaveLength(4);
+  });
+
+  it("returns structuredContent equal to the parsed text for object results", async () => {
+    mockDb.pendingAction.findMany.mockResolvedValue([]);
+    const res = await POST(
+      makeJsonRpcPost({
+        id: 6,
+        method: "tools/call",
+        params: { name: "listPendingActions", arguments: {} },
+      }),
+    );
+    const json = await res.json();
+
+    expect(json.result.content[0].text).toBe(
+      JSON.stringify(
+        {
+          count: 0,
+          note: "PendingAction approval and rejection are human-only in the Life OS web UI or Slack.",
+          actions: [],
+        },
+        null,
+        2,
+      ),
+    );
+    expect(json.result.structuredContent).toEqual(JSON.parse(json.result.content[0].text));
   });
 
   it("lists all 4 resources via resources/list", async () => {
@@ -1520,6 +1641,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         userId: "user-2",
         twoFactorVerified: true,
         via: "session",
+        scope: "full",
       });
       mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
       mockDb.setting.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {

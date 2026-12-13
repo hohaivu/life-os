@@ -168,6 +168,7 @@ describe("auth & crypto hardening", () => {
       tokenId: "tok-1",
       twoFactorVerified: true,
       via: "api-token",
+      scope: "full",
     });
 
     // Revoked or unknown Bearer token
@@ -176,6 +177,45 @@ describe("auth & crypto hardening", () => {
       headers: { authorization: "Bearer wrong-token" },
     });
     expect(await requireAuth(badBearerReq, { allowApiToken: true })).toBeNull();
+  });
+
+  it("requireAuth enforces token scope: read tokens only on GET/HEAD unless the handler enforces scope", async () => {
+    const { createSession, requireAuth } = await import("@/lib/auth");
+    process.env.SESSION_SECRET = "super-secret-test-key-32-bytes-long";
+    mockDb.apiToken.update.mockResolvedValue({});
+    const bearer = (method: string) =>
+      new Request("http://localhost/api/items", {
+        method,
+        headers: { authorization: "Bearer los_scope_token" },
+      });
+    const tokenRow = (scope: string) => ({ id: `tok-${scope}`, scope, revokedAt: null });
+
+    mockDb.apiToken.findFirst.mockResolvedValueOnce(tokenRow("read"));
+    expect(await requireAuth(bearer("POST"), { allowApiToken: true })).toBeNull();
+    expect(mockDb.apiToken.update).not.toHaveBeenCalled();
+
+    mockDb.apiToken.findFirst.mockResolvedValueOnce(tokenRow("read"));
+    expect(await requireAuth(bearer("GET"), { allowApiToken: true })).toMatchObject({
+      tokenId: "tok-read",
+      scope: "read",
+    });
+
+    mockDb.apiToken.findFirst.mockResolvedValueOnce(tokenRow("read"));
+    expect(
+      await requireAuth(bearer("POST"), { allowApiToken: true, scopeEnforcedByHandler: true }),
+    ).toMatchObject({ tokenId: "tok-read", scope: "read" });
+
+    mockDb.apiToken.findFirst.mockResolvedValueOnce(tokenRow("full"));
+    expect(await requireAuth(bearer("DELETE"), { allowApiToken: true })).toMatchObject({
+      tokenId: "tok-full",
+      scope: "full",
+    });
+
+    const sessionReq = new Request("http://localhost/api/items", {
+      method: "POST",
+      headers: { cookie: `lifeos-session=${createSession("user-1", "user@example.com", true)}` },
+    });
+    expect(await requireAuth(sessionReq)).toMatchObject({ via: "session", scope: "full" });
   });
 
   it("checkRequestAuth verifies session via Web Crypto, blocks pending 2FA on /app and /api/items, and passes Bearer requests", async () => {

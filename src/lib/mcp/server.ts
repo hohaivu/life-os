@@ -13,20 +13,27 @@ import {
   serializeProjectSummary,
 } from "@/lib/services/life";
 import { pendingActionListWhere } from "@/lib/services/pending-actions";
-import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
+import { type ApiTokenScope, CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
+import { isToolAllowed, MCP_TOOL_ANNOTATIONS, type McpToolName } from "./tool-meta";
 
 export interface LifeOsMcpServerOptions {
   tokenId?: string;
   defaultCurrency: "VND" | "USD";
   timezone: string;
+  scope: ApiTokenScope;
 }
 
 const PENDING_STATUS_ENUM = z.enum(["pending", "approved", "rejected"]);
 
 function formatToolJsonResult(result: unknown) {
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-  };
+  const content = [{ type: "text" as const, text: JSON.stringify(result, null, 2) }];
+  if (result !== null && typeof result === "object" && !Array.isArray(result)) {
+    return {
+      content,
+      structuredContent: JSON.parse(JSON.stringify(result)) as Record<string, unknown>,
+    };
+  }
+  return { content };
 }
 
 function formatToolErrorResult(err: unknown) {
@@ -179,15 +186,18 @@ async function queryDomains() {
 interface ManagerToolLike {
   description?: string;
   inputSchema: StandardSchemaWithJSON;
+  outputSchema?: StandardSchemaWithJSON;
   execute?: (input: never, options: ToolExecutionOptions<Record<string, unknown>>) => unknown;
 }
 
-function registerManagerTool(server: McpServer, name: string, managerTool: ManagerToolLike) {
+function registerManagerTool(server: McpServer, name: McpToolName, managerTool: ManagerToolLike) {
   server.registerTool(
     name,
     {
       description: managerTool.description,
       inputSchema: managerTool.inputSchema,
+      ...(managerTool.outputSchema ? { outputSchema: managerTool.outputSchema } : {}),
+      annotations: MCP_TOOL_ANNOTATIONS[name],
     },
     wrapJsonTool(async (args) => {
       if (!managerTool.execute) {
@@ -228,55 +238,66 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
 
   // Register all core manager tools from buildManagerTools without duplicating schemas or handlers
   for (const [name, managerTool] of Object.entries(managerTools)) {
-    registerManagerTool(server, name, managerTool as unknown as ManagerToolLike);
+    const toolName = name as McpToolName;
+    if (!isToolAllowed(toolName, opts.scope)) continue;
+    registerManagerTool(server, toolName, managerTool as unknown as ManagerToolLike);
   }
 
   // Register 3 additional MCP-native read tools sharing query helpers with resources
-  server.registerTool(
-    "getFinanceSummary",
-    {
-      description:
-        "Fetch the monthly finance summary (income, expense, saving, net, fixedMonthly, budgets, subscriptions, installments, savings goals, and accounts) in VND or USD.",
-      inputSchema: z.object({
-        month: z
-          .string()
-          .regex(/^\d{4}-\d{2}$/)
-          .optional()
-          .describe("Target month in YYYY-MM format; defaults to current month"),
-      }),
-    },
-    wrapJsonTool(({ month }: { month?: string }) =>
-      getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
-    ),
-  );
+  if (isToolAllowed("getFinanceSummary", opts.scope)) {
+    server.registerTool(
+      "getFinanceSummary",
+      {
+        annotations: MCP_TOOL_ANNOTATIONS.getFinanceSummary,
+        description:
+          "Fetch the monthly finance summary (income, expense, saving, net, fixedMonthly, budgets, subscriptions, installments, savings goals, and accounts) in VND or USD.",
+        inputSchema: z.object({
+          month: z
+            .string()
+            .regex(/^\d{4}-\d{2}$/)
+            .optional()
+            .describe("Target month in YYYY-MM format; defaults to current month"),
+        }),
+      },
+      wrapJsonTool(({ month }: { month?: string }) =>
+        getMonthlyFinanceSummary(month, undefined, opts.defaultCurrency, opts.timezone),
+      ),
+    );
+  }
 
-  server.registerTool(
-    "listPendingActions",
-    {
-      description:
-        "Read-only list of HITL PendingAction rows (approval or rejection is human-only in the Life OS UI or Slack).",
-      inputSchema: z.object({
-        status: PENDING_STATUS_ENUM.optional(),
-        limit: z.number().int().min(1).max(50).optional(),
-      }),
-    },
-    wrapJsonTool(
-      ({ status, limit }: { status?: "pending" | "approved" | "rejected"; limit?: number }) =>
-        queryPendingActions({ status, limit }),
-    ),
-  );
+  if (isToolAllowed("listPendingActions", opts.scope)) {
+    server.registerTool(
+      "listPendingActions",
+      {
+        annotations: MCP_TOOL_ANNOTATIONS.listPendingActions,
+        description:
+          "Read-only list of HITL PendingAction rows (approval or rejection is human-only in the Life OS UI or Slack).",
+        inputSchema: z.object({
+          status: PENDING_STATUS_ENUM.optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+        }),
+      },
+      wrapJsonTool(
+        ({ status, limit }: { status?: "pending" | "approved" | "rejected"; limit?: number }) =>
+          queryPendingActions({ status, limit }),
+      ),
+    );
+  }
 
-  server.registerTool(
-    "listGoalsAndProjects",
-    {
-      description:
-        "List active Projects and active goal Items with counts, optionally filtered by canonical domain (life, work, growth, finance).",
-      inputSchema: z.object({
-        domainKey: CANONICAL_DOMAIN_ENUM.optional(),
-      }),
-    },
-    wrapJsonTool(({ domainKey }: { domainKey?: DomainKey }) => queryGoalsAndProjects(domainKey)),
-  );
+  if (isToolAllowed("listGoalsAndProjects", opts.scope)) {
+    server.registerTool(
+      "listGoalsAndProjects",
+      {
+        annotations: MCP_TOOL_ANNOTATIONS.listGoalsAndProjects,
+        description:
+          "List active Projects and active goal Items with counts, optionally filtered by canonical domain (life, work, growth, finance).",
+        inputSchema: z.object({
+          domainKey: CANONICAL_DOMAIN_ENUM.optional(),
+        }),
+      },
+      wrapJsonTool(({ domainKey }: { domainKey?: DomainKey }) => queryGoalsAndProjects(domainKey)),
+    );
+  }
 
   // Register 4 MCP Resources
   server.registerResource(

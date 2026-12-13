@@ -1,28 +1,25 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
+import {
+  originValidationResponse,
+  WebStandardStreamableHTTPServerTransport,
+} from "@modelcontextprotocol/server";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
+import { getRequestOrigin } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { createLifeOsMcpServer } from "@/lib/mcp/server";
 import { loadStoredPrefs } from "@/lib/services/preferences";
 
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers":
-    "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Accept",
-  "Access-Control-Expose-Headers": "Mcp-Session-Id",
-};
-
-function withCors(res: Response): Response {
-  const headers = new Headers(res.headers);
-  for (const [key, value] of Object.entries(CORS_HEADERS)) {
-    headers.set(key, value);
+/** Own host plus APP_BASE_URL's host; requests without Origin (desktop/CLI clients) always pass. */
+function originRejection(request: Request): Response | undefined {
+  const allowed = [new URL(getRequestOrigin(request)).hostname];
+  if (process.env.APP_BASE_URL) {
+    try {
+      allowed.push(new URL(process.env.APP_BASE_URL).hostname);
+    } catch {
+      // Unparseable APP_BASE_URL: own host only
+    }
   }
-  return new Response(res.body, {
-    status: res.status,
-    statusText: res.statusText,
-    headers,
-  });
+  return originValidationResponse(request, allowed);
 }
 
 async function normalizePostRequest(req: Request): Promise<Request> {
@@ -78,23 +75,23 @@ function methodNotAllowedResponse(): Response {
     },
     {
       status: 405,
-      headers: {
-        ...CORS_HEADERS,
-        Allow: "POST, OPTIONS",
-      },
+      headers: { Allow: "POST, OPTIONS" },
     },
   );
 }
 
-export async function OPTIONS(_request?: Request): Promise<Response> {
-  return new Response(null, {
-    status: 204,
-    headers: CORS_HEADERS,
-  });
+export async function OPTIONS(request: Request): Promise<Response> {
+  return (
+    originRejection(request) ??
+    new Response(null, { status: 204, headers: { Allow: "POST, OPTIONS" } })
+  );
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const auth = await requireAuth(request, { allowApiToken: true });
+  const rejected = originRejection(request);
+  if (rejected) return rejected;
+
+  const auth = await requireAuth(request, { allowApiToken: true, scopeEnforcedByHandler: true });
   if (!auth) {
     return Response.json(
       {
@@ -107,10 +104,7 @@ export async function POST(request: Request): Promise<Response> {
       },
       {
         status: 401,
-        headers: {
-          ...CORS_HEADERS,
-          "WWW-Authenticate": 'Bearer realm="life-os-mcp"',
-        },
+        headers: { "WWW-Authenticate": 'Bearer realm="life-os-mcp"' },
       },
     );
   }
@@ -120,6 +114,7 @@ export async function POST(request: Request): Promise<Response> {
     tokenId: auth.tokenId,
     defaultCurrency: prefs.defaultCurrency,
     timezone: prefs.timezone,
+    scope: auth.scope,
   });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
@@ -130,7 +125,7 @@ export async function POST(request: Request): Promise<Response> {
     await server.connect(transport);
     const normalizedReq = await normalizePostRequest(request);
     const res = await transport.handleRequest(normalizedReq);
-    return withCors(res);
+    return res;
   } finally {
     await Promise.allSettled([transport.close(), server.close()]);
   }

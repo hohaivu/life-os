@@ -477,6 +477,7 @@ describe("manageReminder tool, MCP integration & reminder service idempotency", 
       tokenId: "tok-1",
       twoFactorVerified: true,
       via: "api-token",
+      scope: "full",
     });
   });
 

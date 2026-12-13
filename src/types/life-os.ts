@@ -669,6 +669,7 @@ export interface GoogleCalendarStatus {
 export interface ApiTokenSummary {
   id: string;
   name: string;
+  scope: "read" | "full";
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;

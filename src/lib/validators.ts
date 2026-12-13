@@ -458,7 +458,13 @@ export const payInstallmentSchema = z.object({
 
 export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;
 
-export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
+export const API_TOKEN_SCOPES = ["read", "full"] as const;
+export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
+
+export const createApiTokenSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  scope: z.enum(API_TOKEN_SCOPES).default("full"),
+});
 
 const LINK_TYPE_VALUES = [
   "related",

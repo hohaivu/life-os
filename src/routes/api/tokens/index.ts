@@ -24,7 +24,7 @@ export async function POST(request: Request): Promise<Response> {
     return bad(parsed.error.issues[0]?.message || "Invalid token payload", 400);
   }
 
-  const { token, rawToken } = await createApiToken(parsed.data.name);
+  const { token, rawToken } = await createApiToken(parsed.data.name, parsed.data.scope);
   return ok({ token, rawToken }, { status: 201 });
 }
 

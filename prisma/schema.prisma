@@ -365,6 +365,7 @@ model ApiToken {
   id         String    @id @default(cuid())
   name       String
   tokenHash  String    @unique
+  scope      String    @default("full") // read | full
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
