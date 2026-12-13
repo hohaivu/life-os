@@ -1,4 +1,5 @@
 import type { FinanceBudget, Item, Prisma, PrismaClient } from "@prisma/client";
+import { parseDateOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { LEGACY_DOMAIN_REMAP, type DomainKey } from "@/lib/constants";
 import { updateSlackProposalMessage } from "@/lib/slack/client";
@@ -46,13 +47,11 @@ export function canonicalizeDomainKey(raw?: string | null): DomainKey | null {
   return LEGACY_DOMAIN_REMAP[key] ?? null;
 }
 
-function asPendingActionPayload(
-  val: Prisma.JsonValue | PendingActionPayload | null | undefined,
-): PendingActionPayload {
+function asJsonRecord<T extends object>(val: unknown): T {
   if (val && typeof val === "object" && !Array.isArray(val)) {
-    return val as PendingActionPayload;
+    return val as T;
   }
-  return {};
+  return {} as T;
 }
 
 function asPayloadEntry(val: PendingActionPayloadEntry | string): PendingActionPayloadEntry {
@@ -62,22 +61,11 @@ function asPayloadEntry(val: PendingActionPayloadEntry | string): PendingActionP
   return typeof val === "string" ? { title: val } : {};
 }
 
-function asSlackChannelRef(
-  val: Prisma.JsonValue | SlackChannelRef | null | undefined,
-): SlackChannelRef {
-  if (val && typeof val === "object" && !Array.isArray(val)) {
-    return val as SlackChannelRef;
-  }
-  return {};
-}
-
 function parseOptionalDate(val: string | Date | null | undefined): Date | null | undefined {
   if (val === undefined) return undefined;
   if (val === null || val === "") return null;
-  if (val instanceof Date) return Number.isNaN(val.getTime()) ? undefined : val;
-  if (typeof val === "string") {
-    const parsed = new Date(val);
-    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  if (val instanceof Date || typeof val === "string") {
+    return parseDateOrNull(val) ?? undefined;
   }
   return undefined;
 }
@@ -289,17 +277,10 @@ async function executeActionPayload(
           rescheduleCount: { increment: 1 },
         };
 
-        const dueDate = parseOptionalDate(u.dueDate);
-        if (dueDate !== undefined) data.dueDate = dueDate;
-
-        const scheduledAt = parseOptionalDate(u.scheduledAt);
-        if (scheduledAt !== undefined) data.scheduledAt = scheduledAt;
-
-        const timeBlockStart = parseOptionalDate(u.timeBlockStart);
-        if (timeBlockStart !== undefined) data.timeBlockStart = timeBlockStart;
-
-        const timeBlockEnd = parseOptionalDate(u.timeBlockEnd);
-        if (timeBlockEnd !== undefined) data.timeBlockEnd = timeBlockEnd;
+        for (const field of ["dueDate", "scheduledAt", "timeBlockStart", "timeBlockEnd"] as const) {
+          const parsed = parseOptionalDate(u[field]);
+          if (parsed !== undefined) data[field] = parsed;
+        }
 
         const reason = typeof u.lastSlipReason === "string" ? u.lastSlipReason : defaultReason;
         if (reason !== undefined) {
@@ -434,7 +415,7 @@ export async function resolvePendingAction(
   let result: PendingActionServerExecutionResult = null;
 
   if (input.decision !== "reject") {
-    const basePayload = asPendingActionPayload(claimed.payload);
+    const basePayload = asJsonRecord<PendingActionPayload>(claimed.payload);
     const effectivePayload: PendingActionPayload = input.editedPayload
       ? { ...basePayload, ...input.editedPayload }
       : basePayload;
@@ -467,7 +448,7 @@ export async function resolvePendingAction(
   }
 
   // Best-effort Slack sync so Web UI & Slack stay aligned
-  const channelRef = asSlackChannelRef(finalAction.channelRef);
+  const channelRef = asJsonRecord<SlackChannelRef>(finalAction.channelRef);
   const channelId = typeof channelRef.channelId === "string" ? channelRef.channelId : "";
   const messageTs = typeof channelRef.messageTs === "string" ? channelRef.messageTs : "";
   if (channelId && messageTs) {

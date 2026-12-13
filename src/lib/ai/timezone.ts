@@ -292,7 +292,7 @@ export function zonedWallTimeToUtc(local: string, timeZone: string): Date {
  * Converts a UTC-shaped wall-clock Date (`YYYY-MM-DDTHH:mm:ss.SSSZ` encoding local wall fields)
  * into the corresponding UTC instant in `timeZone`, resolving DST transitions iteratively.
  */
-export function wallDateToUtcInTimezone(utcShapedWallDate: Date, timeZone: string): Date {
+function wallDateToUtcInTimezone(utcShapedWallDate: Date, timeZone: string): Date {
   const ms = utcShapedWallDate.getUTCMilliseconds();
   const approxWholeSec = new Date(utcShapedWallDate.getTime() - ms);
 

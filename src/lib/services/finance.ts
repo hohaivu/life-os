@@ -5,7 +5,8 @@ import {
   getEffectiveTimezone,
   getMonthBoundsInTimezone,
 } from "@/lib/ai/timezone";
-import { parseItemMetadata } from "@/lib/api";
+import { bad, parseItemMetadata } from "@/lib/api";
+import { toIsoOrNull } from "@/lib/dates";
 import {
   installmentState,
   isInstallmentMeta,
@@ -15,9 +16,16 @@ import {
   resolveFinanceCurrency,
   roundCurrency,
   toFinanceNumber,
+  type FinanceNumericInput,
 } from "@/lib/finance-commitments";
-import { toIsoOrNull } from "@/lib/services/life";
-import { loadStoredPrefs, type StoredPreferences } from "@/lib/services/preferences";
+import {
+  getPrefsCurrency,
+  getPrefsTimezone,
+  loadStoredPrefs,
+  resolveUserTimezone,
+} from "@/lib/services/preferences";
+
+export { resolveUserTimezone };
 import type {
   FinanceBudgetItem,
   FinanceInstallmentItem,
@@ -35,6 +43,35 @@ export class FinanceServiceError extends Error {
     this.name = "FinanceServiceError";
     this.status = status;
   }
+}
+
+export function financeServiceErrorResponse(err: unknown): Response | null {
+  return err instanceof FinanceServiceError ? bad(err.message, err.status) : null;
+}
+
+export function handleFinanceServiceError(err: unknown): Response {
+  const res = financeServiceErrorResponse(err);
+  if (res) return res;
+  throw err;
+}
+
+export const FINANCE_TX_ACCOUNT_INCLUDE = {
+  account: { select: { id: true, name: true, type: true, currency: true } },
+} as const;
+
+export function sumIncomeExpense(
+  transactions: ReadonlyArray<{ kind: string; amount: FinanceNumericInput }>,
+): { income: number; expense: number; net: number } {
+  let rawIncome = 0;
+  let rawExpense = 0;
+  for (const tx of transactions) {
+    const amount = toFinanceNumber(tx.amount);
+    if (tx.kind === "income") rawIncome += amount;
+    else if (tx.kind === "expense") rawExpense += amount;
+  }
+  const income = roundCurrency(rawIncome);
+  const expense = roundCurrency(rawExpense);
+  return { income, expense, net: roundCurrency(income - expense) };
 }
 
 export type FinanceTransactionLike = {
@@ -251,17 +288,13 @@ const FINANCE_ITEM_CONFIG: Record<
   },
 };
 
-export function normalizeFinanceTitle(value: string): string {
-  return value.trim().toLowerCase();
-}
-
 export async function findMatchingFinanceItemsByTitle(
   kind: FinanceItemKind,
   title: string,
   client: FinanceItemDbClient = db,
 ): Promise<MatchedFinanceItem[]> {
   const config = FINANCE_ITEM_CONFIG[kind];
-  const normalized = normalizeFinanceTitle(title);
+  const normalized = normalizeFinanceCategory(title);
   if (!normalized) return [];
 
   const candidates = await client.item.findMany({
@@ -271,7 +304,7 @@ export async function findMatchingFinanceItemsByTitle(
   });
   const matches: MatchedFinanceItem[] = [];
   for (const candidate of candidates) {
-    if (normalizeFinanceTitle(candidate.title) !== normalized) continue;
+    if (normalizeFinanceCategory(candidate.title) !== normalized) continue;
     const meta = parseItemMetadata(candidate.metadata);
     if (meta && config.matches(meta)) {
       matches.push({ item: candidate, meta });
@@ -514,20 +547,8 @@ export function computeMonthlySummary(params: {
   };
 }
 
-function extractCurrency(parsed: Pick<StoredPreferences, "currency"> | null): string {
-  return typeof parsed?.currency === "string" && parsed.currency ? parsed.currency : "VND";
-}
-
-function extractTimezone(parsed: Pick<StoredPreferences, "timezone"> | null): string {
-  return getEffectiveTimezone(typeof parsed?.timezone === "string" ? parsed.timezone : undefined);
-}
-
 export async function resolveUserCurrency(userId?: string): Promise<string> {
-  return extractCurrency(await loadStoredPrefs(userId));
-}
-
-export async function resolveUserTimezone(userId?: string): Promise<string> {
-  return extractTimezone(await loadStoredPrefs(userId));
+  return getPrefsCurrency(await loadStoredPrefs(userId));
 }
 
 export async function getMonthlyFinanceSummary(
@@ -538,21 +559,17 @@ export async function getMonthlyFinanceSummary(
 ): Promise<MonthlyFinanceSummary> {
   const trimmedTimeZone = timeZone?.trim();
   const prefs = !defaultCurrency || !trimmedTimeZone ? await loadStoredPrefs(userId) : null;
-  const currency = defaultCurrency || extractCurrency(prefs);
+  const currency = defaultCurrency || getPrefsCurrency(prefs);
   const resolvedTimeZone = trimmedTimeZone
     ? getEffectiveTimezone(trimmedTimeZone)
-    : extractTimezone(prefs);
+    : getPrefsTimezone(prefs);
   const { start, end, month: resolvedMonth } = getMonthRange(month, resolvedTimeZone);
 
   const [transactions, budgets, financeItems, accounts] = await Promise.all([
     db.financeTransaction.findMany({
       where: { occurredAt: { gte: start, lt: end } },
       orderBy: { occurredAt: "desc" },
-      include: {
-        account: {
-          select: { id: true, name: true, type: true, currency: true },
-        },
-      },
+      include: FINANCE_TX_ACCOUNT_INCLUDE,
     }),
     db.financeBudget.findMany({
       where: { month: resolvedMonth },

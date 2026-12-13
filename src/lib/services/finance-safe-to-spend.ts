@@ -1,4 +1,3 @@
-import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { db } from "@/lib/db";
 import {
   computeSafeToSpend,
@@ -6,7 +5,7 @@ import {
   type SafeToSpendResult,
 } from "@/lib/finance-safe-to-spend";
 import { classifyFinanceItems, findActiveFinanceItems } from "@/lib/services/finance";
-import { loadStoredPrefs } from "@/lib/services/preferences";
+import { getPrefsCurrency, getPrefsTimezone, loadStoredPrefs } from "@/lib/services/preferences";
 
 export interface LoadSafeToSpendOptions {
   userId?: string;
@@ -26,8 +25,8 @@ export async function loadSafeToSpend(
     findActiveFinanceItems(),
   ]);
 
-  const currency = typeof prefs.currency === "string" && prefs.currency ? prefs.currency : "VND";
-  const timeZone = getEffectiveTimezone(prefs.timezone);
+  const currency = getPrefsCurrency(prefs);
+  const timeZone = getPrefsTimezone(prefs);
   const anchor = findSafeToSpendAnchor(accounts, currency);
   const commitments = classifyFinanceItems(activeItems, currency);
 

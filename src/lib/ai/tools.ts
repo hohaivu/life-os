@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
+import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { normalizeFinanceCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
@@ -10,7 +11,6 @@ import {
   DOMAIN_PROJECT_INCLUDE,
   requireCanonicalDomainId,
   toggleHabitLogForDayKey,
-  toIsoOrNull,
 } from "@/lib/services/life";
 import {
   CANONICAL_DOMAIN_ENUM,

@@ -1,8 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { parseJsonObject } from "@/lib/api";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
+import { parseDateOrNull, toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { toIsoOrNull } from "@/lib/services/life";
 import { hasRealObligation } from "@/lib/validators";
 import type {
   CleanSlateActionDTO,
@@ -48,14 +48,14 @@ export interface CleanSlateActionRow {
   createdAt: Date;
 }
 
-export interface CleanSlateUndoItem {
+interface CleanSlateUndoItem {
   id: string;
   status: string;
   dueDate: string | null;
   op?: "snooze" | "clearDate";
 }
 
-export interface CleanSlateStoredState {
+interface CleanSlateStoredState {
   dismissedAt?: string;
   lastApplied?: {
     appliedAt: string;
@@ -92,14 +92,9 @@ const CLEAN_SLATE_ACTION_SELECT = {
   createdAt: true,
 } as const;
 
-function parseIsoDate(raw: string | undefined): Date | null {
-  if (!raw) return null;
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function readCleanSlateState(raw: string | null | undefined): CleanSlateStoredState {
-  return parseJsonObject<CleanSlateStoredState>(raw) ?? {};
+async function loadCleanSlateState(client: CleanSlateClient): Promise<CleanSlateStoredState> {
+  const row = await client.setting.findUnique({ where: { id: CLEAN_SLATE_SETTING_ID } });
+  return parseJsonObject<CleanSlateStoredState>(row?.value) ?? {};
 }
 
 async function saveCleanSlateState(
@@ -119,7 +114,7 @@ async function loadCleanSlateSnapshot(
   now: Date,
   timezone: string,
 ): Promise<ClassifiedCleanSlateCandidates & { state: CleanSlateStoredState }> {
-  const [tasks, actions, settingRow] = await Promise.all([
+  const [tasks, actions, state] = await Promise.all([
     client.item.findMany({
       where: { type: "task", status: "active" },
       select: CLEAN_SLATE_TASK_SELECT,
@@ -130,12 +125,12 @@ async function loadCleanSlateSnapshot(
       select: CLEAN_SLATE_ACTION_SELECT,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    client.setting.findUnique({ where: { id: CLEAN_SLATE_SETTING_ID } }),
+    loadCleanSlateState(client),
   ]);
 
   return {
     ...classifyCleanSlateCandidates(tasks, actions, now, timezone),
-    state: readCleanSlateState(settingRow?.value),
+    state,
   };
 }
 
@@ -321,7 +316,7 @@ export async function getCleanSlatePreview(
   const { offer, awayDays } = computeCleanSlateOffer({
     lastActiveAt,
     now,
-    dismissedAt: parseIsoDate(state.dismissedAt),
+    dismissedAt: parseDateOrNull(state.dismissedAt),
     snoozeCount: snoozeTasks.length,
     clearDateCount: clearDateTasks.length,
     expireActionsCount: expireActionRows.length,
@@ -370,31 +365,28 @@ export async function applyCleanSlate(
     }
 
     const undoItems: CleanSlateUndoItem[] = [];
+    const taskBatches: Array<{
+      targets: CleanSlateTaskRow[];
+      op: "snooze" | "clearDate";
+      data: Prisma.ItemUpdateInput;
+    }> = [
+      { targets: snoozeTargets, op: "snooze", data: { status: "snoozed" } },
+      { targets: clearDateTargets, op: "clearDate", data: { dueDate: null } },
+    ];
 
-    for (const task of snoozeTargets) {
-      undoItems.push({
-        id: task.id,
-        status: task.status,
-        dueDate: toIsoOrNull(task.dueDate),
-        op: "snooze",
-      });
-      await tx.item.update({
-        where: { id: task.id },
-        data: { status: "snoozed" },
-      });
-    }
-
-    for (const task of clearDateTargets) {
-      undoItems.push({
-        id: task.id,
-        status: task.status,
-        dueDate: toIsoOrNull(task.dueDate),
-        op: "clearDate",
-      });
-      await tx.item.update({
-        where: { id: task.id },
-        data: { dueDate: null },
-      });
+    for (const batch of taskBatches) {
+      for (const task of batch.targets) {
+        undoItems.push({
+          id: task.id,
+          status: task.status,
+          dueDate: toIsoOrNull(task.dueDate),
+          op: batch.op,
+        });
+        await tx.item.update({
+          where: { id: task.id },
+          data: batch.data,
+        });
+      }
     }
 
     const actionIds = actionTargets.map((a) => a.id);
@@ -429,10 +421,7 @@ export async function applyCleanSlate(
  */
 export async function undoCleanSlate(prisma: PrismaClient = db): Promise<CleanSlateUndoResponse> {
   return prisma.$transaction(async (tx) => {
-    const existingSetting = await tx.setting.findUnique({
-      where: { id: CLEAN_SLATE_SETTING_ID },
-    });
-    const state = readCleanSlateState(existingSetting?.value);
+    const state = await loadCleanSlateState(tx);
     const lastApplied = state.lastApplied;
     if (!lastApplied) {
       return { undone: false, restoredItems: 0, restoredActions: 0 };
@@ -495,10 +484,7 @@ export async function dismissCleanSlate(
   prisma: PrismaClient,
   now: Date,
 ): Promise<CleanSlateDismissResponse> {
-  const existingSetting = await prisma.setting.findUnique({
-    where: { id: CLEAN_SLATE_SETTING_ID },
-  });
-  const priorState = readCleanSlateState(existingSetting?.value);
+  const priorState = await loadCleanSlateState(prisma);
   const dismissedAt = now.toISOString();
   await saveCleanSlateState(prisma, {
     ...(priorState.lastApplied ? { lastApplied: priorState.lastApplied } : {}),

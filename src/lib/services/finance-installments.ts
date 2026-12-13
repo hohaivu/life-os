@@ -1,4 +1,4 @@
-import { parseItemMetadata, parseJsonObject } from "@/lib/api";
+import { mergeDefinedMetadata, parseItemMetadata, parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
   INSTALLMENT_AMOUNT_PRECISION_ERROR,
@@ -7,6 +7,7 @@ import {
   hasLedgerDecimalPrecision,
   installmentState,
   isInstallmentMeta,
+  parseDateOrNull,
   payInstallment,
   resolveFinanceCurrency,
   toFinanceNumber,
@@ -45,11 +46,8 @@ export async function payInstallmentItem(
 ): Promise<PayInstallmentItemResult> {
   let occurredAt = new Date();
   if (opts.occurredAt !== undefined) {
-    const parsed =
-      opts.occurredAt instanceof Date
-        ? new Date(opts.occurredAt.getTime())
-        : new Date(opts.occurredAt);
-    if (Number.isNaN(parsed.getTime())) {
+    const parsed = parseDateOrNull(opts.occurredAt);
+    if (!parsed) {
       throw new FinanceServiceError("Invalid occurredAt date", 400);
     }
     occurredAt = parsed;
@@ -261,16 +259,6 @@ function validateInstallmentWriteInputs(params: {
     paidCount,
     provider,
   };
-}
-
-function mergeDefinedMetadata(base: ItemMetadata, patch: ItemMetadata): ItemMetadata {
-  const merged: Record<string, unknown> = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value !== undefined) {
-      merged[key] = value;
-    }
-  }
-  return merged as ItemMetadata;
 }
 
 /**

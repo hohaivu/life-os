@@ -3,6 +3,7 @@ import type { ToolExecutionOptions } from "ai";
 import { z } from "zod";
 import { buildManagerTools } from "@/lib/ai/tools";
 import { DOMAINS, type DomainKey } from "@/lib/constants";
+import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { getMonthlyFinanceSummary } from "@/lib/services/finance";
 import {
@@ -10,7 +11,6 @@ import {
   PROJECT_DETAIL_INCLUDE,
   requireCanonicalDomainId,
   serializeProjectSummary,
-  toIsoOrNull,
 } from "@/lib/services/life";
 import { pendingActionListWhere } from "@/lib/services/pending-actions";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
