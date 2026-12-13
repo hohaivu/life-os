@@ -597,7 +597,10 @@ describe("monthly VND finance service", () => {
       {
         id: "b-1",
         category: "Food",
+        envelopeType: "category",
         limitAmount: 4_000_000,
+        carryoverAmount: 0,
+        available: 4_000_000,
         spent: 2_000_000,
         remaining: 2_000_000,
         percent: 50,
@@ -605,7 +608,10 @@ describe("monthly VND finance service", () => {
       {
         id: "b-2",
         category: "Transport",
+        envelopeType: "category",
         limitAmount: 1_000_000,
+        carryoverAmount: 0,
+        available: 1_000_000,
         spent: 1_200_000,
         remaining: -200_000,
         percent: 120,
@@ -613,9 +619,81 @@ describe("monthly VND finance service", () => {
       {
         id: "b-3",
         category: "ZeroCap",
+        envelopeType: "category",
         limitAmount: 0,
+        carryoverAmount: 0,
+        available: 0,
         spent: 0,
         remaining: 0,
+        percent: 0,
+      },
+    ]);
+  });
+
+  it("computes fund available = limit + carryover, remaining and percent against available", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      timeZone: "UTC",
+      currency: "VND",
+      transactions: [
+        {
+          id: "tx-tet",
+          kind: "expense",
+          amount: 300_000,
+          category: "Tết",
+          occurredAt: "2026-12-03T10:00:00.000Z",
+        },
+        {
+          id: "tx-flex",
+          kind: "expense",
+          amount: 50_000,
+          category: "Linh hoạt",
+          occurredAt: "2026-12-04T10:00:00.000Z",
+        },
+      ],
+      budgets: [
+        {
+          id: "f-tet",
+          month: "2026-12",
+          category: "Tết",
+          limitAmount: 1_000_000,
+          carryoverAmount: "500000.00",
+          envelopeType: "seasonal",
+        },
+        {
+          id: "f-flex",
+          month: "2026-12",
+          category: "Linh hoạt",
+          limitAmount: 100_000,
+          carryoverAmount: -200_000,
+          envelopeType: "flexible",
+        },
+      ],
+      financeItems: [],
+      accounts: [],
+    });
+
+    expect(summary.budgets).toEqual([
+      {
+        id: "f-tet",
+        category: "Tết",
+        envelopeType: "seasonal",
+        limitAmount: 1_000_000,
+        carryoverAmount: 500_000,
+        available: 1_500_000,
+        spent: 300_000,
+        remaining: 1_200_000,
+        percent: 20,
+      },
+      {
+        id: "f-flex",
+        category: "Linh hoạt",
+        envelopeType: "flexible",
+        limitAmount: 100_000,
+        carryoverAmount: -200_000,
+        available: -100_000,
+        spent: 50_000,
+        remaining: -150_000,
         percent: 0,
       },
     ]);
