@@ -1,6 +1,6 @@
 # Finance
 
-The finance domain tracks money transactions, monthly budgets, savings goals, subscriptions, and installments (Trả góp). Read this page to find the entry points, the monthly summary rules, and the contracts for commitments.
+The finance domain tracks money transactions, monthly budgets, savings goals, subscriptions, and installments (Trả góp), including BNPL purchases. It also computes Safe-to-Spend, the amount the user can spend before the next payday. Read this page to find the entry points, the monthly summary rules, Safe-to-Spend, and the contracts for commitments.
 
 ## Terms
 
@@ -17,6 +17,12 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - **State field**: a field that can change installment state. It is `metadata`, `startDate`, `dueDate`, `status`, or a `type` that differs from the stored type.
 - **Snapshot**: the stored values of an Item that a request reads before it writes.
 - **Partial PATCH**: a `PATCH` that sends only some fields of an Item or of its metadata.
+- **Safe-to-Spend**: the amount the user can spend before the next payday. The server computes it.
+- **Anchor**: the latest `balanceAsOf` of the included accounts. Transactions after the anchor change Safe-to-Spend.
+- **Account**: a `FinanceAccount` row. Its `type` is `cash`, `bank`, `credit`, `debt`, or `savings`.
+- **BNPL**: a buy-now-pay-later purchase (Mua trước trả sau). It is an installment with a `provider`.
+- **Fee**: the part of a BNPL total above the sum of the monthly amounts.
+- **Bill split**: a shared bill. The user pays a share, or fronts the whole bill (ứng cả bàn).
 
 ## Entry points
 
@@ -36,6 +42,20 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 | `manageFinanceTransaction`                          | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that updates or deletes one transaction by id.             |
 | `buildFinanceTransactionTools`                      | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Registers `logFinanceTransaction` and `manageFinanceTransaction`.          |
 | `runScheduler`                                      | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items.                          |
+| `GET`, `POST /api/finance/accounts`                 | `src/routes/api/finance/accounts/index.ts`                                                                                                     | Lists or creates finance accounts.                                         |
+| `PATCH`, `DELETE /api/finance/accounts/:id`         | `src/routes/api/finance/accounts/$id.ts`                                                                                                       | Updates or deletes one finance account.                                    |
+| `GET /api/finance/safe-to-spend?purchase=`          | `src/routes/api/finance/safe-to-spend.ts`                                                                                                      | Returns the Safe-to-Spend result. `purchase` is an optional positive amount. |
+| `PATCH /api/preferences`                            | `src/routes/api/preferences.ts`                                                                                                                | Updates preferences, including the Safe-to-Spend keys.                     |
+| `computeSafeToSpend`, `formatSafeToSpendMessage`    | `src/lib/finance-safe-to-spend.ts`                                                                                                             | Pure Safe-to-Spend engine and the sentence builder. No database access.    |
+| `loadSafeToSpend`                                   | `src/lib/services/finance-safe-to-spend.ts`                                                                                                    | Loads the rows and calls the engine.                                       |
+| `loadStoredPrefs`, `updateStoredPrefs`              | `src/lib/services/preferences.ts`                                                                                                              | Read and write the `prefs-<userId>` setting.                               |
+| Account service                                     | `src/lib/services/finance-accounts.ts`                                                                                                         | `listFinanceAccounts`, `createFinanceAccount`, `updateFinanceAccount`, `deleteFinanceAccount`. Shared by the routes and the AI tool. |
+| `stepRecurrenceDate`, `normalizeRecurrenceRule`     | `src/lib/recurrence.ts`                                                                                                                        | Shared recurrence rules, used by the scheduler and Safe-to-Spend.          |
+| `getLocalDateStartInstant`                          | `src/lib/ai/timezone.ts`                                                                                                                       | First instant of a civil date in a timezone.                               |
+| `FinanceServiceError`                               | `src/lib/services/finance.ts`                                                                                                                  | Error class for finance service failures.                                  |
+| `buildSafeToSpendTools`                             | `src/lib/ai/safe-to-spend-tools.ts`                                                                                                            | Registers `getSafeToSpend` and `manageSafeToSpendSetup`.                   |
+| `findFinanceTransactions`                           | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Read-only search of finance transactions.                                  |
+| Safe-to-Spend UI                                    | `src/components/life-os/finance-safe-to-spend-card.tsx`, `finance-safe-to-spend-setup.tsx`, `finance-installment-row.tsx`                      | The card, the setup editor, and the installment rows with BNPL totals.     |
 | Finance UI                                          | `src/components/life-os/finance-overview.tsx`, `finance-recurring-card.tsx`, `finance-installments-card.tsx`, `finance-savings-goals-card.tsx` | Shows the month, subscriptions, installments, and savings goals.           |
 
 ## Monthly summary
@@ -115,6 +135,120 @@ Budgets whose categories differ only by case or spacing each show the same `spen
 | `PATCH /api/finance/transactions/:id`  | Returns 404 when the transaction is missing.                                                            |
 | `DELETE /api/finance/transactions/:id` | Returns `{ ok: true }`, even when the id is missing.                                                    |
 
+## Account routes
+
+| Route                                  | Behaviour                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/finance/accounts`            | Lists accounts. Each account has `balanceAsOf` as an ISO string.                                                                           |
+| `POST /api/finance/accounts`           | Creates an account. `balanceAsOf` is the creation time.                                                                                    |
+| `PATCH /api/finance/accounts/:id`      | Validates the body with `updateFinanceAccountSchema`. Returns 404 when the account is missing. Sets `balanceAsOf` only when `balance` is sent. |
+| `DELETE /api/finance/accounts/:id`     | Returns 404 when the account is missing. Transactions keep their rows, and their `accountId` becomes null.                                 |
+
+- A rename keeps `balanceAsOf`.
+- Reason: Safe-to-Spend uses `balanceAsOf` as the anchor. Only a balance write moves the anchor.
+
+## Preferences
+
+Safe-to-Spend settings are keys of the `prefs-<userId>` setting.
+
+| Key                 | Type               | Rule                                                              |
+| ------------------- | ------------------ | ----------------------------------------------------------------- |
+| `paydayDayOfMonth`  | integer or null    | From 1 to 31. Null means no payday is set.                        |
+| `essentialsPerDay`  | number             | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`.                 |
+| `minimumBuffer`     | number             | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`.                 |
+
+- `src/lib/services/preferences.ts` owns the read and write of the setting.
+- `loadStoredPrefs(userId?)` reads the setting. A missing id or `api-token` means the earliest user.
+- `updateStoredPrefs(userId, update)` reads the setting, applies `update`, and writes the result.
+- `PATCH /api/preferences` and the `updateSettings` action of `manageSafeToSpendSetup` both use `updateStoredPrefs`.
+- Keys that the payload does not send keep their stored value. The `aiApiKey` encryption runs inside the route's update callback.
+- Reason: one read-merge-write path keeps the other keys unchanged.
+- `resolveUserCurrency` and `resolveUserTimezone` in `src/lib/services/finance.ts` read the setting through `loadStoredPrefs`.
+
+## Safe-to-Spend
+
+Safe-to-Spend is the amount the user can spend before the next payday. The server computes it. The result is information, not a target.
+
+### Inputs
+
+- Accounts: the `FinanceAccount` rows, with `type`, `balance`, `currency`, and `balanceAsOf`.
+- Transactions after the anchor.
+- Subscriptions and installments. See Commitments.
+- Settings: `paydayDayOfMonth`, `essentialsPerDay`, and `minimumBuffer`. See Preferences.
+- The current time and the user timezone.
+
+The pure engine `computeSafeToSpend` (`src/lib/finance-safe-to-spend.ts`) reads only its input. `loadSafeToSpend` (`src/lib/services/finance-safe-to-spend.ts`) loads the rows and calls the engine.
+
+### Account signs
+
+| Account type    | Effect on the balance                                                                  |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `cash`, `bank`  | Adds `balance`.                                                                        |
+| `credit`, `debt`| Subtracts the absolute value of `balance`. The user can enter the owed amount with either sign. |
+| `savings`       | Excluded. Goal money is not spendable.                                                 |
+
+- An account in another currency than the user currency is skipped. The result counts it in `skipped.otherCurrencyAccounts`.
+
+### Anchor
+
+- The anchor is the latest `balanceAsOf` of the included accounts. One anchor applies to all accounts.
+- Reason: transactions have no account picker, so the app cannot place each transaction on one account.
+- `shortcut` in the code: one anchor for all accounts. Upgrade to per-account anchors when transactions get an account picker.
+- A transaction at or before the anchor does not change the result.
+
+### Since-update net
+
+The since-update net sums the transactions in the user currency that occur after the anchor.
+
+- `income` adds its amount.
+- `expense` and `saving` subtract their amount. `saving` is money set aside for goals.
+- `transfer` is ignored. A transfer never changes Safe-to-Spend.
+- A transaction in another currency is skipped. The result counts it in `skipped`.
+
+### Formula
+
+- `available` is the accounts total plus the since-update net.
+- `commitmentsTotal` is the subscriptions due and the installment periods due before payday.
+- `essentialsTotal` is `essentialsPerDay` times `daysUntilPayday`.
+- `safeToSpend` is `available` minus `commitmentsTotal`, minus `essentialsTotal`, minus `minimumBuffer`.
+- `perDay` is `max(0, safeToSpend)` divided by `daysUntilPayday`. It is rounded with `roundCurrency`.
+- With a purchase, `afterPurchase` is `safeToSpend` minus the purchase amount.
+
+### Payday
+
+- `paydayDayOfMonth` is one day of the month, from 1 to 31.
+- The next payday uses the user timezone.
+- A day past the end of the month moves to the last day of that month. For example, day 31 in February gives February 28 in a common year.
+- When today is the payday, the next payday is in the next month.
+- `daysUntilPayday` is always at least 1. On 2026-12-31 with payday 1, the payday is 2027-01-01 and `daysUntilPayday` is 1.
+
+### Commitments before payday
+
+- A subscription counts each occurrence in `[todayStart, paydayStart)`. The steps use `stepRecurrenceDate`, at most 400 steps.
+- An occurrence before today is assumed paid. The scheduler advances it.
+- A subscription with no `dueDate` is skipped. The result counts it in `skipped.undatedSubscriptions`.
+- A `one-time` rule counts at most once.
+- An installment period counts when it is due before payday. An overdue unpaid period counts too.
+
+### Statuses
+
+| Status        | Rule                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`          | `safeToSpend` is zero or more.                                                                                                        |
+| `short`       | `safeToSpend` is below zero. Scheduled amounts exceed the money available before payday.                                             |
+| `needs_setup` | The payday is null, or no account is in the user currency. `missing` names `payday`, `accounts`, or both. `safeToSpend`, `perDay`, and `afterPurchase` are null. |
+
+### Copy
+
+- `formatSafeToSpendMessage` builds every Safe-to-Spend sentence. The card, the `getSafeToSpend` tool, and the MCP tool all use it.
+- The copy states information. It never uses the words "vượt", "cảnh báo", "quá tay", or "lỗi".
+- Vietnamese copy uses "mình – bạn".
+
+### Route
+
+- `GET /api/finance/safe-to-spend?purchase=<positive number>` requires authentication. It accepts an API token.
+- A `purchase` value that is not a positive number returns 400.
+
 ## Scheduler (finance part)
 
 `runScheduler` changes the `dueDate` of finance Items. It selects Items with `type` `finance`, `status` `active`, and a `dueDate` before now.
@@ -190,6 +324,22 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - A payment also creates one expense transaction, unless `logTransaction` is `false`. The transaction has category `Trả góp`, and its note is the title of the installment.
 - Reason: each paid period needs exactly one ledger expense. The status change and the expense insert commit together, so a failed insert leaves the period unpaid.
 - An update keeps the current monthly amount when `amount` is omitted.
+
+### BNPL totals
+
+- A BNPL purchase is an installment with `provider` set. Examples are SPayLater, Kredivo, and Home PayLater.
+- A BNPL purchase is logged only as an installment. It is never also logged as a full expense.
+- `fee` is `months` times the explicit `amount`, minus `total`, and never below 0. It is 0 when `amount` is not explicit.
+- Reason: the default monthly amount is `total` divided by `months`. The default never creates a fee.
+- `obligationTotal` is `total` plus `fee`. It is the full cost of the purchase.
+- The installment has three separate amounts:
+  - `obligationTotal`: the full cost.
+  - `remainingAmount`: the amount still owed.
+  - `dueBeforePayday`: the cash held for the current pay cycle.
+- `obligationTotal` is at least `remainingAmount`. `remainingAmount` is at least `dueBeforePayday`. `dueBeforePayday` is at least 0.
+- Example: a total of 1,140,000 with 3 months and an amount of 400,000 gives an `obligationTotal` of 1,200,000 and a `fee` of 60,000.
+- Paying a period raises `paidCount`. When the payment logs an expense, the held amount moves into the since-update net. Safe-to-Spend does not change.
+- Reason: the held amount counts once. It leaves the commitments and enters the transactions.
 
 ### Installment payment route
 
@@ -305,6 +455,39 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - For subscriptions and installments, two or more title matches throw an error. The error asks for an explicit id field.
 - For savings goals, two or more title matches return the oldest match. No error is thrown.
 
+### Safe-to-Spend tools
+
+- `buildSafeToSpendTools` (`src/lib/ai/safe-to-spend-tools.ts`) is spread into `buildManagerTools`.
+- `getSafeToSpend` is read-only. It takes an optional `purchaseAmount`. It returns the result and `message`, the sentence from `formatSafeToSpendMessage`.
+- `manageSafeToSpendSetup` runs `listAccounts`, `createAccount`, `updateAccount`, `deleteAccount`, and `updateSettings`.
+- Account actions call the account service (`src/lib/services/finance-accounts.ts`). They set `balanceAsOf` the same way as the routes.
+- `updateSettings` calls `updateStoredPrefs`. It changes only the keys it receives.
+- A BNPL balance is not an account. The tool description sends BNPL to `manageInstallment`.
+- `findFinanceTransactions` (`src/lib/ai/finance-transaction-tools.ts`) is read-only. It matches `query` against note and category, ignoring case. It filters by `kind` and `sinceDays`, which defaults to 30 and has a maximum of 90. `limit` defaults to 10 and has a maximum of 20. It returns the newest rows first.
+- The MCP server exposes 28 tools. The MCP test checks this count.
+
+### Bill split and repayment
+
+- For a shared bill, the agent asks once: "Bạn trả phần mình hay ứng cả bàn?"
+- When the user pays a share, the agent logs only that share.
+- When the user fronts the whole bill, the agent logs the full amount with the note "ứng cả bàn".
+- When friends repay the fronted bill, the agent finds the original expense with `findFinanceTransactions`.
+- The agent lowers that expense with `manageFinanceTransaction` `update`, by the repaid sum.
+- The new amount is never below the user's own share. The agent never creates an `income` transaction for a repayment.
+- Reason: lowering the expense keeps the monthly totals equal to the user's real share.
+- There is no debt ledger, no per-person tracking, and no `ReciprocityEntry`. These are out of scope.
+
+### System prompt rules
+
+`buildSystemPrompt` (`src/lib/ai/agent.ts`) states these rules for the agent:
+
+- `getSafeToSpend` and `findFinanceTransactions` are read tools.
+- `manageSafeToSpendSetup` runs at once, like the other write tools.
+- For a question about the spendable amount or a purchase, the agent calls `getSafeToSpend` with `purchaseAmount`. It answers with the number as information, not as a target.
+- The agent follows the bill split and repayment rule above.
+- The agent follows the BNPL rule. It logs the purchase only as an installment and states "N kỳ × X = tổng", with the fee when the fee is above 0.
+- The agent speaks Vietnamese as "mình – bạn".
+
 ## UI
 
 - `FinanceRecurringCard` ("Chi phí định kỳ") creates, edits, and archives subscriptions. Each row shows "Kỳ tới" (next due date). The card total sums the monthly equivalents of its rows.
@@ -316,6 +499,34 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `FinanceSavingsGoalsCard` shows a checkbox for recording a transaction. The checkbox is checked by default.
 - `FinanceOverview` shows the "Cố định/tháng" tile from `totals.fixedMonthly`.
 - The dashboard finance text appends ` · <amount> fixed/mo` using `fixedMonthly`.
+
+### Safe-to-Spend UI
+
+- `FinanceSafeToSpendCard` (`src/components/life-os/finance-safe-to-spend-card.tsx`) sits at the top of `FinanceOverview`, above the KPI strip. It reads `useSafeToSpend()`.
+- The card has three states: `ok`, `short`, and `needs_setup`. Its sentence is `formatSafeToSpendMessage(result)`. The card holds no other wording.
+- A collapsible breakdown shows the cash total, the fixed commitments, the essentials, and the buffer.
+- The card has no progress bar, gauge, or goal target. It shows information only.
+- Loading and error states use `getFinanceQueryState`, as the other finance cards do.
+- The setup editor (`src/components/life-os/finance-safe-to-spend-setup.tsx`) opens from the card. It lists accounts with name, type, balance, and "cập nhật lúc" from `balanceAsOf`. It also edits the three Safe-to-Spend settings.
+- One save sends a PATCH only for each account whose balance or name changed. It then sends the settings PATCH.
+- Reason: a PATCH without a balance does not move `balanceAsOf`. A repeated save changes no anchor.
+- The editor checks payday from 1 to 31, and checks amounts as zero or more.
+- The Safe-to-Spend mutations invalidate `["finance"]`, so the card refreshes after a save.
+- `FinanceInstallmentRow` (`src/components/life-os/finance-installment-row.tsx`) shows "N kỳ × X = tổng". It adds "(gồm phí Y)" when `fee` is above 0.
+- The row shows "Đã giữ X cho kỳ này" when `dueBeforePayday` is above 0. It shows nothing when the Safe-to-Spend data has no row for the installment.
+
+## Module ownership
+
+| Module                                      | Owns                                                                                  |
+| ------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/lib/finance-safe-to-spend.ts`          | The pure engine, the result types, and `formatSafeToSpendMessage`. Client-safe.       |
+| `src/lib/services/finance-safe-to-spend.ts` | Loads the rows for the engine. Server only.                                           |
+| `src/lib/services/finance-accounts.ts`      | Account validation, writes, and `balanceAsOf`. The route and the AI tool both call it. |
+| `src/lib/services/preferences.ts`           | Reads and writes the `prefs-<userId>` setting.                                        |
+| `src/lib/recurrence.ts`                     | Recurrence rules and date steps, shared by the scheduler and the engine.              |
+| `src/lib/finance-commitments.ts`            | Installment state, `fee`, and `obligationTotal`.                                      |
+| `src/lib/services/finance.ts`               | The monthly summary and `FinanceServiceError`.                                        |
+| `src/lib/ai/safe-to-spend-tools.ts`         | The Safe-to-Spend AI and MCP tools.                                                   |
 
 ## Invariants
 
@@ -334,8 +545,20 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - A same-title warning never blocks a create.
 - The backfill migration never updates or deletes a `FinanceTransaction` row.
 - `manageRecurringExpense` never updates or deletes a `FinanceTransaction` row.
+- A transfer never changes Safe-to-Spend.
+- A transaction at or before the anchor never changes Safe-to-Spend.
+- Paying an installment period that logs an expense leaves Safe-to-Spend unchanged.
+- `obligationTotal` is at least `remainingAmount`, `remainingAmount` is at least `dueBeforePayday`, and `dueBeforePayday` is at least 0.
+- `perDay` is never below 0. `status` is `short` exactly when `safeToSpend` is below 0.
+- `daysUntilPayday` is always at least 1.
+- `balanceAsOf` changes only when an account write includes `balance`.
+- The Safe-to-Spend card, the setup editor, and the Safe-to-Spend installment amount lines use no red or destructive styling.
+- The Safe-to-Spend copy comes only from `formatSafeToSpendMessage`.
+- Safe-to-Spend has no debt ledger, receivable list, per-person field, or `ReciprocityEntry`.
+- A bill-split repayment never creates an `income` transaction.
 
 ## Related decisions
 
 - `docs/decisions/2026-12-12-finance-commitments-as-item-metadata.md`
 - `docs/decisions/2026-12-12-legacy-recurring-backfill.md`
+- `docs/decisions/2026-12-13-safe-to-spend-balance-anchor.md`
