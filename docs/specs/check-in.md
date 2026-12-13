@@ -11,14 +11,14 @@ The check-in domain stores the owner's optional one-tap energy check-in. It also
 
 ## Entry points
 
-| Entry point                        | Code                                       | Purpose                                                     |
-| ---------------------------------- | ------------------------------------------ | ----------------------------------------------------------- |
-| `GET /api/check-ins`               | `src/routes/api/check-ins.ts`              | Returns today's newest check-in, or `null`.                 |
-| `POST /api/check-ins`              | `src/routes/api/check-ins.ts`              | Stores one check-in and returns it.                         |
-| Dashboard card                     | `src/components/life-os/check-in-card.tsx` | Shows the form, today's result or a load error.             |
-| `recordCheckIn`, `getTodayCheckIn` | `src/lib/services/check-ins.ts`            | Server functions that write and read energy for other code. |
+| Entry point                        | Code                                       | Purpose                                                              |
+| ---------------------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
+| `GET /api/check-ins`               | `src/routes/api/check-ins.ts`              | Returns today's newest check-in, or `null`.                          |
+| `POST /api/check-ins`              | `src/routes/api/check-ins.ts`              | Stores one check-in and returns it.                                  |
+| Dashboard card                     | `src/components/life-os/check-in-card.tsx` | Shows the form, today's result or a load error.                      |
+| `recordCheckIn`, `getTodayCheckIn` | `src/lib/services/check-ins.ts`            | Server functions that write and read energy for other code.          |
 | `logFrictionless` tool             | `src/lib/ai/capture-tools.ts`              | Writes one check-in in the same call as habits, expenses and a note. |
-| `suggestNextTask` tool             | `src/lib/ai/focus-tools.ts`                | Reads today's check-in energy when the call gives no energy.|
+| `suggestNextTask` tool             | `src/lib/ai/focus-tools.ts`                | Reads today's check-in energy when the call gives no energy.         |
 
 ## Table
 

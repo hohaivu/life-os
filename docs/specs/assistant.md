@@ -18,16 +18,16 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 
 ## Entry points
 
-| Entry point                                     | Code                            | Purpose                                                     |
-| ----------------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
-| `runManagerAgent`                               | `src/lib/ai/agent.ts`           | Runs one chat turn.                                         |
-| `buildManagerTools`                             | `src/lib/ai/tools.ts`           | Builds the tool set for the agent.                          |
+| Entry point                                     | Code                            | Purpose                                                                |
+| ----------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------- |
+| `runManagerAgent`                               | `src/lib/ai/agent.ts`           | Runs one chat turn.                                                    |
+| `buildManagerTools`                             | `src/lib/ai/tools.ts`           | Builds the tool set for the agent.                                     |
 | `buildFocusTools`                               | `src/lib/ai/focus-tools.ts`     | Builds `suggestNextTask`, `unstickMe`, and `declareBacklogBankruptcy`. |
-| `buildCaptureTools`                             | `src/lib/ai/capture-tools.ts`   | Builds `triageChaos` and `logFrictionless`.                 |
-| `pickMainAndLight` and `loadNextTaskCandidates` | `src/lib/services/next-task.ts` | Pick the main task and the light task from stored items.    |
-| `computeFreeMinutes` and `loadFreeMinutes`      | `src/lib/services/next-task.ts` | Read today's events and compute the free minutes.           |
-| MCP server                                      | `src/lib/mcp/server.ts`         | Exposes tools, resources, and prompts.                      |
-| `GET /api/next-task`                            | `src/routes/api/next-task.ts`   | Returns the main task and the light task for the dashboard. |
+| `buildCaptureTools`                             | `src/lib/ai/capture-tools.ts`   | Builds `triageChaos` and `logFrictionless`.                            |
+| `pickMainAndLight` and `loadNextTaskCandidates` | `src/lib/services/next-task.ts` | Pick the main task and the light task from stored items.               |
+| `computeFreeMinutes` and `loadFreeMinutes`      | `src/lib/services/next-task.ts` | Read today's events and compute the free minutes.                      |
+| MCP server                                      | `src/lib/mcp/server.ts`         | Exposes tools, resources, and prompts.                                 |
+| `GET /api/next-task`                            | `src/routes/api/next-task.ts`   | Returns the main task and the light task for the dashboard.            |
 
 ## Chat turn flow
 
@@ -310,6 +310,7 @@ The MCP server has 34 tools, 6 resources, and 7 prompts.
 - The tool takes `preview`, `apply`, or `undo`. Preview writes nothing.
 - `apply` changes only rows that pass the same `idleDays` check at apply time.
 - The tool is `MUTATE`. Read tokens do not see it.
+
 ## Slack input
 
 The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.

@@ -13,16 +13,16 @@ The items domain stores tasks, notes, ideas, and other personal records in the `
 
 ## Entry points
 
-| Entry point                             | Code                                         | Purpose                                                      |
-| --------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
-| `GET` and `POST /api/items`             | `src/routes/api/items/index.ts`              | Lists and creates items.                                     |
-| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts`          | Reads, changes, and deletes one item.                        |
-| `GET` and `POST /api/inbox`             | `src/routes/api/inbox.ts`                    | Lists the inbox and captures an idea.                        |
-| Quick Capture                           | `src/components/life-os/quick-capture.tsx`   | Saves an idea or commits an item from the owner's input.     |
-| Quick Capture tool                      | `src/lib/ai/tools.ts` (`quickCaptureItem`)   | Lets the assistant capture an item.                          |
-| Obligation chips                        | `src/components/life-os/obligation-chip.tsx` | Shows the real deadline and the promise on an item.          |
-| Clean Slate service                     | `src/lib/services/clean-slate.ts`            | Computes, applies, undoes, and dismisses the offer.          |
-| Clean Slate routes                      | `src/routes/api/clean-slate.ts`              | Serves the preview and the apply, undo, and dismiss actions. |
+| Entry point                             | Code                                         | Purpose                                                               |
+| --------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
+| `GET` and `POST /api/items`             | `src/routes/api/items/index.ts`              | Lists and creates items.                                              |
+| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts`          | Reads, changes, and deletes one item.                                 |
+| `GET` and `POST /api/inbox`             | `src/routes/api/inbox.ts`                    | Lists the inbox and captures an idea.                                 |
+| Quick Capture                           | `src/components/life-os/quick-capture.tsx`   | Saves an idea or commits an item from the owner's input.              |
+| Quick Capture tool                      | `src/lib/ai/tools.ts` (`quickCaptureItem`)   | Lets the assistant capture an item.                                   |
+| Obligation chips                        | `src/components/life-os/obligation-chip.tsx` | Shows the real deadline and the promise on an item.                   |
+| Clean Slate service                     | `src/lib/services/clean-slate.ts`            | Computes, applies, undoes, and dismisses the offer.                   |
+| Clean Slate routes                      | `src/routes/api/clean-slate.ts`              | Serves the preview and the apply, undo, and dismiss actions.          |
 | Backlog bankruptcy tool                 | `src/lib/ai/focus-tools.ts`                  | AI and MCP preview, apply, and undo over Clean Slate with `idleDays`. |
 
 ## Commitment states

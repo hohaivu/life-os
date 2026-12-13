@@ -26,7 +26,7 @@ The Habits domain records daily habit completions and computes the 7-day consist
 | Morning and evening Slack habit checks | `src/routes/api/cron/$job.ts`            | Marks the habits done today and lists the habits left today.                                         |
 | `GET` and `PATCH /api/preferences`     | `src/routes/api/preferences.ts`          | Reads and saves the user preferences, including `timezone`.                                          |
 | Toggle helper                          | `src/lib/services/life.ts`               | `toggleHabitLogForDayKey` toggles the rows for one day key. The Web route and `toggleHabit` call it. |
-| Log-only helper                        | `src/lib/services/life.ts`               | `logHabitForDayKey` logs one day only when that day has no log. `logFrictionless` calls it.        |
+| Log-only helper                        | `src/lib/services/life.ts`               | `logHabitForDayKey` logs one day only when that day has no log. `logFrictionless` calls it.          |
 | Timezone helpers                       | `src/lib/ai/timezone.ts`                 | Defines the day rule. `src/lib/services/life.ts` re-exports three helpers.                           |
 
 ## Day rule
