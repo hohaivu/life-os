@@ -6,6 +6,7 @@ import {
   updateProjectSchema,
   updateReviewSchema,
   updatePreferencesSchema,
+  updateFinanceAccountSchema,
 } from "@/lib/validators";
 
 describe("Zod allowlist validators", () => {
@@ -99,10 +100,27 @@ describe("Zod allowlist validators", () => {
       aiEnabled: true,
       aiProvider: "openai-compatible",
       currency: "VND",
+      paydayDayOfMonth: 25,
+      essentialsPerDay: 100_000,
+      minimumBuffer: 2_000_000,
       role: "superuser",
     });
     expect(prefs.currency).toBe("VND");
+    expect(prefs.paydayDayOfMonth).toBe(25);
+    expect(prefs.essentialsPerDay).toBe(100_000);
+    expect(prefs.minimumBuffer).toBe(2_000_000);
     expect((prefs as Record<string, unknown>).role).toBeUndefined();
+    expect(updatePreferencesSchema.safeParse({ paydayDayOfMonth: 0 }).success).toBe(false);
+    expect(updatePreferencesSchema.safeParse({ paydayDayOfMonth: 32 }).success).toBe(false);
+    expect(updatePreferencesSchema.safeParse({ essentialsPerDay: -1 }).success).toBe(false);
+    expect(updatePreferencesSchema.safeParse({ minimumBuffer: -1 }).success).toBe(false);
+
+    // Partial account update must require at least one field and must not inject default balance/currency
+    expect(updateFinanceAccountSchema.safeParse({}).success).toBe(false);
+    const renameOnly = updateFinanceAccountSchema.parse({ name: "VCB Main" });
+    expect(renameOnly).toEqual({ name: "VCB Main" });
+    expect("balance" in renameOnly).toBe(false);
+    expect("currency" in renameOnly).toBe(false);
   });
 
   it("createItemSchema and updateItemSchema preserve subscription and installment metadata while stripping unknown keys", () => {

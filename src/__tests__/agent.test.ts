@@ -250,4 +250,31 @@ describe("runManagerAgent tool-error handling", () => {
 
     expect(explicitReply.reply).toBe("Domain growth chưa tồn tại.");
   });
+
+  it("includes Safe-to-Spend, bill-split, BNPL, and mình–bạn rules in the system prompt", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [makeTextResult("Bạn còn khoảng 1.000.000 ₫ nhé.")],
+    });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    await runManagerAgent({
+      threadId: "web-main",
+      channel: "web",
+      userMessage: "Tháng này mình còn tiêu được bao nhiêu?",
+      userId: "user-1",
+    });
+
+    expect(model.doGenerateCalls).toHaveLength(1);
+    const systemPrompt = model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system")?.content;
+    expect(typeof systemPrompt).toBe("string");
+    expect(systemPrompt).toContain("Bạn trả phần mình hay ứng cả bàn?");
+    expect(systemPrompt).toContain("getSafeToSpend");
+    expect(systemPrompt).toContain("manageSafeToSpendSetup");
+    expect(systemPrompt).toContain("findFinanceTransactions");
+    expect(systemPrompt).toContain("mình – bạn");
+  });
 });

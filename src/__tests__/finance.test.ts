@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { getMonthBoundsInTimezone } from "@/lib/ai/timezone";
+import { getLocalDateStartInstant, getMonthBoundsInTimezone } from "@/lib/ai/timezone";
 import { normalizeMonthlyEquivalent } from "@/lib/finance-commitments";
 import { classifyFinanceItems, computeMonthlySummary, getMonthRange } from "@/lib/services/finance";
 
@@ -31,6 +31,27 @@ describe("monthly VND finance service", () => {
     const sydOct = getMonthBoundsInTimezone("2023-10", "Australia/Sydney");
     expect(sydOct.start.toISOString()).toBe("2023-09-30T14:00:00.000Z");
     expect(sydOct.end.toISOString()).toBe("2023-10-31T13:00:00.000Z");
+  });
+
+  it("computes DST-safe local civil date start instants via getLocalDateStartInstant", () => {
+    expect(getLocalDateStartInstant(2026, 12, 15, "Asia/Ho_Chi_Minh").toISOString()).toBe(
+      "2026-12-14T17:00:00.000Z",
+    );
+    expect(getLocalDateStartInstant(2026, 12, 25, "Asia/Ho_Chi_Minh").toISOString()).toBe(
+      "2026-12-24T17:00:00.000Z",
+    );
+
+    // America/New_York springs forward on 2026-03-08 (EST -05:00 -> EDT -04:00 at 02:00 local)
+    const nyDstDayStart = getLocalDateStartInstant(2026, 3, 8, "America/New_York");
+    const nyNextDayStart = getLocalDateStartInstant(2026, 3, 9, "America/New_York");
+    expect(nyDstDayStart.toISOString()).toBe("2026-03-08T05:00:00.000Z");
+    expect(nyNextDayStart.toISOString()).toBe("2026-03-09T04:00:00.000Z");
+    expect(nyNextDayStart.getTime() - nyDstDayStart.getTime()).toBe(23 * 3_600_000);
+
+    // America/Havana repeats 00:00 on 2020-11-01 (CDT -04:00 -> CST -05:00 at 05:00Z)
+    expect(getLocalDateStartInstant(2020, 11, 1, "America/Havana").toISOString()).toBe(
+      "2020-11-01T04:00:00.000Z",
+    );
   });
 
   it("computes month boundaries in the requested timezone and tiles across December rollover", () => {
@@ -504,6 +525,8 @@ describe("monthly VND finance service", () => {
         remainingCount: 9,
         monthlyAmount: 3_000_000,
         remainingAmount: 27_000_000,
+        fee: 0,
+        obligationTotal: 36_000_000,
         currency: "VND",
         startDate: "2026-09-10T00:00:00.000Z",
         dueDate: "2026-12-10T00:00:00.000Z",
