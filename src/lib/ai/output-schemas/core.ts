@@ -244,6 +244,57 @@ export const unstickMeOutputSchema = z.union([
   }),
 ]);
 
+const cleanSlateItemOutputSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  dueDate: z.string().nullable(),
+  updatedAt: z.string(),
+});
+
+// Clean Slate DTOs from src/types/life-os.ts (CleanSlatePreviewDTO, apply and undo responses).
+export const declareBacklogBankruptcyOutputSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("preview"),
+    idleDays: z.number().int(),
+    offer: z.boolean(),
+    awayDays: z.number(),
+    snooze: z.array(cleanSlateItemOutputSchema),
+    clearDate: z.array(cleanSlateItemOutputSchema),
+    expireActions: z.array(
+      z.object({
+        id: z.string(),
+        summary: z.string(),
+        actionType: z.string(),
+        createdAt: z.string(),
+        expiresAt: z.string().nullable(),
+      }),
+    ),
+    keep: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        dueDate: z.string().nullable(),
+        hardDeadline: z.boolean(),
+        promisedTo: z.string().nullable(),
+      }),
+    ),
+  }),
+  z.object({
+    action: z.literal("apply"),
+    idleDays: z.number().int(),
+    applied: z.boolean(),
+    snoozedCount: z.number(),
+    clearedDateCount: z.number(),
+    expiredActionsCount: z.number(),
+  }),
+  z.object({
+    action: z.literal("undo"),
+    undone: z.boolean(),
+    restoredItems: z.number(),
+    restoredActions: z.number(),
+  }),
+]);
+
 // MCP-native `listPendingActions` (src/lib/mcp/server.ts queryPendingActions).
 export const listPendingActionsOutputSchema = z.object({
   count: z.number(),

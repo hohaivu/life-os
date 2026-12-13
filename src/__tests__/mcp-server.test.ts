@@ -267,6 +267,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageProject",
         "suggestNextTask",
         "unstickMe",
+        "declareBacklogBankruptcy",
         "saveUserMemory",
         "proposeGoalDecomposition",
         "proposeDailyTimeBlocks",
@@ -347,7 +348,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     );
     expect((await resourcesRes.json()).result.resources).toHaveLength(6);
     const promptsRes = await POST(makeJsonRpcPost({ id: 5, method: "prompts/list", params: {} }));
-    expect((await promptsRes.json()).result.prompts).toHaveLength(6);
+    expect((await promptsRes.json()).result.prompts).toHaveLength(7);
   });
 
   it("returns structuredContent equal to the parsed text for object results", async () => {
@@ -394,13 +395,13 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     );
   });
 
-  it("lists all 6 prompts via prompts/list", async () => {
+  it("lists all 7 prompts via prompts/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 4, method: "prompts/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const promptNames = (json.result.prompts as Array<{ name: string }>).map((p) => p.name);
-    expect(promptNames).toHaveLength(6);
+    expect(promptNames).toHaveLength(7);
     expect(promptNames).toEqual(
       expect.arrayContaining([
         "morning_briefing",
@@ -409,6 +410,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "procrastination_rescue",
         "weekly_retrospective",
         "soft_decline_or_catchup",
+        "inbox_bankruptcy",
       ]),
     );
   });
@@ -488,13 +490,22 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     );
   });
 
-  it("returns weekly_retrospective and soft_decline_or_catchup naming only registered tools", async () => {
+  it("returns weekly_retrospective, soft_decline_or_catchup and inbox_bankruptcy naming only registered tools", async () => {
     // Backticked action and argument names, not tools
-    const nonToolNames = new Set(["list", "dateFrom", "dateTo", "log_contact"]);
+    const nonToolNames = new Set([
+      "list",
+      "dateFrom",
+      "dateTo",
+      "log_contact",
+      'action: "preview"',
+      'action: "apply"',
+      "undo",
+    ]);
     const texts: string[] = [];
     for (const [id, name, args] of [
       [7, "weekly_retrospective", {}],
       [8, "soft_decline_or_catchup", { person: "chị Lan", situation: "lỡ hẹn cà phê" }],
+      [9, "inbox_bankruptcy", {}],
     ] as const) {
       const res = await POST(
         makeJsonRpcPost({ id, method: "prompts/get", params: { name, arguments: args } }),
@@ -507,6 +518,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(texts[0]).toContain("saveUserMemory");
     expect(texts[1]).toContain("chị Lan");
     expect(texts[1]).toContain("lỡ hẹn cà phê");
+    expect(texts[2]).toContain("declareBacklogBankruptcy");
     for (const text of texts) {
       const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
       expect(named.length).toBeGreaterThan(0);

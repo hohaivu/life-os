@@ -13,182 +13,10 @@ import {
   undoCleanSlate,
 } from "@/lib/services/clean-slate";
 
-interface StoredTestItem extends CleanSlateTaskRow {
-  createdAt: Date;
-  completedAt: Date | null;
-}
-
-interface StoredTestHabitLog {
-  id: string;
-  createdAt: Date;
-}
-
-interface StoredTestMessage {
-  id: string;
-  role: string;
-  createdAt: Date;
-}
-
-interface StoredTestSetting {
-  id: string;
-  value: string;
-}
-
-const { mockDb, mockRequireAuth, store } = vi.hoisted(() => {
-  const storeData: {
-    items: StoredTestItem[];
-    actions: CleanSlateActionRow[];
-    habitLogs: StoredTestHabitLog[];
-    agentMessages: StoredTestMessage[];
-    settings: Map<string, StoredTestSetting>;
-    users: Array<{ id: string; createdAt: Date }>;
-  } = {
-    items: [],
-    actions: [],
-    habitLogs: [],
-    agentMessages: [],
-    settings: new Map(),
-    users: [{ id: "user-1", createdAt: new Date("2026-01-01T00:00:00.000Z") }],
-  };
-
-  function pickMaxByDate<T>(rows: T[], getDate: (r: T) => Date | null): T | null {
-    let best: T | null = null;
-    let bestMs = -Infinity;
-    for (const row of rows) {
-      const d = getDate(row);
-      if (!d) continue;
-      const ms = d.getTime();
-      if (ms > bestMs) {
-        bestMs = ms;
-        best = row;
-      }
-    }
-    return best;
-  }
-
-  const txClient = {
-    item: {
-      findMany: vi.fn(async ({ where }: { where: { type: string; status: string } }) =>
-        storeData.items
-          .filter((i) => i.type === where.type && i.status === where.status)
-          .map((i) => ({ ...i })),
-      ),
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const found = storeData.items.find((i) => i.id === where.id);
-        return found ? { id: found.id, status: found.status, dueDate: found.dueDate } : null;
-      }),
-      update: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: { status?: string; dueDate?: Date | null };
-        }) => {
-          const found = storeData.items.find((i) => i.id === where.id);
-          if (!found) throw new Error(`Item ${where.id} not found`);
-          if (data.status !== undefined) found.status = data.status;
-          if (data.dueDate !== undefined) found.dueDate = data.dueDate;
-          return { ...found };
-        },
-      ),
-    },
-    pendingAction: {
-      findMany: vi.fn(async ({ where }: { where: { status: string } }) =>
-        storeData.actions.filter((a) => a.status === where.status).map((a) => ({ ...a })),
-      ),
-      updateMany: vi.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string | { in: string[] }; status: string };
-          data: { status: string };
-        }) => {
-          const targetIds =
-            typeof where.id === "string" ? new Set([where.id]) : new Set(where.id.in);
-          let count = 0;
-          for (const action of storeData.actions) {
-            if (targetIds.has(action.id) && action.status === where.status) {
-              action.status = data.status;
-              count += 1;
-            }
-          }
-          return { count };
-        },
-      ),
-    },
-    setting: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const row = storeData.settings.get(where.id);
-        return row ? { ...row } : null;
-      }),
-      upsert: vi.fn(
-        async ({
-          where,
-          update,
-          create,
-        }: {
-          where: { id: string };
-          update: { value: string };
-          create: { id: string; value: string };
-        }) => {
-          const existing = storeData.settings.get(where.id);
-          const next = existing
-            ? { id: where.id, value: update.value }
-            : { id: create.id, value: create.value };
-          storeData.settings.set(where.id, next);
-          return { ...next };
-        },
-      ),
-    },
-  };
-
-  const dbMock = {
-    user: {
-      findFirst: vi.fn(async () => storeData.users[0] ?? null),
-    },
-    item: {
-      ...txClient.item,
-      findFirst: vi.fn(
-        async (args: {
-          where?: { completedAt: { not: null } };
-          orderBy: { createdAt: "desc" } | { completedAt: "desc" };
-          select: { createdAt?: true; completedAt?: true };
-        }) => {
-          if (args.where?.completedAt) {
-            const best = pickMaxByDate(storeData.items, (r) => r.completedAt);
-            return best ? { completedAt: best.completedAt } : null;
-          }
-          const best = pickMaxByDate(storeData.items, (r) => r.createdAt);
-          return best ? { createdAt: best.createdAt } : null;
-        },
-      ),
-    },
-    pendingAction: txClient.pendingAction,
-    setting: txClient.setting,
-    habitLog: {
-      findFirst: vi.fn(async () => {
-        const best = pickMaxByDate(storeData.habitLogs, (r) => r.createdAt);
-        return best ? { createdAt: best.createdAt } : null;
-      }),
-    },
-    agentMessage: {
-      findFirst: vi.fn(async () => {
-        const userMsgs = storeData.agentMessages.filter((m) => m.role === "user");
-        const best = pickMaxByDate(userMsgs, (r) => r.createdAt);
-        return best ? { createdAt: best.createdAt } : null;
-      }),
-    },
-    $transaction: vi.fn(async <T>(fn: (tx: typeof txClient) => Promise<T>) => fn(txClient)),
-  };
-
-  return {
-    store: storeData,
-    mockDb: dbMock,
-    mockRequireAuth: vi.fn(),
-  };
-});
+const { mockDb, store } = await vi.hoisted(async () =>
+  (await import("./helpers/clean-slate-store")).createCleanSlateStore(),
+);
+const mockRequireAuth = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/db", () => ({
   db: mockDb,
@@ -199,40 +27,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import { Route as CleanSlateRoute } from "@/routes/api/clean-slate";
-
-const TIMEZONE = "Asia/Ho_Chi_Minh";
-const NOW = new Date("2026-12-13T03:00:00.000Z"); // 10:00 ICT (todayStart = 2026-12-12T17:00:00.000Z)
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
-
-function makeTask(overrides: Partial<StoredTestItem> & Pick<StoredTestItem, "id">): StoredTestItem {
-  return {
-    type: "task",
-    title: `Task ${overrides.id}`,
-    status: "active",
-    hardDeadline: false,
-    promisedTo: null,
-    recurrenceRule: null,
-    dueDate: null,
-    createdAt: new Date(NOW.getTime() - 20 * DAY_MS),
-    updatedAt: new Date(NOW.getTime() - 2 * DAY_MS),
-    completedAt: null,
-    ...overrides,
-  };
-}
-
-function makeAction(
-  overrides: Partial<CleanSlateActionRow> & Pick<CleanSlateActionRow, "id">,
-): CleanSlateActionRow {
-  return {
-    actionType: "reschedule",
-    summary: `Action ${overrides.id}`,
-    status: "pending",
-    expiresAt: null,
-    createdAt: new Date(NOW.getTime() - 10 * HOUR_MS),
-    ...overrides,
-  };
-}
+import { DAY_MS, HOUR_MS, makeAction, makeTask, NOW, TIMEZONE } from "./helpers/clean-slate-store";
 
 function getCleanSlateHandlers() {
   const server = CleanSlateRoute.options.server as
@@ -324,6 +119,47 @@ describe("Clean Slate rules and service", () => {
     expect(res.keepTasks.map((t) => t.id)).toEqual(["hard-past", "promised-past"]);
     expect(res.expireActionRows.map((a) => a.id)).toEqual(["expired-by-field", "stale-by-age"]);
   });
+
+  it("snoozes by idleDays: 7 catches an 8-day idle task the default leaves; no opts equals 14", () => {
+    const pastDue = new Date("2026-12-10T09:00:00.000Z");
+    const tasks: CleanSlateTaskRow[] = [
+      makeTask({ id: "idle-8", updatedAt: new Date(NOW.getTime() - 8 * DAY_MS) }),
+      makeTask({
+        id: "idle-8-past",
+        updatedAt: new Date(NOW.getTime() - 8 * DAY_MS),
+        dueDate: pastDue,
+      }),
+      makeTask({ id: "idle-15", updatedAt: new Date(NOW.getTime() - 15 * DAY_MS) }),
+    ];
+
+    const byDefault = classifyCleanSlateCandidates(tasks, [], NOW, TIMEZONE);
+    expect(byDefault).toEqual(
+      classifyCleanSlateCandidates(tasks, [], NOW, TIMEZONE, { idleDays: 14 }),
+    );
+    expect(byDefault.snoozeTasks.map((t) => t.id)).toEqual(["idle-15"]);
+    expect(byDefault.clearDateTasks.map((t) => t.id)).toEqual(["idle-8-past"]);
+
+    const week = classifyCleanSlateCandidates(tasks, [], NOW, TIMEZONE, { idleDays: 7 });
+    expect(week.snoozeTasks.map((t) => t.id)).toEqual(["idle-8", "idle-8-past", "idle-15"]);
+    expect(week.clearDateTasks).toEqual([]);
+  });
+
+  it.each([7, 14, 30, 90])(
+    "keeps obligations and recurring tasks out of change buckets at idleDays %i",
+    (idleDays) => {
+      const pastDue = new Date("2026-12-10T09:00:00.000Z");
+      const idle = new Date(NOW.getTime() - 100 * DAY_MS);
+      const tasks: CleanSlateTaskRow[] = [
+        makeTask({ id: "hard", hardDeadline: true, updatedAt: idle, dueDate: pastDue }),
+        makeTask({ id: "promised", promisedTo: "Minh", updatedAt: idle }),
+        makeTask({ id: "recurring", recurrenceRule: "weekly", updatedAt: idle, dueDate: pastDue }),
+      ];
+
+      const res = classifyCleanSlateCandidates(tasks, [], NOW, TIMEZONE, { idleDays });
+      expect(res.snoozeTasks).toEqual([]);
+      expect(res.clearDateTasks).toEqual([]);
+    },
+  );
 
   it("never uses Item.updatedAt when computing lastActiveAt", async () => {
     store.items = [

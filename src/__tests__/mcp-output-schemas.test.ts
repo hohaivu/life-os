@@ -5,9 +5,10 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     user: { findFirst: vi.fn() },
     setting: { findUnique: vi.fn() },
     domain: { findUnique: vi.fn(), findMany: vi.fn() },
-    item: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    item: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
     project: { findMany: vi.fn() },
-    habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn() },
+    habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
+    agentMessage: { findFirst: vi.fn() },
     financeTransaction: { findMany: vi.fn() },
     financeBudget: { findMany: vi.fn() },
     financeAccount: { findMany: vi.fn() },
@@ -19,7 +20,10 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
-import { suggestNextTaskOutputSchema } from "@/lib/ai/output-schemas/core";
+import {
+  declareBacklogBankruptcyOutputSchema,
+  suggestNextTaskOutputSchema,
+} from "@/lib/ai/output-schemas/core";
 import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { POST } from "@/routes/api/mcp";
 
@@ -345,6 +349,40 @@ describe("MCP output schemas and structuredContent", () => {
       startsAt: eventStart.toISOString(),
     });
     expect(parsed.intensity).toBe("light");
+  });
+
+  it("returns a declareBacklogBankruptcy preview matching its outputSchema", async () => {
+    mockDb.item.findMany.mockResolvedValue([
+      itemRow({ id: "idle", dueDate: null, updatedAt: new Date(Date.now() - 30 * 86_400_000) }),
+      itemRow({ id: "kept", hardDeadline: true, dueDate: new Date(Date.now() - 2 * 86_400_000) }),
+    ]);
+    mockDb.pendingAction.findMany.mockResolvedValue([]);
+    mockDb.item.findFirst.mockResolvedValue(null);
+    mockDb.habitLog.findFirst.mockResolvedValue(null);
+    mockDb.agentMessage.findFirst.mockResolvedValue(null);
+
+    const result = await rpc(31, "tools/call", {
+      name: "declareBacklogBankruptcy",
+      arguments: { action: "preview", idleDays: 21 },
+    });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = declareBacklogBankruptcyOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed).toMatchObject({ action: "preview", idleDays: 21 });
+    if (parsed.action !== "preview") throw new Error("expected preview");
+    expect(parsed.snooze.map((t) => t.id)).toEqual(["idle"]);
+    expect(parsed.keep.map((t) => t.id)).toEqual(["kept"]);
+  });
+
+  it.each([6, 91, 14.5])("rejects declareBacklogBankruptcy idleDays %s", async (idleDays) => {
+    const result = await rpc(32, "tools/call", {
+      name: "declareBacklogBankruptcy",
+      arguments: { action: "preview", idleDays },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(mockDb.item.findMany).not.toHaveBeenCalled();
   });
 
   it("returns a thrown tool error as isError text without structuredContent", async () => {

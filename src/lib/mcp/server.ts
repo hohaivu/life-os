@@ -223,6 +223,7 @@ function buildServerInstructions(opts: LifeOsMcpServerOptions): string {
     "Life OS organizes personal life into 4 canonical domains: `life` (health, routines, relationships, home), `work` (deep work, tasks, deliverables, career), `growth` (learning, reading, skills, deliberate practice), and `finance` (income, expenses, monthly budgets, subscriptions, installments, savings goals).",
     "Supported currencies are `VND` and `USD`.",
     "For full CRUD/metadata operations across items and projects, prefer the dedicated tools: `manageHabit` (plus `toggleHabit` for check-ins/values), `manageJournal` (full content, mood, append), `manageSymptom` (severity 1-5, timestamp), `manageContact` (relationship cadence, overdue follow-ups, `log_contact`), `manageTask` (get details, update, reopen, archive), `manageReminder` (list/create/delete reminders, delivered in the morning digest), `manageItem` (goal, milestone, note, idea, bookmark: get with content, create, update, complete milestones, archive), and `manageProject` (projects: get, create, update status/progress/dates/domain; archive via status `archived`).",
+    "To clear a stale backlog, use `declareBacklogBankruptcy`: `preview` first, ask once, then `apply`; `undo` reverts the last apply.",
     'HITL Security Rule: All `propose*` tools (`proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, `proposeBudgetUpdate`) ONLY create `PendingAction` rows (`status: "pending"`) for human approval in the Life OS web UI or Slack. Never claim a proposed action has already been applied or executed; always inform the user that it is awaiting human approval.',
   ].join(" ");
 }
@@ -400,7 +401,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
     },
   );
 
-  // Register 6 MCP Prompts
+  // Register 7 MCP Prompts
   server.registerPrompt(
     "morning_briefing",
     {
@@ -510,6 +511,23 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         "2. Draft exactly one short, warm Vietnamese message with the right pronouns and no over-apology. It either declines softly or proposes a catch-up, whichever fits.",
         "3. Never send anything yourself; I send it.",
         "4. After I say I sent it, offer to record it with `manageContact` action `log_contact`.",
+      ]),
+  );
+
+  server.registerPrompt(
+    "inbox_bankruptcy",
+    {
+      title: "Inbox Bankruptcy",
+      description:
+        "Give a stale backlog a clean slate: preview what would be snoozed, cleared and expired, ask once, then apply with undo available.",
+    },
+    () =>
+      buildUserPromptMessage([
+        "Help me give my Life OS backlog a clean slate.",
+        '1. Call `declareBacklogBankruptcy` with `action: "preview"`.',
+        "2. In one or two warm, face-saving lines, say what would be snoozed, what due dates would be cleared, and which stale proposals would expire. Never mention days late or backlog totals as blame. Obligations and recurring tasks stay as they are.",
+        "3. Ask me once whether to go ahead. If nothing would change, say so and stop.",
+        '4. If I say yes, call `declareBacklogBankruptcy` with `action: "apply"`, then tell me `undo` is available if I change my mind.',
       ]),
   );
 

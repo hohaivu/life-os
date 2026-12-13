@@ -67,6 +67,7 @@ export const MCP_TOOL_ANNOTATIONS: Record<McpToolName, ToolAnnotations> = {
   manageReminder: MUTATE,
   manageItem: MUTATE,
   manageProject: MUTATE,
+  declareBacklogBankruptcy: MUTATE,
 };
 
 export function isToolAllowed(name: McpToolName, scope: ApiTokenScope): boolean {

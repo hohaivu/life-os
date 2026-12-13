@@ -3,7 +3,17 @@ import { z } from "zod";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { suggestNextTaskOutputSchema, unstickMeOutputSchema } from "./output-schemas/core";
+import {
+  applyCleanSlate,
+  DEFAULT_IDLE_DAYS,
+  getCleanSlatePreview,
+  undoCleanSlate,
+} from "@/lib/services/clean-slate";
+import {
+  declareBacklogBankruptcyOutputSchema,
+  suggestNextTaskOutputSchema,
+  unstickMeOutputSchema,
+} from "./output-schemas/core";
 import {
   computeFreeMinutes,
   type EnergyLevel,
@@ -164,8 +174,9 @@ function buildUnstickStrategy(
 }
 
 /**
- * Builds AI/MCP focus tools: `suggestNextTask` (one main + at most one light option)
- * and `unstickMe` (diagnose stuck cause and return one small timeboxed first step).
+ * Builds AI/MCP focus tools: `suggestNextTask` (one main + at most one light option),
+ * `unstickMe` (diagnose stuck cause and return one small timeboxed first step) and
+ * `declareBacklogBankruptcy` (Clean Slate preview/apply/undo with an adjustable idle threshold).
  */
 export function buildFocusTools({ timezone }: { timezone: string }) {
   return {
@@ -315,6 +326,47 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           ...(stillWorthIt ? { stillWorthIt: true as const } : {}),
           strategy,
         };
+      },
+    }),
+
+    declareBacklogBankruptcy: tool({
+      description:
+        "Clean Slate for a backlog that went stale: snooze soft active tasks idle for idleDays (default 14) with no or a past due date, clear past due dates on other soft tasks, and expire stale pending actions. Call `preview` first and ask the user once before `apply`. Obligations (hardDeadline or promisedTo) and recurring tasks are never changed. `undo` restores the last apply (shared with the web Clean Slate card).",
+      inputSchema: z.object({
+        action: z.enum(["preview", "apply", "undo"]),
+        idleDays: z
+          .number()
+          .int()
+          .min(7)
+          .max(90)
+          .optional()
+          .describe("Days without an update before a soft task is snoozed (7-90, default 14)."),
+      }),
+      outputSchema: declareBacklogBankruptcyOutputSchema,
+      execute: async ({
+        action,
+        idleDays = DEFAULT_IDLE_DAYS,
+      }): Promise<z.infer<typeof declareBacklogBankruptcyOutputSchema>> => {
+        if (action === "undo") {
+          return { action, ...(await undoCleanSlate(db)) };
+        }
+        const now = new Date();
+        const preview = await getCleanSlatePreview(db, now, timezone, { idleDays });
+        if (action === "preview") {
+          return { action, idleDays, ...preview };
+        }
+        const result = await applyCleanSlate(
+          db,
+          now,
+          timezone,
+          {
+            snooze: preview.snooze.map((t) => t.id),
+            clearDate: preview.clearDate.map((t) => t.id),
+            expireActions: preview.expireActions.map((a) => a.id),
+          },
+          { idleDays },
+        );
+        return { action, idleDays, ...result };
       },
     }),
   };
