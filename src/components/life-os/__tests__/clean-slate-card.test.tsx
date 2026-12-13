@@ -120,7 +120,8 @@ describe("CleanSlateCard", () => {
 
     expect(screen.getByText("Xem trước dọn nhẹ")).toBeTruthy();
     expect(screen.getByText("Tìm công thức nấu ăn tháng sau")).toBeTruthy();
-    expect(screen.getByText("Không mở từ 25/11")).toBeTruthy();
+    expect(screen.getByText("Cập nhật lần cuối 25/11")).toBeTruthy();
+    expect(screen.queryByText(/Không mở từ/)).toBeNull();
     expect(screen.getByText("Viết lại ghi chú chuyến đi")).toBeTruthy();
     expect(screen.getByText("Dự kiến 01/12 → bỏ ngày")).toBeTruthy();
     expect(screen.getByText("Gợi ý: đổi lịch tập gym")).toBeTruthy();

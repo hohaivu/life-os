@@ -419,7 +419,13 @@ describe("loadNextTaskCandidates", () => {
         promisedTo: true,
         domain: { select: { key: true } },
       },
-      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
+      orderBy: [
+        { hardDeadline: "desc" },
+        { promisedTo: { sort: "asc", nulls: "last" } },
+        { dueDate: { sort: "asc", nulls: "last" } },
+        { priority: "desc" },
+        { id: "asc" },
+      ],
       take: 100,
     });
     expect(result.dateKey).toBe("2026-12-13");
@@ -459,54 +465,21 @@ describe("loadNextTaskCandidates", () => {
     const timezone = "Asia/Ho_Chi_Minh";
     const now = new Date("2026-12-13T03:00:00.000Z"); // 10:00 ICT
 
-    const tableRows: NextTaskDbRow[] = [];
-    // First 110 rows in table order are undated or future high-priority tasks
-    for (let i = 0; i < 60; i++) {
-      tableRows.push({
-        id: `undated-${String(i).padStart(3, "0")}`,
-        title: `Undated ${i}`,
-        dueDate: null,
-        priority: 4,
-        energy: 2,
-        durationMinutes: 30,
-        rescheduleCount: 0,
-        domain: { key: "work" },
-      });
-    }
-    for (let i = 0; i < 50; i++) {
-      tableRows.push({
-        id: `future-${String(i).padStart(3, "0")}`,
-        title: `Future ${i}`,
-        dueDate: new Date("2026-12-20T09:00:00.000Z"),
-        priority: 4,
-        energy: 2,
-        durationMinutes: 30,
-        rescheduleCount: 0,
-        domain: { key: "work" },
-      });
-    }
-    // Placed beyond row 100 in raw table order, low priority, due today
-    tableRows.push({
-      id: "due-today-late-row",
-      title: "Due today late row",
-      dueDate: new Date("2026-12-13T09:00:00.000Z"),
-      priority: 0,
-      energy: 2,
-      durationMinutes: 45,
-      rescheduleCount: 0,
-      domain: { key: "work" },
-    });
-    for (let i = 0; i < 9; i++) {
-      tableRows.push({
-        id: `extra-undated-${i}`,
-        title: `Extra ${i}`,
+    function makeDbRow(
+      overrides: Partial<NextTaskDbRow> & Pick<NextTaskDbRow, "id" | "title">,
+    ): NextTaskDbRow {
+      return {
         dueDate: null,
         priority: 1,
         energy: 2,
         durationMinutes: 30,
         rescheduleCount: 0,
-        domain: null,
-      });
+        commitment: "commit",
+        hardDeadline: false,
+        promisedTo: null,
+        domain: { key: "work" },
+        ...overrides,
+      };
     }
 
     type SortSpec = "asc" | "desc" | { sort: "asc" | "desc"; nulls?: "first" | "last" };
@@ -522,8 +495,10 @@ describe("loadNextTaskCandidates", () => {
       }
       if (aNull && bNull) return 0;
 
-      const aNorm = aVal instanceof Date ? aVal.getTime() : aVal;
-      const bNorm = bVal instanceof Date ? bVal.getTime() : bVal;
+      const normalize = (v: unknown) =>
+        v instanceof Date ? v.getTime() : typeof v === "boolean" ? (v ? 1 : 0) : v;
+      const aNorm = normalize(aVal);
+      const bNorm = normalize(bVal);
       let cmp = 0;
       if (typeof aNorm === "number" && typeof bNorm === "number") {
         cmp = aNorm - bNorm;
@@ -535,40 +510,122 @@ describe("loadNextTaskCandidates", () => {
       return sort === "asc" ? cmp : -cmp;
     }
 
-    const fakeDb: NextTaskDbClient = {
-      item: {
-        findMany: async ({ orderBy, take }) => {
-          const rows = [...tableRows];
-          if (orderBy && orderBy.length > 0) {
-            rows.sort((a, b) => {
-              const aFields: Record<string, unknown> = { ...a };
-              const bFields: Record<string, unknown> = { ...b };
-              for (const clause of orderBy) {
-                for (const [field, spec] of Object.entries(clause) as Array<
-                  [string, SortSpec | undefined]
-                >) {
-                  if (!spec) continue;
-                  const cmp = compareField(aFields[field], bFields[field], spec);
-                  if (cmp !== 0) return cmp;
+    function createSortedDb(tableRows: NextTaskDbRow[]): NextTaskDbClient {
+      return {
+        item: {
+          findMany: async ({ orderBy, take }) => {
+            const rows = [...tableRows];
+            if (orderBy && orderBy.length > 0) {
+              rows.sort((a, b) => {
+                const aFields: Record<string, unknown> = { ...a };
+                const bFields: Record<string, unknown> = { ...b };
+                for (const clause of orderBy) {
+                  for (const [field, spec] of Object.entries(clause) as Array<
+                    [string, SortSpec | undefined]
+                  >) {
+                    if (!spec) continue;
+                    const cmp = compareField(aFields[field], bFields[field], spec);
+                    if (cmp !== 0) return cmp;
+                  }
                 }
-              }
-              return 0;
-            });
-          }
-          return rows.slice(0, take);
+                return 0;
+              });
+            }
+            return rows.slice(0, take);
+          },
         },
-      },
-    };
+      };
+    }
 
-    const result = await loadNextTaskCandidates(fakeDb, { now, timezone });
-    expect(result.candidates).toHaveLength(100);
-    expect(result.candidates.some((c) => c.id === "due-today-late-row")).toBe(true);
+    // (a) Due-today soft task behind >100 undated/future committed tasks
+    const softTableRows: NextTaskDbRow[] = [];
+    for (let i = 0; i < 60; i++) {
+      softTableRows.push(
+        makeDbRow({
+          id: `undated-${String(i).padStart(3, "0")}`,
+          title: `Undated ${i}`,
+          dueDate: null,
+          priority: 4,
+        }),
+      );
+    }
+    for (let i = 0; i < 50; i++) {
+      softTableRows.push(
+        makeDbRow({
+          id: `future-${String(i).padStart(3, "0")}`,
+          title: `Future ${i}`,
+          dueDate: new Date("2026-12-20T09:00:00.000Z"),
+          priority: 4,
+        }),
+      );
+    }
+    softTableRows.push(
+      makeDbRow({
+        id: "due-today-late-row",
+        title: "Due today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        durationMinutes: 45,
+      }),
+    );
 
-    const picked = pickMainAndLight(result.candidates, {
-      todayStart: result.todayStart,
-      todayEnd: result.todayEnd,
+    const softResult = await loadNextTaskCandidates(createSortedDb(softTableRows), {
+      now,
+      timezone,
     });
-    expect(picked.main?.id).toBe("due-today-late-row");
+    expect(softResult.candidates).toHaveLength(100);
+    expect(softResult.candidates.some((c) => c.id === "due-today-late-row")).toBe(true);
+    expect(
+      pickMainAndLight(softResult.candidates, {
+        todayStart: softResult.todayStart,
+        todayEnd: softResult.todayEnd,
+      }).main?.id,
+    ).toBe("due-today-late-row");
+
+    // (b) Due-today real obligations behind >100 earlier past-due soft tasks
+    const obligationTableRows: NextTaskDbRow[] = [];
+    for (let i = 0; i < 110; i++) {
+      obligationTableRows.push(
+        makeDbRow({
+          id: `past-soft-${String(i).padStart(3, "0")}`,
+          title: `Past soft ${i}`,
+          dueDate: new Date("2026-12-01T09:00:00.000Z"),
+          priority: 4,
+        }),
+      );
+    }
+    obligationTableRows.push(
+      makeDbRow({
+        id: "promised-today-late-row",
+        title: "Promised today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        promisedTo: "Minh",
+      }),
+    );
+    obligationTableRows.push(
+      makeDbRow({
+        id: "hard-today-late-row",
+        title: "Hard deadline today late row",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 0,
+        hardDeadline: true,
+      }),
+    );
+
+    const obligationResult = await loadNextTaskCandidates(createSortedDb(obligationTableRows), {
+      now,
+      timezone,
+    });
+    expect(obligationResult.candidates).toHaveLength(100);
+    expect(obligationResult.candidates.some((c) => c.id === "hard-today-late-row")).toBe(true);
+    expect(obligationResult.candidates.some((c) => c.id === "promised-today-late-row")).toBe(true);
+    expect(
+      pickMainAndLight(obligationResult.candidates, {
+        todayStart: obligationResult.todayStart,
+        todayEnd: obligationResult.todayEnd,
+      }).main?.id,
+    ).toBe("hard-today-late-row");
   });
 });
 

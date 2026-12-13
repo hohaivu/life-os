@@ -130,12 +130,15 @@ export function CleanSlateCard() {
         </p>
 
         <CleanSlatePreviewGroup
-          title="Sẽ cất lại · không chạm từ 14 ngày trở lên"
-          rows={data.snooze.map((item) => ({
-            id: item.id,
-            label: item.title,
-            detail: `Không mở từ ${fmtDate(item.updatedAt, "dd/MM")}`,
-          }))}
+          title="Sẽ cất lại · chưa cập nhật từ 14 ngày trở lên"
+          rows={data.snooze.map((item) => {
+            const updated = fmtDate(item.updatedAt, "dd/MM");
+            return {
+              id: item.id,
+              label: item.title,
+              detail: updated ? `Cập nhật lần cuối ${updated}` : "",
+            };
+          })}
         />
 
         <CleanSlatePreviewGroup

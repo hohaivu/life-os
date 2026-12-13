@@ -22,7 +22,7 @@ function formatVietnameseHeaderDate(date: Date): string {
 }
 
 export function NextTaskCard() {
-  const { data, isLoading } = useNextTask();
+  const { data, isLoading, isError, isFetching, refetch } = useNextTask();
   const { openItemDetail, openAiDrawerWithPrompt } = useLifeOS();
   const headerDate = formatVietnameseHeaderDate(new Date());
   const main = data?.main ?? null;
@@ -40,6 +40,23 @@ export function NextTaskCard() {
         <div className="grid gap-5 md:grid-cols-[2fr_1fr]" aria-busy="true">
           <div className="skeleton h-44 rounded-[10px]" />
           <div className="skeleton h-44 rounded-[10px]" />
+        </div>
+      ) : isError || !data ? (
+        <div role="alert" className="rounded-[10px] border border-border bg-card px-6 py-5">
+          <p className="text-sm leading-relaxed text-foreground">
+            Không tải được gợi ý việc hôm nay.
+          </p>
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              {isFetching ? "Đang thử lại…" : "Thử lại"}
+            </Button>
+          </div>
         </div>
       ) : !main ? (
         <div className="rounded-[10px] border border-dashed border-border px-6 py-5">

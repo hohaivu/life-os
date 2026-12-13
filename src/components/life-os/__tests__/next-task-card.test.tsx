@@ -6,7 +6,15 @@ import type { NextTaskResponse } from "@/types/life-os";
 import { useLifeOS } from "@/store/life-os";
 import { NextTaskCard } from "../next-task-card";
 
-const useNextTaskMock = vi.fn<() => { data?: NextTaskResponse; isLoading: boolean }>();
+const useNextTaskMock = vi.fn<
+  () => {
+    data?: NextTaskResponse;
+    isLoading: boolean;
+    isError?: boolean;
+    isFetching?: boolean;
+    refetch?: () => unknown;
+  }
+>();
 
 vi.mock("@/lib/hooks", () => ({
   useNextTask: () => useNextTaskMock(),
@@ -108,5 +116,28 @@ describe("NextTaskCard", () => {
       screen.getByText("Hôm nay chưa có việc cam kết. Thả một việc vào đây khi bạn sẵn sàng."),
     ).toBeTruthy();
     expect(screen.queryByText("Trạng thái trống")).toBeNull();
+  });
+
+  it("shows load error with retry action instead of empty state when fetch fails", () => {
+    const refetch = vi.fn();
+    useNextTaskMock.mockReturnValue({
+      isLoading: false,
+      isError: true,
+      isFetching: false,
+      data: undefined,
+      refetch,
+    });
+
+    const { container } = render(<NextTaskCard />);
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByText("Không tải được gợi ý việc hôm nay.")).toBeTruthy();
+    expect(
+      screen.queryByText("Hôm nay chưa có việc cam kết. Thả một việc vào đây khi bạn sẵn sàng."),
+    ).toBeNull();
+    expect(container.innerHTML).not.toMatch(/rose-|amber-|orange-|red-/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

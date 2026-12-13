@@ -69,7 +69,9 @@ describe("PendingActionsPanel reschedule approval card", () => {
     expect(screen.getByText("Gửi bản vẽ cho Minh")).toBeTruthy();
     expect(screen.getByText("Hạn thật · 18/12")).toBeTruthy();
     expect(screen.getByText("Hứa với Minh")).toBeTruthy();
-    expect(screen.getByText("Dời giờ làm sang 14/12. Hạn thật 18/12 vẫn giữ nguyên.")).toBeTruthy();
+    expect(
+      screen.getByText("Dời giờ làm sang 14/12, 09:00. Hạn thật 18/12 vẫn giữ nguyên."),
+    ).toBeTruthy();
     expect(container.innerHTML).not.toMatch(/rose-|amber-|orange-|red-/);
 
     vi.useRealTimers();
@@ -82,5 +84,40 @@ describe("PendingActionsPanel reschedule approval card", () => {
     await waitFor(() => {
       expect(resolveMutateAsync).toHaveBeenCalledWith({ id: "pa-1", decision: "reject" });
     });
+  });
+
+  it("shows proposed date and start-end time range before the approval button for time-block reschedules", () => {
+    usePendingActionsMock.mockReturnValue({
+      data: {
+        actions: [
+          {
+            id: "pa-block",
+            source: "web",
+            actionType: "reschedule",
+            summary: "Dời khối giờ làm sang 14/12 14:00–15:00",
+            status: "pending",
+            createdAt: "2026-12-13T02:00:00.000Z",
+            payload: {
+              updates: [
+                {
+                  itemId: "task-2",
+                  title: "Viết đặc tả API",
+                  timeBlockStart: new Date(2026, 11, 14, 14, 0, 0).toISOString(),
+                  timeBlockEnd: new Date(2026, 11, 14, 15, 0, 0).toISOString(),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    render(<PendingActionsPanel />);
+
+    const detail = screen.getByText("Dời giờ làm sang 14/12, 14:00–15:00.");
+    const approveBtn = screen.getByRole("button", { name: "Duyệt dời" });
+    expect(
+      Boolean(detail.compareDocumentPosition(approveBtn) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
   });
 });

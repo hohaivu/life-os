@@ -59,6 +59,8 @@ export interface NextTaskDbRow {
 }
 
 export type NextTaskOrderByClause =
+  | { hardDeadline: "asc" | "desc" }
+  | { promisedTo: { sort: "asc" | "desc"; nulls: "first" | "last" } }
   | { dueDate: { sort: "asc" | "desc"; nulls: "first" | "last" } }
   | { priority: "asc" | "desc" }
   | { id: "asc" | "desc" };
@@ -191,7 +193,13 @@ export async function loadNextTaskCandidates(
       commitment: { in: [...COMMITTED_STATES] },
     },
     select: NEXT_TASK_SELECT,
-    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
+    orderBy: [
+      { hardDeadline: "desc" },
+      { promisedTo: { sort: "asc", nulls: "last" } },
+      { dueDate: { sort: "asc", nulls: "last" } },
+      { priority: "desc" },
+      { id: "asc" },
+    ],
     take: 100,
   });
 

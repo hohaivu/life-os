@@ -175,8 +175,33 @@ function extractRescheduleEntries(
   );
 }
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function formatRescheduleWorkTarget(start?: string | null, end?: string | null): string | null {
+  const startDate = fmtDate(start, "dd/MM");
+  if (!startDate) return null;
+
+  const hasStartTime = typeof start === "string" && !DATE_ONLY_RE.test(start.trim());
+  const startTime = hasStartTime ? fmtDate(start, "HH:mm") : "";
+  const endDate = fmtDate(end, "dd/MM");
+  const hasEndTime = typeof end === "string" && !DATE_ONLY_RE.test(end.trim());
+  const endTime = hasEndTime ? fmtDate(end, "HH:mm") : "";
+
+  if (startTime && endTime) {
+    if (endDate && endDate !== startDate) {
+      return `${startDate} ${startTime}–${endDate} ${endTime}`;
+    }
+    return `${startDate}, ${startTime}–${endTime}`;
+  }
+  if (startTime) {
+    return `${startDate}, ${startTime}`;
+  }
+  return startDate;
+}
+
 function buildRescheduleDetailLine(entry: PendingActionPayloadEntry): string | null {
-  const workTarget = entry.scheduledAt || entry.timeBlockStart;
+  const workTarget = entry.timeBlockStart || entry.start || entry.scheduledAt;
+  const workEnd = entry.timeBlockEnd || entry.end;
   const dueTarget = entry.dueDate || entry.newDueDate;
   const currentDueText = fmtDate(entry.currentDueDate, "dd/MM");
   const dueTargetText = fmtDate(dueTarget, "dd/MM");
@@ -189,7 +214,7 @@ function buildRescheduleDetailLine(entry: PendingActionPayloadEntry): string | n
       : null;
 
   if (workTarget) {
-    const workText = fmtDate(workTarget, "dd/MM");
+    const workText = formatRescheduleWorkTarget(workTarget, workEnd);
     const base = workText ? `Dời giờ làm sang ${workText}.` : "Đề xuất dời giờ làm.";
     return deadlineNote ? `${base} ${deadlineNote}` : base;
   }

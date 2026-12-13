@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -176,6 +176,7 @@ export function ItemEditor() {
   const [tagInput, setTagInput] = useState("");
   const [showMoreTypes, setShowMoreTypes] = useState(false);
   const [lastKey, setLastKey] = useState("");
+  const commitmentRadioRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const key = itemEditorOpen
     ? `open:${itemEditorSeed?.id || "new"}:${itemEditorSeed?.type || ""}`
     : "closed";
@@ -201,6 +202,26 @@ export function ItemEditor() {
       set("tagNames", [...form.tagNames, t]);
     }
     setTagInput("");
+  }
+
+  function handleCommitmentKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const count = COMMITMENT_OPTIONS.length;
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      nextIndex = (index + 1) % count;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      nextIndex = (index - 1 + count) % count;
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) return;
+    e.preventDefault();
+    const nextOption = COMMITMENT_OPTIONS[nextIndex];
+    if (!nextOption) return;
+    set("commitment", nextOption.value);
+    commitmentRadioRefs.current[nextIndex]?.focus();
   }
 
   async function save() {
@@ -486,25 +507,22 @@ export function ItemEditor() {
                 aria-label="Trạng thái"
                 className="inline-flex flex-wrap gap-0.5 rounded-md border border-border bg-muted p-0.5"
               >
-                {COMMITMENT_OPTIONS.map((opt) => {
+                {COMMITMENT_OPTIONS.map((opt, index) => {
                   const selected = form.commitment === opt.value;
                   return (
                     <button
                       key={opt.value}
+                      ref={(el) => {
+                        commitmentRadioRefs.current[index] = el;
+                      }}
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => {
-                        setForm((f) => ({
-                          ...f,
-                          commitment: opt.value,
-                          ...(!isCommittedState(opt.value)
-                            ? { hardDeadline: false, promisedTo: "" }
-                            : {}),
-                        }));
-                      }}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => set("commitment", opt.value)}
+                      onKeyDown={(e) => handleCommitmentKeyDown(e, index)}
                       className={cn(
-                        "rounded-[6px] px-3 py-1.5 text-sm font-medium leading-none transition-colors",
+                        "rounded-[6px] px-3 py-1.5 text-sm font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         selected
                           ? "border border-border bg-background text-foreground shadow-xs"
                           : "border border-transparent text-muted-foreground hover:text-foreground",
