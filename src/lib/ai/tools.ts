@@ -471,7 +471,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
 
-        const { logged, level } = await toggleHabitLogForDayKey({
+        const toggled = await toggleHabitLogForDayKey({
           itemId,
           dateKey,
           value,
@@ -490,9 +490,10 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         return {
           itemId,
           date: dateKey,
-          logged,
-          level,
-          value: logged ? (value ?? 1) : 0,
+          logged: toggled.logged,
+          level: toggled.level,
+          // The persisted value: a level switch keeps the day's existing value.
+          value: toggled.logged ? toggled.log.value : 0,
           consistency7d,
         };
       },

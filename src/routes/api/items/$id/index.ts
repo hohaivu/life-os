@@ -10,7 +10,11 @@ import {
   ITEM_REST_DOMAIN_PROJECT_INCLUDE,
   ITEM_REST_INCLUDE,
 } from "@/lib/services/life";
-import { normalizeObligationFields, updateItemSchema } from "@/lib/validators";
+import {
+  normalizeHabitMetadataWrite,
+  normalizeObligationFields,
+  updateItemSchema,
+} from "@/lib/validators";
 
 // GET /api/items/[id]
 // PATCH /api/items/[id]
@@ -116,6 +120,11 @@ export const Route = createFileRoute("/api/items/$id/")({
               existing,
             );
             const normalizedData = { ...restData, ...obligation };
+            const habitMeta =
+              (normalizedData.type ?? existing.type) === "habit"
+                ? normalizeHabitMetadataWrite(metadata, existing.metadata)
+                : { ok: true as const, metadata };
+            if (!habitMeta.ok) throw new FinanceServiceError(habitMeta.error, 400);
 
             const existingIsInstallment =
               existing.type === "finance" &&
@@ -151,7 +160,7 @@ export const Route = createFileRoute("/api/items/$id/")({
                   startDate: normalizedData.startDate,
                   dueDate: normalizedData.dueDate,
                   recurrenceRule: normalizedData.recurrenceRule,
-                  metadata,
+                  metadata: habitMeta.metadata,
                 },
                 existing,
               );

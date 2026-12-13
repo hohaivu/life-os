@@ -1704,3 +1704,61 @@ describe("REST /api/items & /api/inbox commitment and obligation invariants", ()
     });
   });
 });
+
+describe("REST /api/items habit metadata", () => {
+  let store: ReturnType<typeof installInMemoryRestItemDb>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
+    store = installInMemoryRestItemDb();
+  });
+
+  it("normalizes minLabel on object and JSON-string writes and keeps stored legacy keys", async () => {
+    const POST = getItemsPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+    const stored = (id: string) => JSON.parse(store.items.get(id)?.metadata ?? "null");
+    const patch = (id: string, metadata: unknown) =>
+      PATCH({
+        request: jsonRequest(`http://localhost/api/items/${id}`, "PATCH", { metadata }),
+        params: { id },
+      });
+
+    const created = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "habit",
+        title: "Read",
+        metadata: JSON.stringify({ cadence: "daily", streak: 4, minLabel: "  " }),
+      }),
+    });
+    expect(created.status).toBe(200);
+    const id = (await created.json()).id as string;
+    expect(stored(id)).toEqual({ cadence: "daily", streak: 4 });
+
+    // Editor replacement object: legacy key stays, label is trimmed, then cleared.
+    expect((await patch(id, { cadence: "daily", minLabel: "  1 page " })).status).toBe(200);
+    expect(stored(id)).toEqual({ cadence: "daily", minLabel: "1 page", streak: 4 });
+    expect((await patch(id, { cadence: "daily", minLabel: "" })).status).toBe(200);
+    expect(stored(id)).toEqual({ cadence: "daily", streak: 4 });
+
+    const max = "x".repeat(120);
+    expect((await patch(id, JSON.stringify({ cadence: "daily", minLabel: max }))).status).toBe(200);
+    expect(stored(id)).toEqual({ cadence: "daily", minLabel: max, streak: 4 });
+    expect((await patch(id, JSON.stringify({ minLabel: `${max}x` }))).status).toBe(400);
+    expect((await patch(id, { minLabel: `${max}x` })).status).toBe(400);
+    expect(stored(id)).toEqual({ cadence: "daily", minLabel: max, streak: 4 });
+
+    const tooLong = await POST({
+      request: jsonRequest("http://localhost/api/items", "POST", {
+        type: "habit",
+        title: "Run",
+        metadata: JSON.stringify({ minLabel: `${max}x` }),
+      }),
+    });
+    expect(tooLong.status).toBe(400);
+  });
+});

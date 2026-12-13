@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { computeHabitMomentum } from "@/lib/habit-momentum";
+import { computeHabitMomentum, habitLevelWindow } from "@/lib/habit-momentum";
 
 const at = (key: string) => new Date(`${key}T00:00:00.000Z`);
 
@@ -29,14 +29,24 @@ describe("computeHabitMomentum", () => {
     expect(computeHabitMomentum([...logs].reverse(), "2026-07-01")).toEqual(expected);
   });
 
-  it("spans month boundaries and honours a custom day count", () => {
-    const result = computeHabitMomentum(
-      [{ date: at("2026-02-27"), level: "minimum" }],
+  it("always returns exactly 7 entries, even with no logs", () => {
+    expect(computeHabitMomentum([], "2026-07-01")).toEqual(Array(7).fill(null));
+  });
+});
+
+describe("habitLevelWindow", () => {
+  it("spans month boundaries over a 35-day window with today last", () => {
+    const result = habitLevelWindow(
+      [
+        { date: at("2026-02-27"), level: "minimum" },
+        { date: at("2026-03-02"), level: "normal" },
+      ],
       "2026-03-02",
       35,
     );
     expect(result).toHaveLength(35);
     expect(result[31]).toBe("minimum");
-    expect(result.filter(Boolean)).toHaveLength(1);
+    expect(result[34]).toBe("normal");
+    expect(result.filter(Boolean)).toHaveLength(2);
   });
 });

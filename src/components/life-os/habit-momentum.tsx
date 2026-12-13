@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { dateKeyToStoredDate } from "@/lib/ai/timezone";
 import type { HabitLevel } from "@/lib/constants";
-import { computeHabitMomentum, habitDayKeys } from "@/lib/habit-momentum";
+import { habitDayKeys, habitLevelWindow } from "@/lib/habit-momentum";
 import { useTodayKey, useToggleHabit } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,8 @@ function MomentumCell({
       aria-label={label}
       title={label}
       className={cn(
-        "block box-border border border-border bg-muted",
+        // Empty slot border uses muted-foreground for at least 3:1 contrast on the card surface.
+        "block box-border border border-muted-foreground bg-muted",
         dot ? "size-2 shrink-0 rounded-full" : "h-2.5 flex-1 rounded-[3px]",
         level === "normal" && "border-foreground bg-foreground",
         level === "minimum" && "border-[1.5px] border-dashed border-foreground bg-foreground/35",
@@ -105,7 +106,7 @@ function useLevelToggle(itemId: string, title: string) {
 }
 
 /** Today's two actions: full version, and the minimum version only when `minLabel` is set. */
-export function HabitLevelButtons({
+function HabitLevelButtons({
   itemId,
   title,
   minLabel,
@@ -132,7 +133,7 @@ export function HabitLevelButtons({
       {minLabel && (
         <Button
           size="lg"
-          className="min-h-11"
+          className="h-auto min-h-11 max-w-full whitespace-normal py-2 text-left"
           variant={todayLevel === "minimum" ? "default" : "outline"}
           aria-pressed={todayLevel === "minimum"}
           disabled={pending}
@@ -159,7 +160,7 @@ export function HabitRow({
   const todayLevel = habit.momentum7d.at(-1) ?? null;
   const normalDone = todayLevel === "normal";
   return (
-    <div className="flex items-center gap-3 border-b border-border py-4 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-3 border-b border-border py-4 last:border-b-0">
       <button
         type="button"
         onClick={() => run("normal")}
@@ -192,7 +193,7 @@ export function HabitRow({
       {habit.minLabel && (
         <Button
           size="lg"
-          className="min-h-11 shrink-0"
+          className="h-auto min-h-11 w-full whitespace-normal py-2 text-left sm:w-auto sm:max-w-[40%] sm:shrink"
           variant={todayLevel === "minimum" ? "default" : "outline"}
           aria-pressed={todayLevel === "minimum"}
           disabled={pending}
@@ -219,7 +220,7 @@ export function HabitDetailSection({
 }) {
   const { timezone } = useLifeOS();
   const todayKey = useTodayKey(timezone);
-  const weeks = computeHabitMomentum(logs, todayKey, 35);
+  const weeks = habitLevelWindow(logs, todayKey, 35);
   const week = weeks.slice(-7);
   const keys = habitDayKeys(todayKey, weeks.length);
   return (

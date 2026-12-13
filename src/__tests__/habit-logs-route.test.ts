@@ -667,6 +667,40 @@ describe("Habit logs & preferences routes", () => {
     expect(habitLogs).toHaveLength(0);
   });
 
+  it("AI toggleHabit level switch keeps and reports the stored value and note, ignoring the input value", async () => {
+    habitLogs.push({
+      id: "hlog-val",
+      itemId: "hab-val",
+      date: new Date("2026-07-01T00:00:00.000Z"),
+      value: 8,
+      note: "kept",
+      level: "normal",
+      createdAt: new Date("2026-07-01T00:00:00.000Z"),
+    });
+    const tools = buildManagerTools({
+      source: "web",
+      createdProposals: [],
+      defaultCurrency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    const aiExecute = tools.toggleHabit.execute;
+    if (!aiExecute) throw new Error("toggleHabit execute handler missing");
+    const ctx = { toolCallId: "test-val", messages: [], context: {} };
+
+    const switched = await aiExecute(
+      { itemId: "hab-val", date: "2026-07-01", level: "minimum", value: 3 },
+      ctx,
+    );
+    expect(switched).toMatchObject({ logged: true, level: "minimum", value: 8 });
+    expect(habitLogs).toMatchObject([{ level: "minimum", value: 8, note: "kept" }]);
+
+    const removed = await aiExecute(
+      { itemId: "hab-val", date: "2026-07-01", level: "minimum" },
+      ctx,
+    );
+    expect(removed).toMatchObject({ logged: false, value: 0 });
+  });
+
   it("POST rejects an unknown level with 400", async () => {
     const { post } = getHabitLogsHandlers();
     const res = await post({

@@ -11,11 +11,11 @@ export function habitDayKeys(todayKey: string, days = 7): string[] {
   );
 }
 
-/** `days` local days (default 7) ending at `todayKey` (last index), each the best level logged that day or null. */
-export function computeHabitMomentum(
+/** `days` local days ending at `todayKey` (last index), each the best level logged that day or null. */
+export function habitLevelWindow(
   logs: Array<{ date: Date | string; level?: string | null }>,
   todayKey: string,
-  days = 7,
+  days: number,
 ): Array<HabitLevel | null> {
   const byDay = new Map<string, HabitLevel>();
   for (const log of logs) {
@@ -23,4 +23,12 @@ export function computeHabitMomentum(
     if (key && byDay.get(key) !== "normal") byDay.set(key, toHabitLevel(log.level));
   }
   return habitDayKeys(todayKey, days).map((key) => byDay.get(key) ?? null);
+}
+
+/** Exactly 7 local days ending at `todayKey` (last index). */
+export function computeHabitMomentum(
+  logs: Array<{ date: Date | string; level?: string | null }>,
+  todayKey: string,
+): Array<HabitLevel | null> {
+  return habitLevelWindow(logs, todayKey, 7);
 }

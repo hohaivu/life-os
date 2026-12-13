@@ -20,6 +20,7 @@ import {
   useDeleteLink,
   useItems,
 } from "@/lib/hooks";
+import { itemMetadataSchema } from "@/lib/validators";
 import { HabitDetailSection } from "./habit-momentum";
 import { Icon } from "./icon";
 import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
@@ -1040,7 +1041,10 @@ function MetadataGrid({ metadata, type }: MetadataGridProps) {
     symptom: ["severity"],
   };
   const skipFields = new Set(skip[type] || []);
-  const entries = Object.entries(metadata).filter(([k]) => !skipFields.has(k));
+  // Habits show only supported keys; stored legacy keys stay in the DB but out of view.
+  const entries = Object.entries(metadata).filter(
+    ([k]) => !skipFields.has(k) && (type !== "habit" || k in itemMetadataSchema.shape),
+  );
   if (entries.length === 0) return null;
 
   return (
