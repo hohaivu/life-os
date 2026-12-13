@@ -2,6 +2,7 @@ import { generateText, isStepCount, type ModelMessage } from "ai";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
+import { buildUserContent, type AgentAttachment } from "./media-input";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
@@ -15,6 +16,7 @@ export interface RunManagerAgentInput {
   userId?: string;
   channelRef?: SlackChannelRef | null;
   channelNote?: string;
+  attachments?: AgentAttachment[];
 }
 
 export interface RunManagerAgentOutput {
@@ -158,7 +160,7 @@ function formatProposalsNotice(proposals: PendingAction[]): string {
 }
 
 export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunManagerAgentOutput> {
-  const { threadId, channel, userMessage, userId, channelRef, channelNote } = input;
+  const { threadId, channel, userMessage, userId, channelRef, channelNote, attachments } = input;
   const trimmedMessage = userMessage.trim();
 
   const [prefs, recentMessages, memories] = await Promise.all([
@@ -178,7 +180,10 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
   const today = formatDateKeyInTimezone(new Date(), timezone);
   const defaultCurrency = prefs.currency === "USD" ? "USD" : "VND";
 
-  const { model } = await resolveLanguageModel(userId);
+  const { model, provider } = await resolveLanguageModel(userId);
+  const media = attachments?.length
+    ? await buildUserContent({ text: trimmedMessage, attachments, provider, userId })
+    : null;
 
   // Persist user message before running generation
   await db.agentMessage.create({
@@ -186,7 +191,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       channel,
       threadId,
       role: "user",
-      content: trimmedMessage,
+      content: media?.persistedText ?? trimmedMessage,
     },
   });
 
@@ -199,7 +204,10 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       content: m.content,
     }));
 
-  const messages: ModelMessage[] = [...historyMessages, { role: "user", content: trimmedMessage }];
+  const messages: ModelMessage[] = [...historyMessages, {
+    role: "user",
+    content: media?.content ?? trimmedMessage,
+  }];
 
   const createdProposals: PendingAction[] = [];
   const tools = buildManagerTools({

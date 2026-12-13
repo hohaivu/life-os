@@ -3,6 +3,7 @@ import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
 import { runSlackAgentTurn } from "@/lib/slack/agent-turn";
 import { slackChannelIntent } from "@/lib/slack/channels";
+import { hasSlackMedia } from "@/lib/slack/files";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
 interface SlackEventObject {
@@ -14,6 +15,7 @@ interface SlackEventObject {
   channel?: string;
   thread_ts?: string;
   ts?: string;
+  files?: unknown;
 }
 
 interface SlackEventPayload {
@@ -77,7 +79,7 @@ export const Route = createFileRoute("/api/slack/events")({
 
         const rawText = typeof event.text === "string" ? event.text : "";
         const cleanedText = rawText.replace(/<@[A-Z0-9]+>/g, "").trim();
-        if (!cleanedText) {
+        if (!cleanedText && !hasSlackMedia(event.files)) {
           return ok({ ok: true });
         }
 
@@ -97,7 +99,9 @@ export const Route = createFileRoute("/api/slack/events")({
           return ok({ ok: true, ignored: "duplicate_mention" });
         }
 
-        runInBackground(() => runSlackAgentTurn({ channelId, threadTs, userMessage: cleanedText }));
+        runInBackground(() =>
+          runSlackAgentTurn({ channelId, threadTs, userMessage: cleanedText, files: event.files }),
+        );
 
         return ok({ ok: true });
       },

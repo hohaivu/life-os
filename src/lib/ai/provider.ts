@@ -1,4 +1,4 @@
-import type { LanguageModel } from "ai";
+import type { LanguageModel, TranscriptionModel } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -148,4 +148,14 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
       return { model: compat(modelId), provider, modelId };
     }
   }
+}
+
+// Voice transcription reuses the configured OpenAI key; other providers have no transcription path.
+export async function resolveTranscriptionModel(userId?: string): Promise<TranscriptionModel | null> {
+  const prefs = await loadDecryptedAiPreferences(userId);
+  if (normalizeProvider(prefs) !== "openai") return null;
+  const apiKey = resolveApiKey("openai", prefs);
+  if (!apiKey) return null;
+  const baseURL = prefs.aiBaseUrl?.trim() || process.env.AI_BASE_URL?.trim() || undefined;
+  return createOpenAI({ apiKey, ...(baseURL ? { baseURL } : {}) }).transcription("whisper-1");
 }
