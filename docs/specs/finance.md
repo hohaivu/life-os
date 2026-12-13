@@ -12,6 +12,9 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - **Installment** (Trả góp): a finance Item that splits one total into equal monthly payments.
 - **Commitment**: a subscription or an installment.
 - **Savings goal**: a finance Item with `metadata.kind` set to `goal`.
+- **Cooling-off item**: a finance Item with `metadata.kind` set to `cooling_off`. It is a parked purchase, not spending.
+- **Amount text**: an amount as the owner typed it, such as `45k` or `1tr2`.
+- **Transaction source**: the `FinanceTransaction.source` value that records where a row came from.
 - **Monthly equivalent**: a subscription amount converted to one month.
 - **Fixed monthly total**: `totals.fixedMonthly`. It sums the monthly equivalents of the subscriptions and the monthly amounts of the active installments.
 - **State field**: a field that can change installment state. It is `metadata`, `startDate`, `dueDate`, `status`, or a `type` that differs from the stored type.
@@ -69,6 +72,24 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 | `findFinanceTransactions`                                                                              | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Read-only search of finance transactions.                                                                                            |
 | Safe-to-Spend UI                                                                                       | `src/components/life-os/finance-safe-to-spend-card.tsx`, `finance-safe-to-spend-setup.tsx`, `finance-installment-row.tsx`                      | The card, the setup editor, and the installment rows with BNPL totals.                                                               |
 | Finance UI                                                                                             | `src/components/life-os/finance-overview.tsx`, `finance-recurring-card.tsx`, `finance-installments-card.tsx`, `finance-savings-goals-card.tsx` | Shows the month, subscriptions, installments, and savings goals.                                                                     |
+
+## Amount parsing
+
+`parseVietnameseAmount` (`src/lib/currency.ts`) turns one Vietnamese amount expression into one result. The function is pure and deterministic.
+
+- The result is `{confidence: "sure", amount}` or `{confidence: "confirm", amount: number | null}`.
+- Units: `k`, `ng`, `nghìn`, and `ngàn` mean 1,000. `tr`, `triệu`, and `củ` mean 1,000,000. `tỷ` and `tỉ` mean 1,000,000,000. Accents are optional.
+- The letter `m` is not a unit. It is ambiguous.
+- Digits after a unit are a fraction of it. `1tr2` is 1,200,000, and `2k5` is 2,500. A tail longer than three digits returns `confirm` with null.
+- A decimal before a unit has one or two fraction digits. `1,5tr` is 1,500,000. `1,500tr` returns `confirm` with null.
+- Without a unit, `.`, `,`, or a space separates groups of three digits. `150.000` is 150,000.
+- A trailing `đ`, `₫`, `vnd`, or `đồng` marker is allowed.
+- A bare number below 1,000 with no marker returns `confirm` with that number. `45` returns `confirm` with 45.
+- Any other text, an unknown unit, zero, a negative value, or a value above `MAX_FINANCE_DECIMAL_AMOUNT` returns `confirm` with null.
+- Every `sure` amount is a whole number from 1 to `MAX_FINANCE_DECIMAL_AMOUNT`.
+- Reason: a quick capture such as "cf 45k" needs a parser that never guesses. Ambiguous input makes the caller ask.
+- Reason: a bare number below 1,000 usually means thousands. The owner confirms it.
+- The web Quick Log and the inline edit call `parseTxAmountInput`. It uses the parse only for VND when the result is `sure`. Otherwise it uses the plain number parse, so `45` stays 45.
 
 ## Monthly summary
 
@@ -151,6 +172,23 @@ Budgets whose categories differ only by case or spacing each show the same `spen
 | `POST /api/finance/transactions`       | Validates the body. An unknown `accountId` returns 400.                                                 |
 | `PATCH /api/finance/transactions/:id`  | Returns 404 when the transaction is missing.                                                            |
 | `DELETE /api/finance/transactions/:id` | Returns `{ ok: true }`, even when the id is missing.                                                    |
+
+## Transaction source
+
+`FinanceTransaction.source` records where a row came from. It is set on create only.
+
+| Value    | Written by                                                                            |
+| -------- | ------------------------------------------------------------------------------------- |
+| `manual` | `POST /api/finance/transactions` from the web form, and the web cooling-off card buy. |
+| `chat`   | `logFinanceTransaction` and `manageCoolingOffCart` from the web chat agent.           |
+| `slack`  | The same two tools, when the caller is a Slack turn.                                  |
+| `mcp`    | The same two tools, when the caller is an MCP client.                                 |
+| null     | Legacy rows, and other writers: savings contributions and installment payments.       |
+
+- `transactionSourceFor` (`src/lib/ai/finance-transaction-tools.ts`) maps a tool caller to `slack` or `mcp`. Every other caller maps to `chat`.
+- `PATCH /api/finance/transactions/:id` cannot set or change `source`.
+- Reason: the source records where a row came from, so an edit must not change it.
+- The backup schema accepts `source` as nullable and optional. Backups made before this field still restore.
 
 ## Account routes
 
@@ -501,8 +539,12 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - The MCP server wraps `buildManagerTools`, so AI and MCP both receive every finance tool.
 - `POST /api/slack/events` runs the manager agent only for the Slack user in `SLACK_ALLOWED_USER_ID`. When the variable is unset or blank, the route runs no agent and returns `ok`.
 - Reason: the signature check proves that Slack sent the request. It does not prove which user sent the message.
+- `logFinanceTransaction` takes exactly one of `amount` or `amountText`. Sending both, or neither, writes nothing.
+- `amountText` is VND only. A `confirm` parse returns `needsConfirmation` with `suggestedAmount` and writes nothing.
+- Every write checks the maximum amount and two decimal places first. Logged rows are collected in `loggedTransactions` and returned by `runManagerAgent`.
 - `logFinanceTransaction` logs one transaction. Its response includes `budgetSummary`. The `spent` value sums the category's expenses in the transaction's month, as `occurredAt >= start AND occurredAt < end`, in the user's timezone.
 - `logFinanceTransaction` lives in `src/lib/ai/finance-transaction-tools.ts`. Its category match trims and lowercases both sides with literal equality, as described under Budgets.
+- `manageCoolingOffCart` (`src/lib/ai/cooling-off-tools.ts`) runs the actions `park`, `list`, `buy`, and `drop`. See Cooling-off cart.
 - `manageFinanceTransaction` runs the actions `update`, `delete`, and `repay` on one `FinanceTransaction` by id. It works on ordinary and recurring transaction rows.
 - `update` changes only the sent fields. `delete` hard-deletes the row. It does not archive the row. `repay` records a bill-split repayment on an `expense` row.
 - `manageSavingsGoal` runs the actions `create`, `contribute`, `update`, and `archive`. `contribute` adds to `current`. It also logs one `saving` transaction with category `Tiết kiệm`, unless `recordTransaction` is `false`.
@@ -534,7 +576,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `updateSettings` calls `updateStoredPrefs`. It changes only the keys it receives.
 - A BNPL balance is not an account. The tool description sends BNPL to `manageInstallment`.
 - `findFinanceTransactions` (`src/lib/ai/finance-transaction-tools.ts`) is read-only. It matches `query` against note and category, ignoring case. It filters by `kind` and `sinceDays`, which defaults to 30 and has a maximum of 90. `limit` defaults to 10 and has a maximum of 20. It returns the newest rows first.
-- The MCP server exposes 28 tools. The MCP test checks this count.
+- The MCP server exposes 32 tools. The MCP test checks this count.
 
 ### Bill split and repayment
 
@@ -564,8 +606,59 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - The agent follows the BNPL rule. It logs the purchase only as an installment and states "N kỳ × X = tổng", with the fee when the fee is above 0.
 - The agent speaks Vietnamese as "mình – bạn".
 
+## Slack undo
+
+- After a Slack agent run logs one or more transactions, `postTransactionUndo` (`src/lib/slack/transaction-undo.ts`) posts one message in the thread. The Slack turn calls it after the proposal cards (`src/lib/slack/agent-turn.ts`).
+- The message has one "Hoàn tác" button for each logged transaction. The button has no `style`, so it is never red.
+- The message fallback text is "Đã ghi <n> giao dịch".
+- A run that logs nothing posts no message. Reason: no transaction means nothing to undo.
+- Each button has `action_id` `tx_undo:<id>`. The interactions route (`src/routes/api/slack/interactions.ts`) deletes that one row with `deleteMany`.
+- The button works only when `SLACK_ALLOWED_USER_ID` is set and equals the Slack user who clicked. Otherwise the click is ignored.
+- Reason: Slack signs every click. The shared check accepts any user when the variable is blank, so undo adds its own check.
+- A first click replies "Đã hoàn tác giao dịch này.". A repeat click replies "Giao dịch này đã được xoá trước đó.". A repeat click deletes nothing.
+- Undo deletes only the expense row. A cooling-off item bought with `buy` stays `done`. Its `metadata.transactionId` still names the deleted row.
+- Reason: undo removes only the expense row, as the undo contract states.
+- The button stays on the message after undo. The message is not edited.
+- Undo covers new rows only. It does not cover `manageFinanceTransaction` updates or repayments.
+
+## Cooling-off cart
+
+The cooling-off cart holds an unplanned purchase for 24 or 48 hours. The owner parks it with one reason line. The web card shows it on the Finance page. The `list` action returns it only when the owner asks.
+
+- A parked purchase is a finance Item with `commitment` `want`, status `active`, and `dueDate` null.
+- `metadata` holds `kind` `cooling_off`, `reason`, `currency`, `coolingOffUntil`, and `amount` when a clear amount exists.
+- Reason: a parked purchase is not spending. See `docs/decisions/2026-12-14-cooling-off-cart-as-item.md`.
+- `park` needs a `title` and a `reason`. The reason has one line of 1 to 200 characters.
+- `park` takes `hours` of 24 or 48. The default is 24.
+- `park` returns this line, and the agent replies with it verbatim: "Mình đã cất món này. Nếu ngày mai vẫn cần, bạn mở lại danh sách.".
+- `park` with an unclear `amountText` stores no amount. `buy` asks for the amount later.
+- `list` returns active cooling-off items. Each item has `cooling`, which is true while `coolingOffUntil` is in the future.
+- `buy` runs `buyCoolingOffItem` (`src/lib/services/cooling-off.ts`). It writes one expense and sets the item `done` in one database transaction.
+- `buy` also sets `metadata.transactionId` on the item. The expense category defaults to "Mua sắm". The note is the item title.
+- `buy` uses the parked amount only when the caller omits both `amount` and `amountText`.
+- Reason: a stated amount must never give way to the parked price.
+- An unclear `amountText` on `buy` returns `needsConfirmation` and writes nothing.
+- If the item is no longer active when it closes, the expense rolls back. The call returns an error.
+- Reason: a repeated or parallel buy must not record the same expense twice.
+- `buy` and `drop` on an item that is not an active cooling-off item return an error and write nothing.
+- `drop` sets the item status to `archived`.
+- The web card "Giỏ hạ nhiệt" (`src/components/life-os/finance-cooling-off-card.tsx`) shows active cooling-off items. It is hidden when no item is active.
+- "Vẫn mua" calls `POST /api/finance/cooling-off`. That route runs the same `buyCoolingOffItem`, with source `manual`. An amount is needed when the item has none.
+- "Bỏ" archives the item.
+- While cooling, the card shows "Cất đến <time>" in the owner's timezone. It uses neutral colours and shows no countdown or count badge.
+- Invariant: no reminder, notification, or scheduler path reads these items. Their `dueDate` is null, and `runScheduler` selects only items with a due date.
+- Reason: a parked item must not return on its own. Report §4.4 asks for no buy-again nudges.
+- Invariant: parked items change no totals and no Safe-to-Spend value.
+- `ItemCard` shows no minus sign for `cooling_off` items.
+- After the cooling period ends, the item stays in the list with no extra cue.
+- Reason: report §4.4 asks for no buy-again nudges.
+
 ## UI
 
+- `FinanceTransactionsCard` (`src/components/life-os/finance-transactions-card.tsx`) lists the month's transactions. Each row has an edit button and a delete button.
+- Inline edit sends one PATCH with only the fields the owner changed. Cancel sends nothing.
+- Reason: the PATCH changes only what the owner edited.
+- A successful save refreshes the finance and stats queries.
 - `FinanceRecurringCard` ("Chi phí định kỳ") creates, edits, and archives subscriptions. Each row shows "Kỳ tới" (next due date). The card total sums the monthly equivalents of its rows.
 - `FinanceInstallmentsCard` ("Trả góp") creates, edits, pays, and archives installments.
 - Pay shows the confirm action "Đã trả kỳ này" and the checkbox "Ghi vào chi tiêu". The checkbox is checked by default. A checked box also creates the expense transaction.
@@ -601,18 +694,20 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 
 ## Module ownership
 
-| Module                                                       | Owns                                                                                                                                   |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/finance-safe-to-spend.ts`                           | The pure engine, result types, `findSafeToSpendAnchor`, `resolveBillSplitRepayment`, and `formatSafeToSpendMessage`. Client-safe.      |
-| `src/lib/services/finance-safe-to-spend.ts`                  | Loads the rows for the engine. Server only.                                                                                            |
-| `src/lib/services/finance-accounts.ts`                       | Account validation, writes, and `balanceAsOf`. The route and the AI tool both call it.                                                 |
-| `src/lib/services/preferences.ts`                            | Reads and writes the `prefs-<userId>` setting.                                                                                         |
-| `src/lib/recurrence.ts`                                      | Recurrence rules and date steps, shared by the scheduler and the engine.                                                               |
-| `src/lib/finance-commitments.ts`                             | Installment state, `fee`, and `obligationTotal`.                                                                                       |
-| `src/lib/services/finance.ts`                                | The monthly summary and `FinanceServiceError`.                                                                                         |
-| `src/lib/ai/safe-to-spend-tools.ts`                          | The Safe-to-Spend AI and MCP tools.                                                                                                    |
-| `src/lib/ai/finance-transaction-tools.ts`                    | The `logFinanceTransaction`, `findFinanceTransactions`, and `manageFinanceTransaction` (including `action: "repay"`) AI and MCP tools. |
-| `src/components/life-os/finance-safe-to-spend-setup-plan.ts` | The setup editor's pure save planner and mutation error text. No React state.                                                          |
+| Module                                                               | Owns                                                                                                                                   |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/finance-safe-to-spend.ts`                                   | The pure engine, result types, `findSafeToSpendAnchor`, `resolveBillSplitRepayment`, and `formatSafeToSpendMessage`. Client-safe.      |
+| `src/lib/services/finance-safe-to-spend.ts`                          | Loads the rows for the engine. Server only.                                                                                            |
+| `src/lib/services/finance-accounts.ts`                               | Account validation, writes, and `balanceAsOf`. The route and the AI tool both call it.                                                 |
+| `src/lib/services/preferences.ts`                                    | Reads and writes the `prefs-<userId>` setting.                                                                                         |
+| `src/lib/recurrence.ts`                                              | Recurrence rules and date steps, shared by the scheduler and the engine.                                                               |
+| `src/lib/finance-commitments.ts`                                     | Installment state, `fee`, and `obligationTotal`.                                                                                       |
+| `src/lib/services/finance.ts`                                        | The monthly summary and `FinanceServiceError`.                                                                                         |
+| `src/lib/ai/safe-to-spend-tools.ts`                                  | The Safe-to-Spend AI and MCP tools.                                                                                                    |
+| `src/lib/ai/finance-transaction-tools.ts`                            | The `logFinanceTransaction`, `findFinanceTransactions`, and `manageFinanceTransaction` (including `action: "repay"`) AI and MCP tools. |
+| `src/lib/ai/cooling-off-tools.ts`, `src/lib/services/cooling-off.ts` | The `manageCoolingOffCart` tool, and the one purchase function that the tool and the web card share.                                   |
+| `src/lib/currency.ts`                                                | `parseVietnameseAmount` and `parseTxAmountInput`. Client-safe. See Amount parsing.                                                     |
+| `src/components/life-os/finance-safe-to-spend-setup-plan.ts`         | The setup editor's pure save planner and mutation error text. No React state.                                                          |
 
 ## Invariants
 
@@ -654,6 +749,13 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - No code path creates a fund without an owner write or a rollover copy. Reason: the owner chooses each fund.
 - Safe-to-Spend reads no budget rows. Reason: `loadSafeToSpend` loads only accounts and transactions, and the engine reads only its input.
 - A failed rollover does not stop `runScheduler`. Reason: recurring tasks and habits must still advance.
+- A `logFinanceTransaction` call with both or neither of `amount` and `amountText` writes no row.
+- A `logFinanceTransaction` call whose parse is `confirm` writes no row.
+- Reason: an ambiguous amount must never reach the ledger. The owner confirms it first.
+- `source` is set on create only. A PATCH cannot set or change it.
+- A cooling-off buy writes its expense and closes its item together, or neither happens.
+- A Slack undo button deletes only the transaction it names. Only the configured owner can click it.
+- A parked cooling-off item creates no reminder and changes no totals.
 
 ## Related decisions
 
@@ -661,3 +763,4 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `docs/decisions/2026-12-12-legacy-recurring-backfill.md`
 - `docs/decisions/2026-12-13-safe-to-spend-balance-anchor.md`
 - `docs/decisions/2026-12-14-fund-carryover-rollover.md`
+- `docs/decisions/2026-12-14-cooling-off-cart-as-item.md`
