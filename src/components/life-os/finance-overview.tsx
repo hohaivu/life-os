@@ -15,7 +15,7 @@ import { FinanceCoolingOffCard } from "./finance-cooling-off-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
 import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
-import { FinanceTransactionsCard, parseTxAmountInput } from "./finance-transactions-card";
+import { FinanceTransactionsCard } from "./finance-transactions-card";
 import {
   FinanceCommitmentListState,
   FinanceKpiTile,
@@ -30,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/currency";
+import { formatCurrency, parseTxAmountInput } from "@/lib/currency";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
 import { addMonths, subMonths, format } from "date-fns";
@@ -76,7 +76,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     isError: isSummaryError,
     refetch: refetchSummary,
   } = useFinanceSummary(monthKey);
-  const { data: financeItemsData } = useItems({
+  const {
+    data: financeItemsData,
+    isLoading: isItemsLoading,
+    isError: isItemsError,
+    refetch: refetchItems,
+  } = useItems({
     type: "finance",
     status: "active,done",
     ...(domainId ? { domain: domainId } : {}),
@@ -391,7 +396,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         onRetry={() => void refetchSummary()}
       />
 
-      <FinanceCoolingOffCard financeItems={financeItems} displayCurrency={displayCurrency} />
+      <FinanceCoolingOffCard
+        financeItems={financeItems}
+        displayCurrency={displayCurrency}
+        status={getFinanceQueryState(isItemsLoading, isItemsError, Boolean(financeItemsData))}
+        onRetry={() => void refetchItems()}
+      />
     </div>
   );
 }

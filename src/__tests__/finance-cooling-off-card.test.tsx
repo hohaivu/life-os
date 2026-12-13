@@ -5,13 +5,19 @@ import {
   FinanceCoolingOffCard,
   formatCoolingOffUntil,
 } from "@/components/life-os/finance-cooling-off-card";
+import type { FinanceQueryState } from "@/components/life-os/finance-commitment-shared";
 import { useLifeOS } from "@/store/life-os";
 import type { ItemDTO } from "@/types/life-os";
 
-function renderCard(financeItems: ItemDTO[]) {
+function renderCard(financeItems: ItemDTO[], status: FinanceQueryState = "ready") {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <FinanceCoolingOffCard financeItems={financeItems} displayCurrency="VND" />
+      <FinanceCoolingOffCard
+        financeItems={financeItems}
+        displayCurrency="VND"
+        status={status}
+        onRetry={() => {}}
+      />
     </QueryClientProvider>,
   );
 }
@@ -33,6 +39,15 @@ describe("FinanceCoolingOffCard", () => {
         item("b", "done", { kind: "cooling_off", reason: "x" }),
       ]),
     ).toBe("");
+  });
+
+  it.each([
+    ["loading", "Đang tải giỏ hạ nhiệt..."],
+    ["error", "Không thể tải giỏ hạ nhiệt."],
+  ] as const)("shows the cart while items are %s instead of hiding it", (status, label) => {
+    const html = renderCard([], status);
+    expect(html).toContain("Giỏ hạ nhiệt");
+    expect(html).toContain(label);
   });
 
   it("lists active parked items with reason and park-until time, no minus sign", () => {

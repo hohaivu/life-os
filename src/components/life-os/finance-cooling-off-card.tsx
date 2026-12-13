@@ -4,12 +4,12 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getErrorMessage } from "@/lib/api";
-import { formatCurrency } from "@/lib/currency";
-import { useCreateFinanceTransaction, useUpdateItem } from "@/lib/hooks";
+import { formatCurrency, parseTxAmountInput } from "@/lib/currency";
+import { useBuyCoolingOffItem, useUpdateItem } from "@/lib/hooks";
 import { useLifeOS } from "@/store/life-os";
 import { notify } from "@/lib/toast";
 import type { ItemDTO } from "@/types/life-os";
-import { parseTxAmountInput } from "./finance-transactions-card";
+import { FinanceCommitmentListState, type FinanceQueryState } from "./finance-commitment-shared";
 import { SectionCard } from "./layout";
 
 /** "HH:mm dd/MM" in the owner's timezone. */
@@ -29,49 +29,65 @@ export function formatCoolingOffUntil(iso: string, timeZone: string): string {
   return `${parts.hour}:${parts.minute} ${parts.day}/${parts.month}`;
 }
 
-/** Active cooling-off Items: the only way back to a parked purchase. Hidden when empty. */
+/**
+ * Active cooling-off Items: the only way back to a parked purchase. Hidden only after a
+ * successful empty load; loading and failed loads show their state so the cart is never lost.
+ */
 export function FinanceCoolingOffCard({
   financeItems,
   displayCurrency,
+  status,
+  onRetry,
 }: {
   financeItems: ItemDTO[];
   displayCurrency: string;
+  status: FinanceQueryState;
+  onRetry: () => void;
 }) {
   const { timezone } = useLifeOS();
-  const createTx = useCreateFinanceTransaction();
+  const buyItem = useBuyCoolingOffItem();
   const updateItem = useUpdateItem();
   const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
 
   const parked = financeItems.filter(
     (item) => item.status === "active" && item.metadata?.kind === "cooling_off",
   );
+  if (status !== "ready") {
+    return (
+      <SectionCard title="Giỏ hạ nhiệt" icon="Clock">
+        <FinanceCommitmentListState
+          state={status}
+          loadingLabel="Đang tải giỏ hạ nhiệt..."
+          errorLabel="Không thể tải giỏ hạ nhiệt."
+          emptyLabel=""
+          onRetry={onRetry}
+        />
+      </SectionCard>
+    );
+  }
   if (parked.length === 0) return null;
-  const busy = createTx.isPending || updateItem.isPending;
+  const busy = buyItem.isPending || updateItem.isPending;
 
   async function handleBuy(item: ItemDTO) {
-    const currency = item.metadata?.currency || displayCurrency;
-    const draft = amountDrafts[item.id];
-    let amount = item.metadata?.amount;
-    if (amount == null) {
+    let amount: number | undefined;
+    if (item.metadata?.amount == null) {
+      const draft = amountDrafts[item.id];
       if (draft === undefined) {
         setAmountDrafts((prev) => ({ ...prev, [item.id]: "" }));
         return;
       }
-      amount = parseTxAmountInput(draft, currency);
+      amount = parseTxAmountInput(draft, item.metadata?.currency || displayCurrency);
       if (!Number.isFinite(amount) || amount <= 0) {
         notify.error("Nhập số tiền hợp lệ");
         return;
       }
     }
     try {
-      await createTx.mutateAsync({
-        kind: "expense",
+      await buyItem.mutateAsync({
+        itemId: item.id,
         amount,
-        currency: currency as "VND" | "USD",
-        category: "Mua sắm",
-        note: item.title,
+        currency: displayCurrency as "VND" | "USD",
       });
-      await updateItem.mutateAsync({ id: item.id, status: "done" });
     } catch (err) {
       notify.error(getErrorMessage(err, "Không thể ghi giao dịch"));
     }

@@ -139,6 +139,18 @@ describe("Slack #today buttons (/api/slack/interactions)", () => {
     ]);
   });
 
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+  ])("never undoes a transaction when SLACK_ALLOWED_USER_ID is %s", async (_label, value) => {
+    if (value === undefined) delete process.env.SLACK_ALLOWED_USER_ID;
+    else process.env.SLACK_ALLOWED_USER_ID = value;
+    await post("tx_undo:tx-1", "U_ANYONE");
+    await flush();
+    expect(mockTxDeleteMany).not.toHaveBeenCalled();
+    expect(mockPostSlackMessage).not.toHaveBeenCalled();
+  });
+
   it("ignores taps from a non-owner", async () => {
     mockItemFindUnique.mockResolvedValue({ id: "item-1", title: "X" });
     const res = await post("energy_pick:2", "U_OTHER");

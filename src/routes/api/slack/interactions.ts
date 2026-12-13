@@ -129,6 +129,8 @@ export const Route = createFileRoute("/api/slack/interactions")({
               }
 
               if (prefix === "tx_undo" && arg) {
+                // Deleting needs a configured owner, even if the shared check above was left open.
+                if (!allowedUserId || slackUserId !== allowedUserId) continue;
                 const { count } = await db.financeTransaction.deleteMany({ where: { id: arg } });
                 await replyInThread(
                   count === 1

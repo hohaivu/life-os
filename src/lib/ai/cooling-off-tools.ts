@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
+import { buyCoolingOffItem, findActiveCoolingOffItem } from "@/lib/services/cooling-off";
 import { findCanonicalDomainId } from "@/lib/services/life";
 import { FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import type { FinanceMetadata } from "@/types/life-os";
@@ -9,19 +10,11 @@ import {
   resolveAmountArgs,
   serializeToolTransaction,
   transactionSourceFor,
-  validateTransactionAmount,
   type BuildFinanceTransactionToolsOptions,
 } from "./finance-transaction-tools";
 
 export const COOLING_OFF_PARKED_MESSAGE =
   "Mình đã cất món này. Nếu ngày mai vẫn cần, bạn mở lại danh sách.";
-
-async function findActiveCoolingOffItem(itemId: string) {
-  const item = await db.item.findUnique({ where: { id: itemId } });
-  if (!item || item.type !== "finance" || item.status !== "active") return null;
-  const meta = parseItemMetadata(item.metadata) as FinanceMetadata | null;
-  return meta?.kind === "cooling_off" ? { item, meta } : null;
-}
 
 /**
  * Cooling-off cart: park an unplanned purchase as a finance Item (metadata.kind "cooling_off").
@@ -141,7 +134,7 @@ export function buildCoolingOffTools(opts: BuildFinanceTransactionToolsOptions) 
         }
 
         const itemId = args.itemId ?? "";
-        const found = await findActiveCoolingOffItem(itemId);
+        const found = await findActiveCoolingOffItem(db, itemId);
         if (!found) {
           return { ok: false, error: `${itemId} is not an active cooling-off item.` };
         }
@@ -151,40 +144,24 @@ export function buildCoolingOffTools(opts: BuildFinanceTransactionToolsOptions) 
           return { ok: true, dropped: true, itemId: found.item.id };
         }
 
-        const currency = found.meta.currency ?? defaultCurrency;
-        const resolved = resolveAmountArgs(args, currency);
+        const resolved = resolveAmountArgs(args, found.meta.currency ?? defaultCurrency);
         if ("error" in resolved) return { ok: false, bought: false, error: resolved.error };
-        const amount = ("amount" in resolved ? resolved.amount : undefined) ?? found.meta.amount;
-        if (amount === undefined) {
-          return { ok: false, bought: false, error: "Send 'amount' or 'amountText' to buy." };
-        }
-        validateTransactionAmount(amount);
-        const tx = await db.$transaction(async (trx) => {
-          const created = await trx.financeTransaction.create({
-            data: {
-              kind: "expense",
-              amount,
-              currency,
-              category: args.category ?? "Mua sắm",
-              note: found.item.title,
-              occurredAt: new Date(),
-              source: transactionSourceFor(source),
-            },
-          });
-          await trx.item.update({
-            where: { id: found.item.id },
-            data: {
-              status: "done",
-              metadata: JSON.stringify({ ...found.meta, transactionId: created.id }),
-            },
-          });
-          return created;
+        // An unsure price writes nothing; the parked price applies only when both are omitted.
+        if ("needsConfirmation" in resolved) return { ok: false, bought: false, ...resolved };
+        const result = await buyCoolingOffItem(db, {
+          itemId,
+          amount: resolved.amount,
+          category: args.category,
+          source: transactionSourceFor(source),
+          defaultCurrency,
         });
+        if (!result.ok) return { ok: false, bought: false, error: result.error };
+        const tx = result.transaction;
         loggedTransactions?.push(serializeToolTransaction(tx));
         return {
           ok: true,
           bought: true,
-          itemId: found.item.id,
+          itemId,
           transaction: { id: tx.id, amount: Number(tx.amount), currency: tx.currency },
         };
       },

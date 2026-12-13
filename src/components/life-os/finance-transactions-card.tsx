@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useDeleteFinanceTransaction, useUpdateFinanceTransaction } from "@/lib/hooks";
 import { Icon } from "./icon";
-import { parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { SectionCard } from "./layout";
 import { FinanceCommitmentListState, type FinanceQueryState } from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency, parseVietnameseAmount } from "@/lib/currency";
+import { formatCurrency, parseTxAmountInput } from "@/lib/currency";
 import { fmtDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
@@ -23,16 +22,16 @@ import { cn } from "@/lib/utils";
 import type { FinanceTransactionDTO } from "@/types/life-os";
 import type { FinanceTransactionKind } from "@/lib/validators";
 
-/** VND accepts "45k" / "1tr2" when the parse is sure; otherwise the plain number parse ("45" = 45). */
-export function parseTxAmountInput(raw: string, currency: string): number {
-  if (currency === "VND") {
-    const parsed = parseVietnameseAmount(raw);
-    if (parsed.confidence === "sure") return parsed.amount;
-  }
-  return parseFinanceInputNumber(raw);
-}
-
 type EditDraft = { amount: string; category: string; note: string; kind: FinanceTransactionKind };
+
+function draftFrom(tx: FinanceTransactionDTO): EditDraft {
+  return {
+    amount: String(tx.amount),
+    category: tx.category,
+    note: tx.note ?? "",
+    kind: tx.kind as FinanceTransactionKind,
+  };
+}
 
 export function FinanceTransactionsCard({
   transactions,
@@ -51,6 +50,8 @@ export function FinanceTransactionsCard({
   const updateTx = useUpdateFinanceTransaction();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditDraft | null>(null);
+  // Row whose pencil gets focus back when the editor closes.
+  const returnFocusId = useRef<string | null>(null);
 
   async function handleDeleteTx(id: string) {
     try {
@@ -63,15 +64,11 @@ export function FinanceTransactionsCard({
 
   function startEdit(tx: FinanceTransactionDTO) {
     setEditingId(tx.id);
-    setDraft({
-      amount: String(tx.amount),
-      category: tx.category,
-      note: tx.note ?? "",
-      kind: tx.kind as FinanceTransactionKind,
-    });
+    setDraft(draftFrom(tx));
   }
 
   function cancelEdit() {
+    returnFocusId.current = editingId;
     setEditingId(null);
     setDraft(null);
   }
@@ -79,20 +76,26 @@ export function FinanceTransactionsCard({
   async function saveEdit(tx: FinanceTransactionDTO, e: React.FormEvent) {
     e.preventDefault();
     if (!draft) return;
-    const amount = parseTxAmountInput(draft.amount, tx.currency || displayCurrency);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      notify.error("Nhập số tiền hợp lệ");
-      return;
+    // Send only fields the owner edited (raw text vs. the opening value), so PATCH never
+    // rewrites or normalizes untouched ones.
+    const initial = draftFrom(tx);
+    const changes: {
+      amount?: number;
+      category?: string;
+      note?: string;
+      kind?: FinanceTransactionKind;
+    } = {};
+    if (draft.amount !== initial.amount) {
+      const amount = parseTxAmountInput(draft.amount, tx.currency || displayCurrency);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        notify.error("Nhập số tiền hợp lệ");
+        return;
+      }
+      if (amount !== tx.amount) changes.amount = amount;
     }
-    const category = draft.category.trim() || "Khác";
-    const note = draft.note.trim();
-    // Send only edited fields so PATCH never rewrites untouched ones.
-    const changes = {
-      ...(amount !== tx.amount ? { amount } : {}),
-      ...(category !== tx.category ? { category } : {}),
-      ...(note !== (tx.note ?? "") ? { note } : {}),
-      ...(draft.kind !== tx.kind ? { kind: draft.kind } : {}),
-    };
+    if (draft.category !== initial.category) changes.category = draft.category.trim() || "Khác";
+    if (draft.note !== initial.note) changes.note = draft.note.trim();
+    if (draft.kind !== initial.kind) changes.kind = draft.kind;
     if (Object.keys(changes).length === 0) {
       cancelEdit();
       return;
@@ -140,7 +143,7 @@ export function FinanceTransactionsCard({
                         setDraft({ ...draft, kind: v as FinanceTransactionKind })
                       }
                     >
-                      <SelectTrigger className="h-8 text-xs" aria-label="Loại giao dịch">
+                      <SelectTrigger autoFocus className="h-8 text-xs" aria-label="Loại giao dịch">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -232,6 +235,12 @@ export function FinanceTransactionsCard({
                     variant="ghost"
                     size="icon"
                     onClick={() => startEdit(tx)}
+                    ref={(el) => {
+                      if (el && returnFocusId.current === tx.id) {
+                        returnFocusId.current = null;
+                        el.focus();
+                      }
+                    }}
                     aria-label="Edit transaction"
                     className="h-6 w-6 text-muted-foreground"
                   >

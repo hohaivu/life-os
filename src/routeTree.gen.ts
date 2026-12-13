@@ -52,6 +52,7 @@ import { Route as ApiAuthSetup2faRouteImport } from './routes/api/auth/setup-2fa
 import { Route as ApiAuthVerifyRouteImport } from './routes/api/auth/verify'
 import { Route as ApiCronJobRouteImport } from './routes/api/cron/$job'
 import { Route as ApiFinanceBudgetsRouteImport } from './routes/api/finance/budgets'
+import { Route as ApiFinanceCoolingOffRouteImport } from './routes/api/finance/cooling-off'
 import { Route as ApiFinanceSafeToSpendRouteImport } from './routes/api/finance/safe-to-spend'
 import { Route as ApiFinanceSummaryRouteImport } from './routes/api/finance/summary'
 import { Route as ApiItemsIndexRouteImport } from './routes/api/items/index'
@@ -294,6 +295,11 @@ const ApiFinanceBudgetsRoute = ApiFinanceBudgetsRouteImport.update({
   path: '/api/finance/budgets',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiFinanceCoolingOffRoute = ApiFinanceCoolingOffRouteImport.update({
+  id: '/api/finance/cooling-off',
+  path: '/api/finance/cooling-off',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFinanceSafeToSpendRoute = ApiFinanceSafeToSpendRouteImport.update({
   id: '/api/finance/safe-to-spend',
   path: '/api/finance/safe-to-spend',
@@ -476,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/cooling-off': typeof ApiFinanceCoolingOffRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -547,6 +554,7 @@ export interface FileRoutesByTo {
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/cooling-off': typeof ApiFinanceCoolingOffRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -619,6 +627,7 @@ export interface FileRoutesById {
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/cooling-off': typeof ApiFinanceCoolingOffRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -692,6 +701,7 @@ export interface FileRouteTypes {
     | '/api/auth/verify'
     | '/api/cron/$job'
     | '/api/finance/budgets'
+    | '/api/finance/cooling-off'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
@@ -763,6 +773,7 @@ export interface FileRouteTypes {
     | '/api/auth/verify'
     | '/api/cron/$job'
     | '/api/finance/budgets'
+    | '/api/finance/cooling-off'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
@@ -834,6 +845,7 @@ export interface FileRouteTypes {
     | '/api/auth/verify'
     | '/api/cron/$job'
     | '/api/finance/budgets'
+    | '/api/finance/cooling-off'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
@@ -906,6 +918,7 @@ export interface RootRouteChildren {
   ApiAuthVerifyRoute: typeof ApiAuthVerifyRoute
   ApiCronJobRoute: typeof ApiCronJobRoute
   ApiFinanceBudgetsRoute: typeof ApiFinanceBudgetsRoute
+  ApiFinanceCoolingOffRoute: typeof ApiFinanceCoolingOffRoute
   ApiFinanceSafeToSpendRoute: typeof ApiFinanceSafeToSpendRoute
   ApiFinanceSummaryRoute: typeof ApiFinanceSummaryRoute
   ApiProjectsIdRoute: typeof ApiProjectsIdRoute
@@ -1238,6 +1251,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFinanceBudgetsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/finance/cooling-off': {
+      id: '/api/finance/cooling-off'
+      path: '/api/finance/cooling-off'
+      fullPath: '/api/finance/cooling-off'
+      preLoaderRoute: typeof ApiFinanceCoolingOffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/finance/safe-to-spend': {
       id: '/api/finance/safe-to-spend'
       path: '/api/finance/safe-to-spend'
@@ -1466,6 +1486,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthVerifyRoute: ApiAuthVerifyRoute,
   ApiCronJobRoute: ApiCronJobRoute,
   ApiFinanceBudgetsRoute: ApiFinanceBudgetsRoute,
+  ApiFinanceCoolingOffRoute: ApiFinanceCoolingOffRoute,
   ApiFinanceSafeToSpendRoute: ApiFinanceSafeToSpendRoute,
   ApiFinanceSummaryRoute: ApiFinanceSummaryRoute,
   ApiProjectsIdRoute: ApiProjectsIdRoute,

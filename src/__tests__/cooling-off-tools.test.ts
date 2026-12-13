@@ -1,12 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { mockDb } = vi.hoisted(() => {
+const { mockDb, mockTrx, committed } = vi.hoisted(() => {
   const mockDb = {
-    item: { create: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    item: {
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
     financeTransaction: { create: vi.fn() },
     $transaction: vi.fn(),
   };
-  return { mockDb };
+  // The interactive-transaction client: writes stay staged until the callback returns.
+  const mockTrx = {
+    item: { updateMany: vi.fn() },
+    financeTransaction: { create: vi.fn() },
+  };
+  const committed: { transactions: unknown[]; itemUpdates: unknown[] } = {
+    transactions: [],
+    itemUpdates: [],
+  };
+  return { mockDb, mockTrx, committed };
 });
 
 vi.mock("@/lib/db", () => ({ db: mockDb }));
@@ -57,13 +72,21 @@ describe("manageCoolingOffCart", () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     mockDb.item.create.mockImplementation(async ({ data }) => ({ id: "item-new", ...data }));
-    mockDb.financeTransaction.create.mockImplementation(async ({ data }) => ({
+    committed.transactions = [];
+    committed.itemUpdates = [];
+    mockTrx.financeTransaction.create.mockImplementation(async ({ data }) => ({
       id: "tx-new",
       ...data,
     }));
-    mockDb.$transaction.mockImplementation(async (fn: (trx: typeof mockDb) => unknown) =>
-      fn(mockDb),
-    );
+    mockTrx.item.updateMany.mockResolvedValue({ count: 1 });
+    mockDb.$transaction.mockImplementation(async (fn: (trx: typeof mockTrx) => unknown) => {
+      const result = await fn(mockTrx); // a throw here commits nothing
+      committed.transactions.push(
+        ...mockTrx.financeTransaction.create.mock.results.map((r) => r.value),
+      );
+      committed.itemUpdates.push(...mockTrx.item.updateMany.mock.calls.map((c) => c[0]));
+      return result;
+    });
   });
 
   afterEach(() => {
@@ -133,16 +156,23 @@ describe("manageCoolingOffCart", () => {
     const res = await cartTool(collected).run({ action: "buy", itemId: "item-1" });
     expect(res.bought).toBe(true);
     expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
-    expect(mockDb.financeTransaction.create.mock.calls[0]?.[0].data).toMatchObject({
+    // Both writes go through the transaction client, never the root client.
+    expect(mockDb.financeTransaction.create).not.toHaveBeenCalled();
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+    expect(mockDb.item.updateMany).not.toHaveBeenCalled();
+    expect(mockTrx.financeTransaction.create.mock.calls[0]?.[0].data).toMatchObject({
       kind: "expense",
       amount: 2_000_000,
       category: "Mua sắm",
       note: "Tai nghe",
       source: "slack",
     });
-    const update = mockDb.item.update.mock.calls[0]?.[0];
+    const update = mockTrx.item.updateMany.mock.calls[0]?.[0];
+    // Closes only a still-active Item
+    expect(update.where).toEqual({ id: "item-1", status: "active" });
     expect(update.data.status).toBe("done");
     expect(JSON.parse(update.data.metadata).transactionId).toBe("tx-new");
+    expect(committed.transactions).toHaveLength(1);
     expect(collected).toEqual([
       expect.objectContaining({
         id: "tx-new",
@@ -154,12 +184,32 @@ describe("manageCoolingOffCart", () => {
     ]);
   });
 
+  it("rolls the expense back when the Item is no longer active at close (parallel buy)", async () => {
+    mockDb.item.findUnique.mockResolvedValue(parkedItem({}, { amount: 2_000_000 }));
+    mockTrx.item.updateMany.mockResolvedValue({ count: 0 });
+    const collected: LoggedTransaction[] = [];
+    const res = await cartTool(collected).run({ action: "buy", itemId: "item-1" });
+    expect(res).toMatchObject({ ok: false, bought: false });
+    expect(mockTrx.financeTransaction.create).toHaveBeenCalledTimes(1);
+    expect(committed.transactions).toEqual([]);
+    expect(committed.itemUpdates).toEqual([]);
+    expect(collected).toEqual([]);
+  });
+
+  it("writes nothing for an unsure amountText, even with a parked price", async () => {
+    mockDb.item.findUnique.mockResolvedValue(parkedItem({}, { amount: 2_000_000 }));
+    const res = await cartTool().run({ action: "buy", itemId: "item-1", amountText: "45" });
+    expect(res).toMatchObject({ ok: false, bought: false, needsConfirmation: true });
+    expect(mockDb.$transaction).not.toHaveBeenCalled();
+    expect(mockTrx.financeTransaction.create).not.toHaveBeenCalled();
+  });
+
   it("writes nothing when buying without any amount", async () => {
     mockDb.item.findUnique.mockResolvedValue(parkedItem());
     const res = await cartTool().run({ action: "buy", itemId: "item-1" });
     expect(res).toMatchObject({ bought: false });
     expect(mockDb.$transaction).not.toHaveBeenCalled();
-    expect(mockDb.financeTransaction.create).not.toHaveBeenCalled();
+    expect(mockTrx.financeTransaction.create).not.toHaveBeenCalled();
     expect(mockDb.item.update).not.toHaveBeenCalled();
   });
 
@@ -184,7 +234,7 @@ describe("manageCoolingOffCart", () => {
     expect(await run({ action: "buy", itemId: "item-1" })).toMatchObject({ ok: false });
     expect(await run({ action: "drop", itemId: "item-1" })).toMatchObject({ ok: false });
     expect(mockDb.$transaction).not.toHaveBeenCalled();
-    expect(mockDb.financeTransaction.create).not.toHaveBeenCalled();
+    expect(mockTrx.financeTransaction.create).not.toHaveBeenCalled();
     expect(mockDb.item.update).not.toHaveBeenCalled();
   });
 });
