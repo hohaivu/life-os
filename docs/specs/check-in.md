@@ -17,6 +17,8 @@ The check-in domain stores the owner's optional one-tap energy check-in. It also
 | `POST /api/check-ins`              | `src/routes/api/check-ins.ts`              | Stores one check-in and returns it.                         |
 | Dashboard card                     | `src/components/life-os/check-in-card.tsx` | Shows the form, today's result or a load error.             |
 | `recordCheckIn`, `getTodayCheckIn` | `src/lib/services/check-ins.ts`            | Server functions that write and read energy for other code. |
+| `logFrictionless` tool             | `src/lib/ai/capture-tools.ts`              | Writes one check-in in the same call as habits, expenses and a note. |
+| `suggestNextTask` tool             | `src/lib/ai/focus-tools.ts`                | Reads today's check-in energy when the call gives no energy.|
 
 ## Table
 
@@ -43,13 +45,24 @@ The `CheckIn` model is in `prisma/schema.prisma`.
 - Each valid POST writes one row. The API accepts more than one row for one local day.
 - The newest row is the one that reads return.
 
+## Writing from the AI and MCP
+
+- `logFrictionless` (`src/lib/ai/capture-tools.ts`) writes one row when its call gives `energy`.
+- The row holds the `energy` and the `valence` from that call. A missing `valence` stores `null`.
+- `valence` is only allowed with `energy`. Reason: a mood needs an energy value in the same call.
+- The row is written in the same transaction as the call's other parts. A failed part leaves no row.
+- `logFrictionless` writes a row only for energy the owner reports. Reason: a suggestion must not write a check-in.
+- The Slack energy button writes no check-in. Reason: the owner rule for the Slack energy tap.
+
 ## Reading today's check-in
 
 - `getTodayCheckIn(timezone, now)` returns the newest row of the local day. It returns `null` when no row exists.
 - Earlier days are ignored.
 - Reason: stale energy must not steer today. The code comment states this reason.
 - `GET /api/check-ins` returns `{ checkIn }` for the owner timezone.
-- No feature reads energy yet. Only the check-in route and the card read it.
+- `suggestNextTask` reads today's check-in energy when its call gives no `energy`. Its result shows the source in `energySource`.
+- `lifeos://context/now` reads the same result, through `suggestNextTask`.
+- The check-in route and the card also read it.
 
 ## Dashboard card
 
@@ -113,7 +126,9 @@ The mood icons map to values as follows:
   - Reason: owner report section 6.5 says the app never asks several times a day.
 - Energy only adjusts task intensity. It never picks the main task.
   - Reason: owner report section 6.5.
-  - No code uses energy to pick tasks yet. Later features must keep this rule.
+  - `suggestNextTask` uses energy for intensity only, as `src/lib/services/next-task.ts` shows.
+- `suggestNextTask` and `lifeos://context/now` never write a CheckIn.
+  - Reason: a suggestion must not record energy.
 - The card never writes a Review row.
   - Reason: the old MoodCheckIn wrote empty Review rows. Owner report bug 11.
 - Review rows that the old card wrote stay in place.
