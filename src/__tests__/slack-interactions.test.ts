@@ -127,4 +127,18 @@ describe("Slack #today buttons (/api/slack/interactions)", () => {
     await flush();
     expect(mockRunSlackAgentTurn).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+  ])("ignores both AI buttons when the owner ID is %s", async (_label, allowed) => {
+    if (allowed === undefined) delete process.env.SLACK_ALLOWED_USER_ID;
+    else process.env.SLACK_ALLOWED_USER_ID = allowed;
+    mockItemFindUnique.mockResolvedValue({ id: "item-1", title: "X" });
+    await post("energy_pick:2", "U_ANYONE");
+    await post("unstick_me:item-1", "U_ANYONE");
+    await flush();
+    expect(mockRunSlackAgentTurn).not.toHaveBeenCalled();
+    expect(mockPostSlackMessage).not.toHaveBeenCalled();
+  });
 });

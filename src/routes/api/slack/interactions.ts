@@ -72,6 +72,8 @@ export const Route = createFileRoute("/api/slack/interactions")({
         if (allowedUserId && slackUserId !== allowedUserId) {
           return ok({ ok: true, ignored: "unauthorized_user" });
         }
+        // AI buttons fail closed: legacy prefixes above allow anyone when the owner ID is unset.
+        const isOwner = Boolean(allowedUserId) && slackUserId === allowedUserId;
 
         const actions = Array.isArray(payload.actions) ? payload.actions : [];
         const channelId = String(payload.channel?.id || "");
@@ -154,7 +156,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
 
               if (prefix === "energy_pick" && arg) {
                 const energy = Number(arg);
-                if (!channelId || !threadTs || ![1, 2, 3].includes(energy)) continue;
+                if (!isOwner || !channelId || !threadTs || ![1, 2, 3].includes(energy)) continue;
                 await runSlackAgentTurn({
                   channelId,
                   threadTs,
@@ -164,7 +166,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
               }
 
               if (prefix === "unstick_me" && arg) {
-                if (!channelId || !threadTs) continue;
+                if (!isOwner || !channelId || !threadTs) continue;
                 const item = await db.item.findUnique({
                   where: { id: arg },
                   select: { id: true, title: true },
