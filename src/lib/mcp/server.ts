@@ -191,7 +191,7 @@ async function queryDomains() {
 interface ManagerToolLike {
   description?: string;
   inputSchema: StandardSchemaWithJSON;
-  outputSchema?: StandardSchemaWithJSON;
+  outputSchema: StandardSchemaWithJSON;
   execute?: (input: never, options: ToolExecutionOptions<Record<string, unknown>>) => unknown;
 }
 
@@ -201,7 +201,7 @@ function registerManagerTool(server: McpServer, name: McpToolName, managerTool: 
     {
       description: managerTool.description,
       inputSchema: managerTool.inputSchema,
-      ...(managerTool.outputSchema ? { outputSchema: managerTool.outputSchema } : {}),
+      outputSchema: managerTool.outputSchema,
       annotations: MCP_TOOL_ANNOTATIONS[name],
     },
     wrapJsonTool(async (args) => {

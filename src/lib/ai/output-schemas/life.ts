@@ -2,7 +2,7 @@ import { z } from "zod";
 
 // One schema per serializer in src/lib/services/life.ts; dates are ISO strings on the wire.
 
-export const habitOutputSchema = z.object({
+const habitOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   status: z.string(),
@@ -23,7 +23,7 @@ export const habitOutputSchema = z.object({
     .optional(),
 });
 
-export const journalOutputSchema = z.object({
+const journalOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   status: z.string(),
@@ -38,7 +38,7 @@ export const journalOutputSchema = z.object({
   content: z.string().nullable().optional(),
 });
 
-export const symptomOutputSchema = z.object({
+const symptomOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   status: z.string(),
@@ -50,7 +50,7 @@ export const symptomOutputSchema = z.object({
   updatedAt: z.string().nullable(),
 });
 
-export const contactOutputSchema = z.object({
+const contactOutputSchema = z.object({
   id: z.string(),
   name: z.string(),
   status: z.string(),
@@ -79,7 +79,7 @@ const itemBaseOutputShape = {
   updatedAt: z.string().nullable(),
 };
 
-export const itemOutputSchema = z.object({
+const itemOutputSchema = z.object({
   ...itemBaseOutputShape,
   type: z.string(),
   project: z.object({ id: z.string(), name: z.string() }).nullable(),
@@ -89,7 +89,7 @@ export const itemOutputSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).nullable(),
 });
 
-export const taskOutputSchema = z.object({
+const taskOutputSchema = z.object({
   ...itemBaseOutputShape,
   project: z.string().nullable(),
   commitment: z.string(),
@@ -115,9 +115,9 @@ const projectSummaryOutputShape = {
   targetDate: z.string().nullable(),
 };
 
-export const projectSummaryOutputSchema = z.object(projectSummaryOutputShape);
+const projectSummaryOutputSchema = z.object(projectSummaryOutputShape);
 
-export const projectOutputSchema = z.object({
+const projectOutputSchema = z.object({
   ...projectSummaryOutputShape,
   color: z.string(),
   icon: z.string().nullable(),
@@ -189,7 +189,7 @@ export const manageContactOutputSchema = z.discriminatedUnion("action", [
 ]);
 
 // manageTask returns this (no `action` key) when an obligation guard blocks archive/update.
-export const taskNeedsConfirmationOutputSchema = z.object({
+const taskNeedsConfirmationOutputSchema = z.object({
   ok: z.literal(false),
   needsConfirmation: z.literal(true),
   message: z.string(),

@@ -167,7 +167,7 @@ export const proposeGuiltFreeRescheduleOutputSchema = proposalOutputSchema.exten
 
 export const proposeBudgetUpdateOutputSchema = proposalOutputSchema;
 
-export const reminderOutputSchema = z.object({
+const reminderOutputSchema = z.object({
   id: z.string(),
   itemId: z.string(),
   remindAt: z.string(),
@@ -191,7 +191,7 @@ export const manageReminderOutputSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("delete"), deleted: z.literal(true), id: z.string() }),
 ]);
 
-export const suggestedTaskOutputSchema = z.object({
+const suggestedTaskOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   dueDate: z.string().nullable(),

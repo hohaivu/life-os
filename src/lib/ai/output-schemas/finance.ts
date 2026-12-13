@@ -3,7 +3,7 @@ import { z } from "zod";
 // Wire (JSON) shapes of the finance tool results. Dates are ISO strings.
 
 /** `serializeSubscriptionItem` in src/lib/services/finance.ts */
-export const subscriptionOutputSchema = z.object({
+const subscriptionOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   category: z.string(),
@@ -15,7 +15,7 @@ export const subscriptionOutputSchema = z.object({
 });
 
 /** `serializeInstallmentItem` in src/lib/services/finance.ts */
-export const installmentOutputSchema = z.object({
+const installmentOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   provider: z.string().nullable(),
@@ -33,7 +33,7 @@ export const installmentOutputSchema = z.object({
 });
 
 /** `serializeSavingsGoalItem` in src/lib/services/finance.ts */
-export const savingsGoalOutputSchema = z.object({
+const savingsGoalOutputSchema = z.object({
   id: z.string(),
   title: z.string(),
   target: z.number(),
@@ -42,7 +42,7 @@ export const savingsGoalOutputSchema = z.object({
 });
 
 /** `serializeAccount` over a FinanceAccount row */
-export const accountOutputSchema = z.object({
+const accountOutputSchema = z.object({
   id: z.string(),
   name: z.string(),
   type: z.string(),
@@ -54,7 +54,7 @@ export const accountOutputSchema = z.object({
 });
 
 /** `serializeTransaction` over a FinanceTransaction row with FINANCE_TX_ACCOUNT_INCLUDE */
-export const transactionOutputSchema = z.object({
+const transactionOutputSchema = z.object({
   id: z.string(),
   kind: z.string(),
   amount: z.number(),
@@ -73,7 +73,7 @@ export const transactionOutputSchema = z.object({
 });
 
 /** `serializeToolTransaction` in src/lib/ai/finance-transaction-tools.ts */
-export const toolTransactionOutputSchema = z.object({
+const toolTransactionOutputSchema = z.object({
   id: z.string(),
   kind: z.string(),
   amount: z.number(),
