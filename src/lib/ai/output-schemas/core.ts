@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Wire shapes of the core manager tools (tools.ts, reminder-tools.ts, focus-tools.ts). Dates are ISO strings.
+// Wire shapes of the core manager tools (tools.ts, reminder-tools.ts, focus-tools.ts, capture-tools.ts). Dates are ISO strings.
 
 export const getTodayContextOutputSchema = z.object({
   today: z.string(),
@@ -294,6 +294,28 @@ export const declareBacklogBankruptcyOutputSchema = z.discriminatedUnion("action
     restoredActions: z.number(),
   }),
 ]);
+
+export const triageChaosOutputSchema = z.object({
+  items: z.array(
+    z.object({ id: z.string(), kind: z.enum(["task", "idea", "journal"]), title: z.string() }),
+  ),
+  transactions: z.array(
+    z.object({
+      id: z.string(),
+      amount: z.number(),
+      currency: z.literal("VND"),
+      category: z.string(),
+    }),
+  ),
+  needsConfirm: z.array(
+    z.object({
+      itemId: z.string(),
+      text: z.string(),
+      amountText: z.string(),
+      guess: z.number().nullable(),
+    }),
+  ),
+});
 
 // MCP-native `listPendingActions` (src/lib/mcp/server.ts queryPendingActions).
 export const listPendingActionsOutputSchema = z.object({

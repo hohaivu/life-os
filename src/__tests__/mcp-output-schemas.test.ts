@@ -9,10 +9,11 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     project: { findMany: vi.fn() },
     habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
     agentMessage: { findFirst: vi.fn() },
-    financeTransaction: { findMany: vi.fn() },
+    financeTransaction: { findMany: vi.fn(), create: vi.fn() },
     financeBudget: { findMany: vi.fn() },
     financeAccount: { findMany: vi.fn() },
     pendingAction: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   },
   mockRequireAuth: vi.fn(),
 }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 import {
   declareBacklogBankruptcyOutputSchema,
   suggestNextTaskOutputSchema,
+  triageChaosOutputSchema,
 } from "@/lib/ai/output-schemas/core";
 import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { POST } from "@/routes/api/mcp";
@@ -383,6 +385,48 @@ describe("MCP output schemas and structuredContent", () => {
 
     expect(result.isError).toBe(true);
     expect(mockDb.item.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns a triageChaos result matching its outputSchema", async () => {
+    mockDb.$transaction.mockImplementation(async (fn: (tx: typeof mockDb) => unknown) =>
+      fn(mockDb),
+    );
+    mockDb.item.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
+      itemRow({ id: `item-${String(data.type)}`, ...data }),
+    );
+    mockDb.financeTransaction.create.mockResolvedValue({ id: "tx-1" });
+
+    const result = await rpc(33, "tools/call", {
+      name: "triageChaos",
+      arguments: {
+        entries: [
+          { kind: "expense", text: "cf", amount: "45k" },
+          { kind: "expense", text: "cf 45k" },
+          { kind: "task", text: "gọi mẹ" },
+        ],
+      },
+    });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = triageChaosOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed.transactions).toEqual([
+      { id: "tx-1", amount: 45_000, currency: "VND", category: "Khác" },
+    ]);
+    expect(parsed.items.map((i) => i.kind)).toEqual(["idea", "task"]);
+    expect(parsed.needsConfirm).toHaveLength(1);
+  });
+
+  it("returns a failed triageChaos transaction as isError", async () => {
+    mockDb.$transaction.mockRejectedValue(new Error("db down"));
+
+    const result = await rpc(34, "tools/call", {
+      name: "triageChaos",
+      arguments: { entries: [{ kind: "task", text: "gọi mẹ" }] },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toBeUndefined();
   });
 
   it("returns a thrown tool error as isError text without structuredContent", async () => {

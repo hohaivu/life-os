@@ -246,6 +246,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "getTodayContext",
         "searchItems",
         "quickCaptureItem",
+        "triageChaos",
         "logFinanceTransaction",
         "findFinanceTransactions",
         "manageFinanceTransaction",
