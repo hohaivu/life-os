@@ -53,7 +53,7 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 | `runScheduler`                                                                                         | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items and runs the fund rollover.                                                         |
 | `GET`, `POST`, `DELETE /api/finance/budgets`                                                           | `src/routes/api/finance/budgets.ts`                                                                                                            | Lists, upserts, or deletes monthly budgets and funds.                                                                                |
 | `rollOverFinanceFunds`                                                                                 | `src/lib/services/finance-funds.ts`                                                                                                            | Copies each fund of the previous month into the current month, once.                                                                 |
-| `budgetBalance`, `sumExpenseByCategory`, `budgetUpdateData`                                            | `src/lib/finance-commitments.ts`                                                                                                               | Shared rules for available and remaining amounts, spent amounts, and budget updates.                                                 |
+| `budgetBalance`, `sumExpenseByCategory`                                                                | `src/lib/finance-commitments.ts`                                                                                                               | Shared rules for available and remaining amounts and spent amounts.                                                                  |
 | `GET`, `POST /api/finance/accounts`                                                                    | `src/routes/api/finance/accounts/index.ts`                                                                                                     | Lists or creates finance accounts.                                                                                                   |
 | `PATCH`, `DELETE /api/finance/accounts/:id`                                                            | `src/routes/api/finance/accounts/$id.ts`                                                                                                       | Updates or deletes one finance account.                                                                                              |
 | `GET /api/finance/safe-to-spend?purchase=`                                                             | `src/routes/api/finance/safe-to-spend.ts`                                                                                                      | Returns the Safe-to-Spend result. `purchase` is an optional positive amount.                                                         |
@@ -292,8 +292,8 @@ A fund is a flexible or seasonal budget. It keeps its unspent balance for the ne
 
 - A budget write without `envelopeType` keeps the stored type. A new budget defaults to `category`.
 - Reason: the budget form sends the type only when the owner picks one, and `budget_update` takes it as an optional field.
-- Setting `envelopeType` to `category` sets `carryoverAmount` to 0.
-- Reason: a later change back to a fund must not revive the old balance.
+- A switch to `category` keeps the stored `carryoverAmount`.
+- Reason: a category budget ignores its stored carryover, so a switch back to a fund keeps that balance.
 - Direct budget writes (`POST /api/finance/budgets`) and approved `budget_update` proposals use the same rule.
 - The rollover and the balance math treat `flexible` and `seasonal` the same. The card shows each with its own label.
 
@@ -646,8 +646,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - A bill-split repayment logs `income` only when the bill is at or before an existing `balanceAsOf` anchor and the repayment arrives after it. The original expense stays unchanged.
 - Every other bill-split repayment lowers the original expense and creates no `income` row. The remaining expense must stay above 0.
 - A category budget's `available` equals its `limitAmount`. Reason: category budgets never carry a balance.
-- Only the rollover writes a non-zero `carryoverAmount`. Reason: a carryover is the balance copied from the previous month.
-- Setting `envelopeType` to `category` writes `carryoverAmount` as 0. Reason: a stored balance must not return on a later change to a fund.
+- Only the rollover writes `carryoverAmount`. Reason: a carryover is the balance copied from the previous month.
 - A budget write changes `envelopeType` only when the request sends it. Reason: a limit update must keep the fund type.
 - A source fund is copied at most once. Reason: the `rolledOver` flag stays set after the copy.
 - A deleted fund does not return through the rollover. Reason: its source fund stays marked as rolled over.
