@@ -246,14 +246,6 @@ export function useCreateProject() {
   });
 }
 
-export function useDeleteProject() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => jmutate<DeleteResponse>(`/api/projects/${id}`, "DELETE"),
-    onSuccess: () => qc.invalidateQueries({ queryKey: qk.projects }),
-  });
-}
-
 // ── Calendar ──
 export function useCalendar(params: Record<string, string> = {}) {
   const qs = new URLSearchParams(params).toString();

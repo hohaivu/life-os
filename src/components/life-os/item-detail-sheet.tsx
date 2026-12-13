@@ -24,8 +24,14 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
-import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
-import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
+import {
+  ITEM_TYPE_MAP,
+  DOMAIN_MAP,
+  PRIORITY_META,
+  STATUS_META,
+  isItemStatus,
+} from "@/lib/constants";
+import type { HabitLogDTO, ItemDetailDTO, ItemMetadata } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/ai/timezone";
@@ -43,11 +49,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { motion, AnimatePresence } from "framer-motion";
-import { cn } from "@/lib/utils";
-
-function isItemStatus(status: string): status is ItemStatus {
-  return status in STATUS_META;
-}
+import { cn, getInitials } from "@/lib/utils";
 
 function getStatusMeta(status: string): { name: string; color: string } {
   return isItemStatus(status) ? STATUS_META[status] : { name: status, color: "#71717a" };
@@ -242,9 +244,7 @@ export function ItemDetailSheet() {
                 <TypeHighlight item={item} typeMeta={typeMeta} />
 
                 {/* Metadata grid (clean, not raw dump) */}
-                {item.metadata && hasUsefulMetadata(item.metadata, item.type) && (
-                  <MetadataGrid metadata={item.metadata} type={item.type} />
-                )}
+                {item.metadata && <MetadataGrid metadata={item.metadata} type={item.type} />}
 
                 {/* Tags */}
                 {(item.tags?.length ?? 0) > 0 && (
@@ -737,12 +737,7 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
 
   // Contact: relationship + birthday
   if (item.type === "contact" && (m.relationship || m.birthday)) {
-    const initials = item.title
-      .split(" ")
-      .map((w: string) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
+    const initials = getInitials(item.title);
     return (
       <motion.div
         initial={{ opacity: 0, y: 4 }}
@@ -980,7 +975,6 @@ function ReadingProgressUpdater({
       id: item.id,
       metadata: newMeta,
       ...(isFinished ? { status: "done" } : {}),
-      ...(isFinished ? {} : {}),
     });
     // also update bookmark status to finished if done
     if (isFinished) {
@@ -1241,17 +1235,4 @@ function DetailSkeleton() {
       </div>
     </div>
   );
-}
-
-// ── Helpers ──
-function hasUsefulMetadata(metadata: ItemMetadata, type: string) {
-  const skip: Record<string, string[]> = {
-    finance: ["kind", "amount", "recurring", "current", "currency"],
-    bookmark: ["medium", "author", "status", "rating", "url", "currentPage", "totalPages"],
-    contact: ["relationship", "birthday", "lastContact"],
-    habit: ["cadence", "target", "unit", "streak"],
-    symptom: ["severity"],
-  };
-  const skipFields = new Set(skip[type] || []);
-  return Object.keys(metadata).some((k) => !skipFields.has(k));
 }

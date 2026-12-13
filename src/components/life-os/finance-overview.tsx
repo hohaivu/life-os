@@ -11,6 +11,7 @@ import {
   useItems,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
+import { parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
@@ -120,7 +121,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   async function handleCreateTx(e: React.FormEvent) {
     e.preventDefault();
-    const numericAmount = Number(txAmount.replace(/[,\s]/g, ""));
+    const numericAmount = parseFinanceInputNumber(txAmount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       notify.error("Nhập số tiền hợp lệ");
       return;

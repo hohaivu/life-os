@@ -4,6 +4,7 @@ import { useId } from "react";
 import { useItems } from "@/lib/hooks";
 import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
+import { cn, getInitials } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 
@@ -95,29 +96,13 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
               Reach out
             </p>
             {visibleDue.map((c, i) => (
-              <motion.button
+              <ContactFollowUpRow
                 key={c.id}
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: i * 0.05 }}
-                onClick={() => openItemDetail(c.id)}
-                className="group flex w-full items-center gap-2.5 rounded-lg border border-border/40 bg-background/60 p-2.5 text-left transition-all hover:border-cyan-500/30 hover:bg-background"
-              >
-                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-                  {c.title
-                    .split(" ")
-                    .map((w: string) => w[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{c.title}</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {c.metadata?.relationship || "contact"}
-                  </p>
-                </div>
-              </motion.button>
+                contact={c}
+                delay={i * 0.05}
+                variantClass="border border-border/40 bg-background/60 hover:border-cyan-500/30 hover:bg-background"
+                onSelect={() => openItemDetail(c.id)}
+              />
             ))}
           </div>
         )}
@@ -128,38 +113,58 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
               Coming up
             </p>
             {upcoming.map((c, i) => (
-              <motion.button
+              <ContactFollowUpRow
                 key={c.id}
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: (dueContacts.length + i) * 0.05 }}
-                onClick={() => openItemDetail(c.id)}
-                className="group flex w-full items-center gap-2.5 rounded-lg p-2.5 text-left transition-all hover:bg-muted/40"
-              >
-                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-                  {c.title
-                    .split(" ")
-                    .map((w: string) => w[0])
-                    .join("")
-                    .slice(0, 2)
-                    .toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{c.title}</p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {c.metadata?.relationship || "contact"}
-                  </p>
-                </div>
-                <Icon
-                  name="Clock"
-                  className="h-3 w-3 text-muted-foreground/50"
-                  aria-hidden="true"
-                />
-              </motion.button>
+                contact={c}
+                delay={(dueContacts.length + i) * 0.05}
+                variantClass="hover:bg-muted/40"
+                showUpcomingIcon
+                onSelect={() => openItemDetail(c.id)}
+              />
             ))}
           </div>
         )}
       </div>
     </motion.div>
+  );
+}
+
+function ContactFollowUpRow({
+  contact,
+  delay,
+  variantClass,
+  showUpcomingIcon = false,
+  onSelect,
+}: {
+  contact: { id: string; title: string; metadata?: { relationship?: string | null } | null };
+  delay: number;
+  variantClass: string;
+  showUpcomingIcon?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <motion.button
+      initial={{ opacity: 0, x: -6 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ delay }}
+      onClick={onSelect}
+      className={cn(
+        "group flex w-full items-center gap-2.5 rounded-lg p-2.5 text-left transition-all",
+        variantClass,
+      )}
+    >
+      <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+        {getInitials(contact.title)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium">{contact.title}</p>
+        <p className="text-[10px] text-muted-foreground">
+          {contact.metadata?.relationship || "contact"}
+        </p>
+      </div>
+      {showUpcomingIcon && (
+        <Icon name="Clock" className="h-3 w-3 text-muted-foreground/50" aria-hidden="true" />
+      )}
+    </motion.button>
   );
 }

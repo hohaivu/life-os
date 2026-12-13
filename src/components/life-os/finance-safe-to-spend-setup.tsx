@@ -43,7 +43,6 @@ import {
   formatSafeToSpendMutationError,
   type SafeToSpendAccountDraft,
   type SafeToSpendFormError,
-  type SafeToSpendSavePlan,
   type SafeToSpendSettingsDraft,
 } from "./finance-safe-to-spend-setup-plan";
 
@@ -52,13 +51,9 @@ export {
   draftFromFinanceAccount,
   draftFromSafeToSpendSettings,
   formatSafeToSpendMutationError,
-  type SafeToSpendAccountDraft,
-  type SafeToSpendFormError,
-  type SafeToSpendSavePlan,
-  type SafeToSpendSettingsDraft,
 };
 
-export type SafeToSpendButtonTone = "primary" | "outline" | "ghost";
+type SafeToSpendButtonTone = "primary" | "outline" | "ghost";
 
 const BUTTON_TONE_CLASSES: Record<SafeToSpendButtonTone, string> = {
   primary: "border-primary bg-primary text-primary-foreground hover:bg-primary/90",
@@ -97,7 +92,7 @@ const ACCOUNT_TYPE_LABELS: Record<FinanceAccountType, string> = {
   debt: "Khoản nợ",
 };
 
-export interface SafeToSpendAccountRowProps {
+interface SafeToSpendAccountRowProps {
   draft: SafeToSpendAccountDraft;
   fallbackCurrency: CurrencyCode;
   isBusy: boolean;
@@ -209,7 +204,7 @@ export function SafeToSpendAccountRow({
   );
 }
 
-export interface FinanceSafeToSpendSetupProps {
+interface FinanceSafeToSpendSetupProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currency: CurrencyCode;

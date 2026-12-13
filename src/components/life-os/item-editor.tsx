@@ -28,7 +28,8 @@ import {
   PRIORITY_META,
   ENERGY_META,
   ITEM_TYPE_MAP,
-  STATUS_META,
+  isItemStatus,
+  type ItemTypeMeta,
 } from "@/lib/constants";
 import { useLifeOS, type ItemEditorSeed } from "@/store/life-os";
 import type {
@@ -110,10 +111,6 @@ interface ItemEditorFormState {
   scheduledAt: string;
   metadata: ItemEditorFormMetadata;
   tagNames: string[];
-}
-
-function isItemStatus(v: string | undefined): v is ItemStatus {
-  return typeof v === "string" && v in STATUS_META;
 }
 
 function toItemType(v: string | undefined): ItemType {
@@ -291,14 +288,12 @@ export function ItemEditor() {
         totalPages: form.metadata?.totalPages ? Number(form.metadata.totalPages) : undefined,
         rating: Number(form.metadata?.rating) || 0,
       });
-    } else if (form.type === "contact") {
+    } else if (form.type === "contact" || form.type === "medication") {
       payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "symptom") {
       payload.metadata = sanitizeMetadata(form.metadata, {
         severity: Number(form.metadata?.severity) || 1,
       });
-    } else if (form.type === "medication") {
-      payload.metadata = sanitizeMetadata(form.metadata);
     } else if (form.type === "affirmation" || form.type === "vision") {
       // no extra metadata
     } else if (Object.keys(form.metadata || {}).length) {
@@ -350,6 +345,27 @@ export function ItemEditor() {
     document: "An important file or record",
   };
 
+  function renderTypeChip(t: ItemTypeMeta) {
+    const on = form.type === t.type;
+    return (
+      <button
+        key={t.type}
+        type="button"
+        onClick={() => set("type", t.type)}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
+          on
+            ? "border-transparent text-white shadow-sm"
+            : "border-border/60 text-muted-foreground hover:bg-muted/50",
+        )}
+        style={on ? { background: t.color } : {}}
+      >
+        <Icon name={t.icon} className="h-3 w-3" />
+        {t.name}
+      </button>
+    );
+  }
+
   return (
     <Dialog open={itemEditorOpen} onOpenChange={(o) => !o && closeItemEditor()}>
       <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px]">
@@ -381,26 +397,7 @@ export function ItemEditor() {
             <div>
               <SectionLabel icon="Tag">Type</SectionLabel>
               <div className="flex flex-wrap gap-1.5">
-                {CORE_TYPE_METAS.map((t) => {
-                  const on = form.type === t.type;
-                  return (
-                    <button
-                      key={t.type}
-                      type="button"
-                      onClick={() => set("type", t.type)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
-                        on
-                          ? "border-transparent text-white shadow-sm"
-                          : "border-border/60 text-muted-foreground hover:bg-muted/50",
-                      )}
-                      style={on ? { background: t.color } : {}}
-                    >
-                      <Icon name={t.icon} className="h-3 w-3" />
-                      {t.name}
-                    </button>
-                  );
-                })}
+                {CORE_TYPE_METAS.map(renderTypeChip)}
                 <button
                   type="button"
                   onClick={() => setShowMoreTypes((v) => !v)}
@@ -412,26 +409,7 @@ export function ItemEditor() {
               </div>
               {showMoreTypes && (
                 <div className="mt-2 flex flex-wrap gap-1.5 border-t border-border/40 pt-2">
-                  {SECONDARY_TYPE_METAS.map((t) => {
-                    const on = form.type === t.type;
-                    return (
-                      <button
-                        key={t.type}
-                        type="button"
-                        onClick={() => set("type", t.type)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all",
-                          on
-                            ? "border-transparent text-white shadow-sm"
-                            : "border-border/60 text-muted-foreground hover:bg-muted/50",
-                        )}
-                        style={on ? { background: t.color } : {}}
-                      >
-                        <Icon name={t.icon} className="h-3 w-3" />
-                        {t.name}
-                      </button>
-                    );
-                  })}
+                  {SECONDARY_TYPE_METAS.map(renderTypeChip)}
                 </div>
               )}
             </div>
@@ -653,11 +631,7 @@ export function ItemEditor() {
             </div>
 
             {/* Section: Timing */}
-            {(typeMeta.hasDate ||
-              form.type === "task" ||
-              form.type === "finance" ||
-              form.type === "event" ||
-              form.type === "journal") && (
+            {typeMeta.hasDate && (
               <div>
                 <SectionLabel icon="CalendarClock">Timing</SectionLabel>
                 <div>

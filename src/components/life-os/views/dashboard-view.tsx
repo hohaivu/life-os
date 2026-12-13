@@ -483,40 +483,28 @@ export function DashboardView() {
               />
             ) : (
               <div className="space-y-4">
-                {tasksToday.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Today
-                    </p>
-                    <div className="space-y-2">
-                      {tasksToday.map((t) => (
-                        <ItemCard
-                          key={t.id}
-                          item={t}
-                          showProject
-                          onClick={() => openItemDetail(t.id)}
-                        />
-                      ))}
+                {[
+                  { label: "Today", items: tasksToday },
+                  { label: "Coming up", items: upcoming },
+                ]
+                  .filter((group) => group.items.length > 0)
+                  .map((group) => (
+                    <div key={group.label}>
+                      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group.label}
+                      </p>
+                      <div className="space-y-2">
+                        {group.items.map((t) => (
+                          <ItemCard
+                            key={t.id}
+                            item={t}
+                            showProject
+                            onClick={() => openItemDetail(t.id)}
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
-                {upcoming.length > 0 && (
-                  <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Coming up
-                    </p>
-                    <div className="space-y-2">
-                      {upcoming.map((t) => (
-                        <ItemCard
-                          key={t.id}
-                          item={t}
-                          showProject
-                          onClick={() => openItemDetail(t.id)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  ))}
               </div>
             )}
           </SectionCard>

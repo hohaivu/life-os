@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { fmtDate, isPastCalendarDay } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
-export type ObligationChipKind = "soft" | "real" | "promised" | "past";
+type ObligationChipKind = "soft" | "real" | "promised" | "past";
 
 const CHIP_STYLES: Record<ObligationChipKind, string> = {
   soft: "border-border bg-muted text-muted-foreground",
@@ -40,7 +40,7 @@ export function ObligationChip({ kind, children, className }: ObligationChipProp
   );
 }
 
-export interface ObligationChipsProps {
+interface ObligationChipsProps {
   dueDate?: string | Date | null;
   hardDeadline?: boolean | null;
   promisedTo?: string | null;

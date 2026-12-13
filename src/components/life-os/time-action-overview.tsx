@@ -6,14 +6,8 @@ import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
 import { smartDate, dateColor } from "@/lib/dates";
+import { PRIORITY_META } from "@/lib/constants";
 import { cn } from "@/lib/utils";
-
-const ENERGY_META = [
-  { value: 0, name: "Any", color: "#71717a", icon: "Circle" },
-  { value: 1, name: "Low", color: "#3b82f6", icon: "BatteryLow" },
-  { value: 2, name: "Medium", color: "#eab308", icon: "BatteryMedium" },
-  { value: 3, name: "High", color: "#f43f5e", icon: "BatteryFull" },
-];
 
 export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const { data: stats } = useStats();
@@ -210,7 +204,6 @@ interface TaskRowProps {
 }
 
 function TaskRow({ task, delay, onClick }: TaskRowProps) {
-  const energyMeta = ENERGY_META[task.energy || 0] || ENERGY_META[0];
   const isDone = task.status === "done";
   return (
     <motion.button
@@ -240,7 +233,7 @@ function TaskRow({ task, delay, onClick }: TaskRowProps) {
         <span
           className="h-1.5 w-1.5 flex-shrink-0 rounded-full"
           style={{
-            background: ["#71717a", "#3b82f6", "#eab308", "#f59e0b", "#f43f5e"][task.priority],
+            background: PRIORITY_META[task.priority]?.color,
           }}
         />
       )}
