@@ -34,7 +34,7 @@ const { mockDb, mockIsSlackConfigured, mockPostSlackMessage, mockRunScheduler } 
       },
       reminder: {
         findMany: vi.fn(),
-        update: vi.fn(),
+        updateMany: vi.fn(),
       },
     },
     mockIsSlackConfigured: vi.fn<() => boolean>(),
@@ -105,7 +105,7 @@ describe("POST /api/cron/$job notification gate", () => {
     mockDb.pendingAction.findMany.mockResolvedValue([]);
     mockDb.project.findMany.mockResolvedValue([]);
     mockDb.reminder.findMany.mockResolvedValue([]);
-    mockDb.reminder.update.mockResolvedValue({});
+    mockDb.reminder.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
@@ -196,8 +196,8 @@ describe("POST /api/cron/$job notification gate", () => {
     expect(mockPostSlackMessage).toHaveBeenCalledWith({
       text: "⏰ Nhắc nhẹ: *Nộp thuế quý IV*",
     });
-    expect(mockDb.reminder.update).toHaveBeenCalledWith({
-      where: { id: "rem-1" },
+    expect(mockDb.reminder.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["rem-1"] }, sent: false },
       data: { sent: true, sentAt: expect.any(Date) },
     });
   });

@@ -45,6 +45,10 @@ const { mockDb, mockRequireAuth, mockPostSlackMessage, mockRunScheduler } = vi.h
     pendingAction: {
       findMany: vi.fn(),
     },
+    reminder: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
   },
   mockRequireAuth: vi.fn(),
   mockPostSlackMessage: vi.fn(),
@@ -360,6 +364,7 @@ describe("Finance routes read FinanceTransaction and timezone month bounds", () 
       mockDb.item.findMany.mockResolvedValue([]);
       mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 250_000 } });
       mockDb.pendingAction.findMany.mockResolvedValueOnce([]);
+      mockDb.reminder.findMany.mockResolvedValueOnce([]);
       mockPostSlackMessage.mockResolvedValueOnce({ ok: true });
 
       const GET = getHandler<{ request: Request; params: { job: string } }>(CronRoute, "GET");

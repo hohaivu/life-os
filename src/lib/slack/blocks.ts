@@ -20,6 +20,36 @@ function truncate(text: string, max = 2800): string {
   return `${text.slice(0, max - 1)}…`;
 }
 
+const REMINDER_SECTION_HEADER = "*⏰ Nhắc hôm nay:*";
+const REMINDER_SECTION_MAX_LENGTH = 2800;
+
+function buildReminderSectionBlocks(
+  reminders: { title: string; timeLabel: string }[],
+  maxLength = REMINDER_SECTION_MAX_LENGTH,
+): SlackBlock[] {
+  if (reminders.length === 0) return [];
+
+  const chunks: string[] = [];
+  const firstLineMax = maxLength - REMINDER_SECTION_HEADER.length - 1;
+  let current = `${REMINDER_SECTION_HEADER}\n${truncate(`• ${reminders[0].timeLabel} — ${reminders[0].title}`, firstLineMax)}`;
+
+  for (const reminder of reminders.slice(1)) {
+    const line = truncate(`• ${reminder.timeLabel} — ${reminder.title}`, maxLength);
+    if (current.length + 1 + line.length <= maxLength) {
+      current = `${current}\n${line}`;
+    } else {
+      chunks.push(current);
+      current = line;
+    }
+  }
+  chunks.push(current);
+
+  return chunks.map((text) => ({
+    type: "section",
+    text: { type: "mrkdwn", text },
+  }));
+}
+
 const ACTION_TYPE_LABELS: Record<string, string> = {
   decompose_goal: "Chia nhỏ mục tiêu",
   time_block: "Sắp xếp Time-Block",
@@ -193,6 +223,7 @@ export function buildResolvedProposalBlocks(input: {
 export function buildMorningBriefingBlocks(input: {
   dateLabel: string;
   tasks: { id: string; title: string; durationMinutes?: number | null }[];
+  reminders?: { title: string; timeLabel: string }[];
   overdueTasks: { id: string; title: string }[];
   habits: { id: string; title: string; doneToday: boolean }[];
   cashflowNote?: string;
@@ -255,6 +286,10 @@ export function buildMorningBriefingBlocks(input: {
         text: "*🎯 Việc hôm nay:* Trống — nhắn cho mình nếu bạn muốn lên lịch 1-2 bước nhỏ nhé!",
       },
     });
+  }
+
+  if (input.reminders && input.reminders.length > 0) {
+    blocks.push(...buildReminderSectionBlocks(input.reminders));
   }
 
   if (input.overdueTasks.length > 0) {

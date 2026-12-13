@@ -25,6 +25,7 @@ import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
+import { buildReminderTools } from "./reminder-tools";
 import { buildSafeToSpendTools } from "./safe-to-spend-tools";
 import {
   formatMonthKeyInTimezone,
@@ -447,6 +448,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     ...buildLifeTools({ timezone }),
+    ...buildReminderTools({ timezone }),
     ...buildItemTools(),
     ...buildFocusTools({ timezone }),
 
