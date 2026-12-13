@@ -101,8 +101,8 @@ The restore gives each table one mode. The mode depends on which sections the fi
 | `userMemories`        | `UserMemory`         | Replace when present. Untouched when absent.                                                                                                              |
 | `pendingActions`      | `PendingAction`      | Replace when present. Untouched when absent.                                                                                                              |
 | `agentMessages`       | `AgentMessage`       | Replace when present. Untouched when absent.                                                                                                              |
-| `checkIns`            | `CheckIn`            | Replace when present. Untouched when absent. |
-| `focusSessions`       | `FocusSession`       | Replace when present. Untouched when absent. |
+| `checkIns`            | `CheckIn`            | Replace when present. Untouched when absent.                                                                                                              |
+| `focusSessions`       | `FocusSession`       | Replace when present. Untouched when absent.                                                                                                              |
 | `tagOnItems`          | `TagOnItem`          | Replace when present. Untouched when absent.                                                                                                              |
 | `tags`                | `Tag`                | Replace when `tagOnItems` is also present. Sync when it is not. Untouched when absent.                                                                    |
 | `reviewItems`         | `ReviewItem`         | Replace when present. Untouched when absent.                                                                                                              |

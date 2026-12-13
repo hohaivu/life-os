@@ -13,12 +13,12 @@ The focus domain runs the Focus timer and stores each completed focus session on
 
 ## Entry points
 
-| Entry point                | Code                                                          | Purpose                                                              |
-| -------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Focus view                 | `src/components/life-os/views/focus-view.tsx` (`FocusView`)   | Shows the timer, today's totals and the task and habit picker.       |
+| Entry point                | Code                                                                 | Purpose                                                          |
+| -------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Focus view                 | `src/components/life-os/views/focus-view.tsx` (`FocusView`)          | Shows the timer, today's totals and the task and habit picker.   |
 | Timer runner               | `src/components/life-os/focus-timer-runner.tsx` (`FocusTimerRunner`) | Ticks the timer and handles completion. The app shell mounts it. |
-| `GET /api/focus-sessions`  | `src/routes/api/focus-sessions.ts`                            | Returns today's day totals.                                          |
-| `POST /api/focus-sessions` | `src/routes/api/focus-sessions.ts`                            | Stores one completed session and returns today's day totals.         |
+| `GET /api/focus-sessions`  | `src/routes/api/focus-sessions.ts`                                   | Returns today's day totals.                                      |
+| `POST /api/focus-sessions` | `src/routes/api/focus-sessions.ts`                                   | Stores one completed session and returns today's day totals.     |
 
 ## Timer state
 
@@ -40,27 +40,39 @@ When a focus or custom run completes, the runner:
 
 1. Stops the timer and plays the chime when sound is on.
 2. Computes the minutes as the run length, rounded to whole minutes.
-3. Adds one to the session count in the query cache. The result picks the next break.
-4. Sends one POST with the selected item id, or `null`, and the minutes.
-5. Toggles the selected habit for today, when a habit is selected. It then shows a toast.
-6. After 800 ms, starts a long break after every fourth session of the day. Otherwise it starts a short break.
+3. Sends one POST with the selected item id, or `null`, and the minutes.
+4. Toggles the selected habit for today, when a habit is selected. It then shows a toast.
+5. Waits until the POST settles and 800 ms pass.
+6. Chooses the break. A long break follows every fourth session of the day. Otherwise the break is short.
+7. Selects the break mode. The break is ready, but it stays paused until the owner starts it.
 
 When a break run completes, the runner:
 
 1. Stops the timer and plays the chime when sound is on.
 2. Shows the toast `Break over — back to focus!`.
-3. After 800 ms, starts a focus run. It sends no POST.
+3. After 800 ms, selects a focus run. The run stays paused until the owner starts it. It sends no POST.
 
-Rules:
+### Session count for the break
+
+- The break uses the `sessions` value in the POST response when the POST succeeds.
+  - Reason: the code comment states that the server count includes other tabs and devices. The cache is only a fallback.
+- A successful POST writes its response to the query cache in `useRecordFocusSession`. The runner does not write the cache itself.
+- A failed POST uses the cached count plus one. Without a cached count, the count is one.
+  - Reason: not stated in the code.
+- A failed POST also invalidates the totals query, so the Focus view reads the server again.
+- A failed POST shows the toast `Focus session not confirmed`. The toast tells the owner to reconnect and check Today's totals on Focus.
+  - Reason: a request can fail after the server stores the row, so the owner must check the totals.
+
+### Rules
 
 - Each completed focus or custom run sends exactly one POST.
   - Reason: each POST stores one row.
 - Breaks, resets, skips and mode switches send no POST.
   - Reason: not stated in the code. The table stores completed focus sessions.
-- A failed POST shows an error toast. The break still starts.
-  - Reason: the POST runs beside the timer flow, so the timer does not wait for it.
-- The next break uses the session count from the query cache. Without a cached count, the count starts at one.
-  - Reason: not stated in the code.
+- A failed POST does not stop the mode switch.
+  - Reason: not stated in the code. The failure path returns a fallback count, so the wait still ends.
+- The mode switch is skipped when the owner changes the timer during the wait.
+  - Reason: the code comment states that the runner leaves the timer alone when the owner moves on during the save.
 - The long break follows every fourth session of the day.
   - Reason: not stated in the code.
 
@@ -68,16 +80,18 @@ Rules:
 
 `FocusSession` is in `prisma/schema.prisma`. It has these fields:
 
-| Field             | Rule                                                                                   |
-| ----------------- | -------------------------------------------------------------------------------------- |
-| `id`              | Generated by `cuid()`.                                                                 |
-| `itemId`          | The selected task or habit id, or `null`. It has no foreign key.                       |
-| `durationMinutes` | The planned length in whole minutes.                                                   |
-| `startedAt`       | The server time at `endedAt` minus `durationMinutes`.                                  |
-| `endedAt`         | The server time when the POST arrives.                                                 |
-| `parkNote`        | Optional text. Nothing writes it yet.                                                  |
+| Field             | Rule                                                             |
+| ----------------- | ---------------------------------------------------------------- |
+| `id`              | Generated by `cuid()`.                                           |
+| `itemId`          | The selected task or habit id, or `null`. It has no foreign key. |
+| `durationMinutes` | The planned length in whole minutes.                             |
+| `startedAt`       | The server time at `endedAt` minus `durationMinutes`.            |
+| `endedAt`         | The server time when the POST arrives.                           |
+| `parkNote`        | Optional text. Nothing writes it yet.                            |
 
 - `recordFocusSession` in `src/lib/services/focus-sessions.ts` writes the row.
+- The insert and the day totals read run in one transaction.
+  - Reason: the code comment states that a failed read rolls back the insert, so a retry cannot store the same completion twice.
 - Paused time is not counted in `startedAt`. Reason: the code keeps no real start time. The code comment names this shortcut.
 - A deleted item leaves its id in `itemId`. Reason: not stated in the code.
 - The POST body needs `durationMinutes`, an integer from 1 to 180.
@@ -87,11 +101,14 @@ Rules:
 
 ## Day totals
 
-- `GET` and `POST` return `{ sessions, minutes }` for the owner local day. `getTodayFocusStats` computes them.
-- A row counts for the local day that holds its `startedAt`.
+- `GET` returns `{ sessions, minutes }` for the owner local day. `getTodayFocusStats` computes them.
+- `POST` stores the row and returns the same totals. Both steps run in one transaction.
+- A row counts for the local day that holds its `startedAt`. The day includes its first moment and excludes the next local midnight.
 - With no rows, both values are zero.
-- The Focus view shows the two values. It shows zero until the first response arrives.
-- The runner also reads the totals. Reason: the code comment states that the long-break count survives when the owner leaves the Focus view.
+- The Focus view shows `–` for both values while the first response is pending. It also shows `–` after a failed read.
+  - Reason: a pending or failed read does not confirm zero sessions.
+- After a failed read, the Focus view shows a Retry control for the totals. The timer stays usable.
+- The runner also observes the totals. Reason: the code comment states that the long-break count survives when the owner leaves the Focus view.
 - A successful POST replaces the cached totals with the response.
 - The day change refreshes the cached totals. The shell calls `invalidateDayQueries` for each local day change.
 
@@ -107,6 +124,8 @@ Rules:
 - One POST is sent for each completed focus or custom run.
 - Breaks, resets, skips and mode switches store no row.
 - Day totals count rows by `startedAt` in the owner local day.
+- A failed insert or failed read stores no row.
+- The Focus view never shows zero for a read that has not succeeded.
 - The server accepts only the input ranges in the stored sessions section.
   - Reason: not stated in the code beyond the 180 limit.
 
