@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/auth";
 import { aiChatSchema } from "@/lib/validators";
 import { runManagerAgent } from "@/lib/ai/agent";
 import { AiConfigurationError } from "@/lib/ai/provider";
+import { pendingActionListWhere } from "@/lib/services/pending-actions";
 
 export const Route = createFileRoute("/api/ai/chat")({
   server: {
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/api/ai/chat")({
             take: 60,
           }),
           db.pendingAction.findMany({
-            where: { status: "pending" },
+            where: pendingActionListWhere("pending"),
             orderBy: { createdAt: "desc" },
             take: 30,
           }),

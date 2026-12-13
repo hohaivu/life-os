@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   PendingActionConflictError,
   PendingActionNotFoundError,
+  pendingActionListWhere,
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
 
@@ -244,4 +245,33 @@ describe("pending-actions service", () => {
     expect(res.action.error).toContain("budget_update");
     expect(getRow()?.status).toBe("failed");
   });
+});
+
+describe("pendingActionListWhere", () => {
+  it("adds non-expired OR clause for pending status using explicit now", () => {
+    const now = new Date("2026-12-13T00:00:00.000Z");
+
+    expect(pendingActionListWhere("pending", now)).toEqual({
+      status: "pending",
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    });
+  });
+
+  it("defaults now to a Date instance for pending status", () => {
+    expect(pendingActionListWhere("pending")).toEqual({
+      status: "pending",
+      OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+    });
+  });
+
+  it.each(["all", undefined, ""])("returns empty where filter when status is %j", (status) => {
+    expect(pendingActionListWhere(status)).toEqual({});
+  });
+
+  it.each(["rejected", "approved", "executed"])(
+    "filters strictly by status without expiry clause for %s",
+    (status) => {
+      expect(pendingActionListWhere(status)).toEqual({ status });
+    },
+  );
 });

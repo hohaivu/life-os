@@ -126,6 +126,23 @@ export async function createPendingAction(
   });
 }
 
+// Expired pending rows stay in the DB for auditability but are hidden from lists.
+export function pendingActionListWhere(
+  status: string | undefined,
+  now: Date = new Date(),
+): Prisma.PendingActionWhereInput {
+  if (!status || status === "all") {
+    return {};
+  }
+  if (status === "pending") {
+    return {
+      status: "pending",
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+    };
+  }
+  return { status };
+}
+
 async function executeActionPayload(
   tx: Prisma.TransactionClient,
   actionType: string,

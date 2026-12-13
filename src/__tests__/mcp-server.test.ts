@@ -310,7 +310,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(res.status).toBe(200);
     expect(json.result.isError).not.toBe(true);
     expect(mockDb.pendingAction.findMany).toHaveBeenCalledWith({
-      where: { status: "pending" },
+      where: {
+        status: "pending",
+        OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }],
+      },
       orderBy: { createdAt: "desc" },
       take: 10,
     });
