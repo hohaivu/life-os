@@ -22,6 +22,7 @@ import {
   buildWeeklyReviewBlocks,
 } from "@/lib/slack/blocks";
 import { isSlackConfigured, postSlackMessage } from "@/lib/slack/client";
+import { isNotificationCronJob, JOB_GROUP, shouldSend } from "@/lib/notification-policy";
 
 const VALID_JOBS = new Set(["morning", "midday", "evening", "weekly", "reminders", "scheduler"]);
 
@@ -115,6 +116,19 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       skipped: true,
       reason: "Slack is not configured",
     });
+  }
+
+  if (isNotificationCronJob(job)) {
+    const gate = shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone);
+    if (!gate.send) {
+      return ok({
+        ok: true,
+        job,
+        dateKey,
+        skipped: true,
+        reason: gate.reason,
+      });
+    }
   }
 
   const acquired = await acquireNotificationLock(job, dateKey, channel);

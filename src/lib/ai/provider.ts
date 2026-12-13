@@ -4,6 +4,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { decryptSecret } from "@/lib/crypto";
+import type { NotificationPrefs } from "@/lib/notification-policy";
 import { loadStoredPrefs } from "@/lib/services/preferences";
 
 export type SupportedProvider =
@@ -23,6 +24,7 @@ export interface StoredAiPreferences {
   aiModel: string;
   currency: "VND" | "USD";
   timezone?: string;
+  notifications?: NotificationPrefs;
 }
 
 export interface ResolvedLanguageModel {

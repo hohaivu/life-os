@@ -347,7 +347,15 @@ describe("Finance routes read FinanceTransaction and timezone month bounds", () 
       process.env.CRON_SECRET = "test-cron-secret";
       vi.setSystemTime(new Date("2026-11-30T17:30:00.000Z"));
 
-      mockDb.notificationLog.create.mockResolvedValueOnce({ id: "notif-1" });
+      mockDb.setting.findUnique.mockResolvedValueOnce({
+        id: "prefs-user-1",
+        value: JSON.stringify({
+          currency: "VND",
+          timezone: "Asia/Ho_Chi_Minh",
+          notifications: { quietHours: null },
+        }),
+      });
+      mockDb.notificationLog.create.mockResolvedValue({ id: "notif-1" });
       mockRunScheduler.mockResolvedValueOnce({ summary: "ok" });
       mockDb.item.findMany.mockResolvedValue([]);
       mockDb.financeTransaction.aggregate.mockResolvedValueOnce({ _sum: { amount: 250_000 } });

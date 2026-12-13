@@ -4,6 +4,8 @@ import { useCallback, useSyncExternalStore } from "react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
+import { resolveNotificationPrefs } from "@/lib/notification-policy";
+import type { UpdatePreferencesInput } from "@/lib/validators";
 import { useLifeOS } from "@/store/life-os";
 import type {
   AgentMessageItem,
@@ -111,6 +113,7 @@ export const qk = {
   apiTokens: ["api-tokens"] as const,
   nextTask: ["next-task"] as const,
   cleanSlate: ["clean-slate"] as const,
+  preferences: ["preferences"] as const,
 };
 
 export class ApiFetchError extends Error {
@@ -972,6 +975,58 @@ export function useDismissCleanSlate() {
       }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.cleanSlate });
+    },
+  });
+}
+
+// ── Preferences ──
+export function usePreferences() {
+  return useQuery({
+    queryKey: qk.preferences,
+    queryFn: () => jfetch<PreferencesDTO>("/api/preferences"),
+  });
+}
+
+export function useUpdatePreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: UpdatePreferencesInput) =>
+      jfetch<PreferencesDTO>("/api/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }),
+    onMutate: async (patch) => {
+      await qc.cancelQueries({ queryKey: qk.preferences });
+      const previous = qc.getQueryData<PreferencesDTO>(qk.preferences);
+      if (previous) {
+        qc.setQueryData<PreferencesDTO>(qk.preferences, {
+          ...previous,
+          ...(patch.aiEnabled !== undefined ? { aiEnabled: patch.aiEnabled } : {}),
+          ...(patch.aiSmartInbox !== undefined ? { aiSmartInbox: patch.aiSmartInbox } : {}),
+          ...(patch.aiProvider !== undefined ? { aiProvider: patch.aiProvider } : {}),
+          ...(patch.aiBaseUrl !== undefined ? { aiBaseUrl: patch.aiBaseUrl } : {}),
+          ...(patch.aiModel !== undefined ? { aiModel: patch.aiModel } : {}),
+          ...(patch.qrLoginEnabled !== undefined ? { qrLoginEnabled: patch.qrLoginEnabled } : {}),
+          ...(patch.notificationsEnabled !== undefined
+            ? { notificationsEnabled: patch.notificationsEnabled }
+            : {}),
+          ...(patch.currency !== undefined ? { currency: patch.currency } : {}),
+          ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
+          notifications: patch.notifications
+            ? resolveNotificationPrefs({ ...previous.notifications, ...patch.notifications })
+            : previous.notifications,
+        });
+      }
+      return { previous };
+    },
+    onError: (_err, _patch, context) => {
+      if (context?.previous) {
+        qc.setQueryData(qk.preferences, context.previous);
+      }
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(qk.preferences, data);
+      void qc.invalidateQueries({ queryKey: qk.preferences });
     },
   });
 }

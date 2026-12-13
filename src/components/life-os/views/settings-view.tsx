@@ -6,6 +6,7 @@ import { useLifeOS } from "@/store/life-os";
 import {
   applyHydratedPreferences,
   invalidateHabitDayQueries,
+  qk,
   useSlackStatus,
   useGoogleCalendarStatus,
   useSyncGoogleCalendar,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { McpSettingsCard } from "../mcp-settings-card";
+import { NotificationSettingsCard } from "../notification-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,7 +63,6 @@ const SUPPORTED_TIMEZONES: string[] =
     : [];
 import QRCode from "qrcode";
 import { useTheme } from "@/components/theme-provider";
-import { requestNotificationPermission, sendNotification } from "../notifications";
 import {
   Dialog,
   DialogContent,
@@ -179,6 +180,8 @@ export function SettingsView() {
     }
     const data = (await res.json()) as PreferencesDTO;
     setPrefs(data);
+    queryClient.setQueryData(qk.preferences, data);
+    void queryClient.invalidateQueries({ queryKey: qk.preferences });
     notify.success("Settings saved");
     return data;
   }
@@ -738,30 +741,7 @@ export function SettingsView() {
               </Select>
             </div>
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-border/40 p-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-                <Icon name="Bell" className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-sm font-medium">Browser notifications</p>
-                <p className="text-[11px] text-muted-foreground">Overdue & due task alerts</p>
-              </div>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const g = await requestNotificationPermission();
-                if (g) {
-                  notify.success("Notifications enabled");
-                  sendNotification("Life OS", "Enabled!");
-                } else notify.error("Permission denied");
-              }}
-            >
-              Enable
-            </Button>
-          </div>
+          <NotificationSettingsCard />
         </div>
       </SectionCard>
 
