@@ -11,6 +11,9 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 - **Main task:** the one task the owner should start now.
 - **Light task:** one short task the owner can do with low energy.
 - **Obligation:** an item with `hardDeadline` set to `true` or a non-blank `promisedTo`.
+- **Free minutes:** the minutes until the next calendar event today. It is `0` inside an event and `null` when no event is left.
+- **Check-in energy:** the energy of today's newest check-in. See `docs/specs/check-in.md`.
+- **Intent tool:** a tool that saves what the user reports in one call. Examples are `triageChaos` and `logFrictionless`.
 - **MCP:** the Model Context Protocol server. It exposes the manager tools to outside clients.
 
 ## Entry points
@@ -19,8 +22,10 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 | ----------------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
 | `runManagerAgent`                               | `src/lib/ai/agent.ts`           | Runs one chat turn.                                         |
 | `buildManagerTools`                             | `src/lib/ai/tools.ts`           | Builds the tool set for the agent.                          |
-| `buildFocusTools`                               | `src/lib/ai/focus-tools.ts`     | Builds `suggestNextTask` and `unstickMe`.                   |
+| `buildFocusTools`                               | `src/lib/ai/focus-tools.ts`     | Builds `suggestNextTask`, `unstickMe`, and `declareBacklogBankruptcy`. |
+| `buildCaptureTools`                             | `src/lib/ai/capture-tools.ts`   | Builds `triageChaos` and `logFrictionless`.                 |
 | `pickMainAndLight` and `loadNextTaskCandidates` | `src/lib/services/next-task.ts` | Pick the main task and the light task from stored items.    |
+| `computeFreeMinutes` and `loadFreeMinutes`      | `src/lib/services/next-task.ts` | Read today's events and compute the free minutes.           |
 | MCP server                                      | `src/lib/mcp/server.ts`         | Exposes tools, resources, and prompts.                      |
 | `GET /api/next-task`                            | `src/routes/api/next-task.ts`   | Returns the main task and the light task for the dashboard. |
 
@@ -37,7 +42,7 @@ Reason: the 5-step limit caps the cost of one chat turn. The code does not state
 
 ## Tool classes
 
-- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `manageCoolingOffCart`, `suggestNextTask`, `unstickMe`, and `saveUserMemory`.
+- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `manageCoolingOffCart`, `suggestNextTask`, `unstickMe`, `saveUserMemory`, `triageChaos`, `logFrictionless`, and `declareBacklogBankruptcy`.
 - Proposal tools include `proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, and `proposeBudgetUpdate`.
 - A proposal tool never changes data. It creates a pending action.
 
@@ -79,14 +84,36 @@ Reason: real obligations and due-today work come before other work.
 ### Energy
 
 - The optional `energy` input from 1 to 3 changes only `intensity`.
-- `intensity` is `light` when `energy` is `1`. Otherwise it is `normal`.
+- When the call omits `energy`, the tool uses the energy of today's newest check-in.
+- Input energy wins over the check-in energy.
+- `energySource` is `input` when the call sent energy, `checkIn` when the check-in supplied it, and `null` when neither did.
+- When neither source has energy, `energy` is `null`.
 - Energy never changes the main task or the light task.
 
-Reason: the owner wants energy to change the tone of the suggestion, not the choice.
+Reason: the owner wants energy to change the tone of the suggestion, not the choice. Reason for the check-in default: the call needs no energy input when today's check-in exists.
+
+### Calendar
+
+- Busy time is an item with type `event` and status `active` or `inbox` that has a time block today.
+- A task time block is a plan, not a conflict. It never reduces `freeMinutes`.
+- `freeMinutes` is `0` when now falls inside an event. An event is busy from its start up to its end. An event with no end is never busy.
+- Otherwise `freeMinutes` is the whole minutes until the next event that starts at or after now. The next-event rule uses start ≥ now.
+- When no event is left today, `freeMinutes` is `null`.
+- `nextEvent` names the event behind `freeMinutes`. It is `null` when no event is left.
+- Intensity is `light` when `freeMinutes` is below 30. Reason: a short gap fits a light task.
+- The Calendar changes only `intensity`. It never changes the main task or the light task.
+
+### Intensity
+
+- `intensity` is `light` when `energy` is `1` or when `freeMinutes` is below 30. Otherwise it is `normal`.
+- The `GET /api/next-task` route uses neither energy nor the Calendar. Its intensity comes from the candidates only.
 
 ### Output
 
-`suggestNextTask` returns `main`, `light`, `intensity`, and a `note`. The route returns `main`, `light`, and `intensity`. Both serialize `hardDeadline` and `promisedTo`.
+`suggestNextTask` returns `main`, `light`, `intensity`, `note`, `freeMinutes`, `nextEvent`, `energy`, and `energySource`. The route returns `main`, `light`, and `intensity`. Both serialize `hardDeadline` and `promisedTo`.
+
+- When `freeMinutes` is below 30 and an event exists, the note names the event. A `0` value means the owner is inside the event.
+- `suggestNextTask` writes nothing. It never writes a CheckIn.
 
 ## Stuck help
 
@@ -151,6 +178,42 @@ The guard does not cover a direct edit of `hardDeadline`, `promisedTo`, or `comm
 
 Reason: the owner must see the cost of a move before confirming it.
 
+## Intent tools
+
+Intent tools save what the owner reports in one call. The calling agent splits the owner's words. The server parses amounts and saves the parts.
+
+Reason: the owner chose caller splits and server parses, with no server model call. See `docs/decisions/2026-12-13-intent-tools-caller-splits.md`.
+
+### triageChaos
+
+- `triageChaos` (`src/lib/ai/capture-tools.ts`) saves a split brain dump. It takes 1 to 30 entries.
+- Each entry has a `kind` of `expense`, `task`, `idea`, or `journal`, and text of 1 to 500 characters.
+- A `task` or an `idea` becomes an inbox item with commitment `idea`. Reason: nothing is committed for the owner.
+- A `journal` entry becomes an active journal item with the text as its content.
+- An `expense` uses `parseVietnameseAmount` on its `amount`, or on its text when `amount` is absent.
+- A `sure` amount becomes a VND expense. The default category is `Khác`.
+- A `confirm` amount creates no transaction. It becomes one inbox idea and one row in `needsConfirm`. Reason: an unsure amount is never logged as money.
+- All entries save in one transaction. A failed write saves nothing and returns an error.
+
+### logFrictionless
+
+- `logFrictionless` (`src/lib/ai/capture-tools.ts`) saves what the owner reports today in one transaction.
+- The call needs at least one of `energy`, `habits`, `expenses`, or `note`.
+- `energy` is 1 to 3. It writes one CheckIn row. `valence` is -2 to 2, and it is only allowed with `energy`.
+- `habits` holds at most 10 entries. Each entry names a `habitId` or a `title` of an active habit.
+- A title matches an active habit by exact text first, then by contains, ignoring case.
+- An unknown habit fails the whole call. The call never creates a habit.
+- Each habit log uses `logHabitForDayKey`. A habit already logged today returns `alreadyLogged: true` and writes nothing. Reason: a retry must not double a log.
+- `logFrictionless` never deletes a habit log. Reason: the call reports what happened, and it never undoes a log.
+- `expenses` holds at most 10 entries. Each one follows the same expense rule as `triageChaos`.
+- `note` becomes one inbox item of type `note` with commitment `idea`.
+- The tool description tells the agent to use `suggestNextTask` `energy` when it only needs energy for a suggestion. Reason: a suggestion must not write a CheckIn.
+
+### Shared rules
+
+- `triageChaos` and `logFrictionless` are `CREATE` tools. Read tokens do not see them.
+- Neither tool calls a model. Reason: the server parses the amounts deterministically.
+
 ## Capture
 
 - `quickCaptureItem` defaults to commitment `idea` when `commitment` is omitted and `status` is not `active`.
@@ -189,6 +252,7 @@ The agent prompt contains these rules for the owner's next task and obligations:
 - The agent always names the real deadline and the promised person of an obligation.
 - The agent never moves or shelves an obligation on its own. It asks first or uses `proposeGuiltFreeReschedule`.
 - The agent captures an idea by default. It commits an item only when the owner asks.
+- The agent calls `logFrictionless` only for what the owner reports. It uses `suggestNextTask` `energy` to pick a light task.
 
 Reason: the owner rules for focus and for obligations.
 
@@ -222,6 +286,30 @@ Reason: not stated in the code.
 4. Add one entry to `MCP_TOOL_ANNOTATIONS` in `src/lib/mcp/tool-meta.ts`.
 5. Set `readOnlyHint: true` only when no path writes. Read tokens see exactly the tools marked `readOnlyHint: true`.
 
+The MCP server has 34 tools, 6 resources, and 7 prompts.
+
+### Resources
+
+- `lifeos://context/now` returns `now`, `timezone`, and the `suggestNextTask` result with no `energy` input.
+- `lifeos://goals/north-star` returns the top 3 active goals by priority and the active projects in their domains. There is no north-star flag. Reason: owner decision on 2026-12-13.
+- The two new resources are listed for read and full tokens. Reading them writes nothing.
+- The four older resources stay unchanged.
+
+### Prompts
+
+- `weekly_retrospective` (no arguments) reviews the last 7 days. It names wins first, gives at most 3 small changes, and saves an insight only after the owner agrees. Reason: the owner rule for no guilt.
+- `soft_decline_or_catchup` (`person`, optional `situation`) drafts one short Vietnamese message. It never sends anything.
+- `inbox_bankruptcy` (no arguments) calls `declareBacklogBankruptcy` `preview`, asks once, then calls `apply`. It tells the owner that `undo` is available.
+- The four older prompts stay unchanged.
+- Each prompt text names only tools that the server registers.
+
+## Backlog bankruptcy
+
+- `declareBacklogBankruptcy` (`src/lib/ai/focus-tools.ts`) runs Clean Slate with an adjustable idle threshold. See `docs/specs/items.md`.
+- `idleDays` is 7 to 90 and defaults to 14. A value outside that range fails input validation.
+- The tool takes `preview`, `apply`, or `undo`. Preview writes nothing.
+- `apply` changes only rows that pass the same `idleDays` check at apply time.
+- The tool is `MUTATE`. Read tokens do not see it.
 ## Slack input
 
 The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.
@@ -251,6 +339,9 @@ The Slack route sends the owner's message to the manager agent. The message can 
 - The agent runs at most 5 steps per chat turn. Reason: the code sets this limit.
 - The guard never lets a refused obligation change write anything. Reason: a refused call must leave the item unchanged.
 - `unstickMe` writes only `lastSlipReason`. Reason: the stuck help must not change the plan.
+- `unstickMe` is the report's `unstick_me`. No second tool with that job exists. Reason: one tool covers the stuck help.
+- `suggestNextTask` and `lifeos://context/now` never write a CheckIn. Reason: a suggestion must not record energy.
+- `triageChaos` and `logFrictionless` never create a FinanceTransaction for an unsure amount. Reason: an unsure amount is never logged as money.
 
 ## Open questions
 
@@ -263,3 +354,4 @@ The Slack route sends the owner's message to the manager agent. The message can 
 - `docs/decisions/2026-12-13-commitment-and-obligation-columns.md`
 - `docs/decisions/2026-12-14-slack-voice-input.md`
 - `docs/decisions/2026-12-14-cooling-off-cart-as-item.md`
+- `docs/decisions/2026-12-13-intent-tools-caller-splits.md`
