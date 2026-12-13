@@ -630,6 +630,32 @@ describe("monthly VND finance service", () => {
     ]);
   });
 
+  it("ignores a stale carryover on a category budget", () => {
+    const summary = computeMonthlySummary({
+      month: "2026-12",
+      timeZone: "UTC",
+      currency: "VND",
+      transactions: [],
+      budgets: [
+        {
+          id: "b-food",
+          month: "2026-12",
+          category: "Food",
+          limitAmount: 500_000,
+          carryoverAmount: 700_000,
+          envelopeType: "category",
+        },
+      ],
+      financeItems: [],
+      accounts: [],
+    });
+    expect(summary.budgets[0]).toMatchObject({
+      carryoverAmount: 0,
+      available: 500_000,
+      remaining: 500_000,
+    });
+  });
+
   it("computes fund available = limit + carryover, remaining and percent against available", () => {
     const summary = computeMonthlySummary({
       month: "2026-12",

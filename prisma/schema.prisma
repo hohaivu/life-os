@@ -296,6 +296,7 @@ model FinanceBudget {
   currency        String   @default("VND")
   envelopeType    String   @default("category")
   carryoverAmount Decimal  @default(0) @db.Decimal(14, 2)
+  rolledOver      Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

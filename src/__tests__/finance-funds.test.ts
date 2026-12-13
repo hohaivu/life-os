@@ -9,9 +9,10 @@ type BudgetRow = {
   currency: string;
   envelopeType: string;
   carryoverAmount: number;
+  rolledOver?: boolean;
 };
 
-/** In-memory financeBudget honouring the unique (month, category) key like Postgres + skipDuplicates. */
+/** In-memory financeBudget honouring the unique (month, category) key like Postgres: a conflict rejects unless skipDuplicates. */
 function createPrisma(
   budgets: BudgetRow[],
   expenses: Array<{ amount: number; category: string; occurredAt: Date }>,
@@ -19,23 +20,48 @@ function createPrisma(
   const prisma = {
     financeBudget: {
       findMany: vi.fn(
-        async ({ where }: { where: { month: string; envelopeType: { not: string } } }) =>
+        async ({
+          where,
+        }: {
+          where: { month: string; envelopeType: { not: string }; rolledOver: boolean };
+        }) =>
           budgets.filter(
-            (b) => b.month === where.month && b.envelopeType !== where.envelopeType.not,
+            (b) =>
+              b.month === where.month &&
+              b.envelopeType !== where.envelopeType.not &&
+              (b.rolledOver ?? false) === where.rolledOver,
           ),
       ),
       createMany: vi.fn(
-        async ({ data }: { data: Omit<BudgetRow, "id">[]; skipDuplicates: boolean }) => {
+        async ({
+          data,
+          skipDuplicates,
+        }: {
+          data: Omit<BudgetRow, "id">[];
+          skipDuplicates?: boolean;
+        }) => {
           let count = 0;
           for (const row of data) {
-            if (budgets.some((b) => b.month === row.month && b.category === row.category)) continue;
+            if (budgets.some((b) => b.month === row.month && b.category === row.category)) {
+              if (!skipDuplicates) throw new Error("Unique constraint failed on (month, category)");
+              continue;
+            }
             budgets.push({ id: `new-${budgets.length}`, ...row });
             count++;
           }
           return { count };
         },
       ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: { id: { in: string[] } }; data: Partial<BudgetRow> }) => {
+          const rows = budgets.filter((b) => where.id.in.includes(b.id));
+          for (const row of rows) Object.assign(row, data);
+          return { count: rows.length };
+        },
+      ),
     },
+    // Array form: the ops were already started above, as with Prisma's batch API in this double.
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
     financeTransaction: {
       findMany: vi.fn(async ({ where }: { where: { occurredAt: { gte: Date; lt: Date } } }) =>
         expenses
@@ -97,16 +123,31 @@ describe("rollOverFinanceFunds", () => {
       }),
     ]);
     expect(budgets.filter((b) => b.month === "2026-11")).toEqual([
-      fund({ id: "tet" }),
+      fund({ id: "tet", rolledOver: true }),
       fund({
         id: "flex",
         category: "Linh hoạt",
         envelopeType: "flexible",
         limitAmount: 200_000,
         carryoverAmount: -50_000,
+        rolledOver: true,
       }),
       fund({ id: "food", category: "Food", envelopeType: "category" }),
     ]);
+  });
+
+  it("does not re-create a rolled-over fund the owner deleted", async () => {
+    const budgets = [fund({ id: "tet" })];
+    const prisma = createPrisma(budgets, []);
+    const now = new Date("2026-12-05T00:00:00Z");
+    expect(await rollOverFinanceFunds(prisma as never, now, "UTC")).toBe(1);
+
+    budgets.splice(
+      budgets.findIndex((b) => b.month === "2026-12"),
+      1,
+    );
+    expect(await rollOverFinanceFunds(prisma as never, now, "UTC")).toBe(0);
+    expect(budgets.filter((b) => b.month === "2026-12")).toEqual([]);
   });
 
   it("never overwrites a current-month row the owner already made", async () => {

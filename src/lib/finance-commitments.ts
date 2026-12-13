@@ -503,17 +503,27 @@ export function sumExpenseByCategory(
   return spent;
 }
 
-/** A budget's month balance: a fund's carry-over adds to its limit (0 for category budgets). */
+/**
+ * Upsert `update` fields for a month budget, shared by direct and approved updates: an omitted
+ * type keeps the stored one, and converting to a category budget drops the carried balance.
+ */
+export function budgetUpdateData<T extends { envelopeType?: string }>(fields: T) {
+  return { ...fields, ...(fields.envelopeType === "category" && { carryoverAmount: 0 }) };
+}
+
+/** A budget's month balance: a fund's carry-over adds to its limit; category budgets ignore it. */
 export function budgetBalance(
   budget: {
     category: string;
     limitAmount: FinanceNumericInput;
+    envelopeType?: string;
     carryoverAmount?: FinanceNumericInput;
   },
   spentByCategory: Map<string, number>,
 ) {
   const limitAmount = toFinanceNumber(budget.limitAmount);
-  const carryoverAmount = toFinanceNumber(budget.carryoverAmount ?? 0);
+  const isFund = budget.envelopeType !== undefined && budget.envelopeType !== "category";
+  const carryoverAmount = isFund ? toFinanceNumber(budget.carryoverAmount ?? 0) : 0;
   const available = roundCurrency(limitAmount + carryoverAmount);
   const spent = spentByCategory.get(normalizeFinanceCategory(budget.category)) ?? 0;
   return {

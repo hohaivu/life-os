@@ -89,8 +89,14 @@ export async function runScheduler(
     results.push({ type: "finance", created: financeDetails.length, details: financeDetails });
   }
 
-  // 1b. Carry flexible/seasonal fund balances into the new month (idempotent)
-  const fundsRolledOver = await rollOverFinanceFunds(prisma, now, timezone);
+  // 1b. Carry flexible/seasonal fund balances into the new month (idempotent).
+  // A failed rollover must not stop recurring tasks or habits below.
+  let fundsRolledOver = 0;
+  try {
+    fundsRolledOver = await rollOverFinanceFunds(prisma, now, timezone);
+  } catch (err) {
+    console.error("[scheduler] Fund rollover failed:", err);
+  }
   if (fundsRolledOver) {
     results.push({ type: "finance-funds", created: fundsRolledOver, details: [] });
   }

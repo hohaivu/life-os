@@ -244,6 +244,20 @@ describe("pending-actions service", () => {
       update: { envelopeType: "seasonal" },
       create: { envelopeType: "seasonal" },
     });
+    expect((sent.budgetUpserts[0] as { update: object }).update).not.toHaveProperty(
+      "carryoverAmount",
+    );
+
+    // Converting a fund to a category budget clears its carried balance
+    const converted = createInMemoryPrisma(pending("pa-conv", { envelopeType: "category" }));
+    await resolvePendingAction(
+      "pa-conv",
+      { decision: "approve", resolvedBy: "web" },
+      converted.prisma as never,
+    );
+    expect(converted.budgetUpserts[0]).toMatchObject({
+      update: { envelopeType: "category", carryoverAmount: 0 },
+    });
 
     const bad = createInMemoryPrisma(pending("pa-bad-type", { envelopeType: "sinking" }));
     const res = await resolvePendingAction(

@@ -50,7 +50,9 @@ export function FinanceBudgetsCard({
   const [budgetFormOpen, setBudgetFormOpen] = useState(false);
   const [budgetCategory, setBudgetCategory] = useState("Ăn uống");
   const [budgetLimit, setBudgetLimit] = useState("");
-  const [envelopeType, setEnvelopeType] = useState<EnvelopeType>("category");
+  // Unset until the owner picks a type, so updating a limit keeps the stored type.
+  const [envelopeType, setEnvelopeType] = useState<EnvelopeType>();
+  const existingType = budgets.find((b) => b.category === budgetCategory.trim())?.envelopeType;
 
   async function handleSaveBudget(e: React.FormEvent) {
     e.preventDefault();
@@ -65,9 +67,10 @@ export function FinanceBudgetsCard({
         category: budgetCategory.trim(),
         limitAmount: limit,
         currency: displayCurrency,
-        envelopeType,
+        ...(envelopeType && { envelopeType }),
       });
       setBudgetLimit("");
+      setEnvelopeType(undefined);
       setBudgetFormOpen(false);
       notify.success("Đã lưu hạn mức tháng");
     } catch (err) {
@@ -114,7 +117,10 @@ export function FinanceBudgetsCard({
             />
           </div>
           <div className="sm:col-span-3">
-            <Select value={envelopeType} onValueChange={(v) => setEnvelopeType(v as EnvelopeType)}>
+            <Select
+              value={envelopeType ?? existingType ?? "category"}
+              onValueChange={(v) => setEnvelopeType(v as EnvelopeType)}
+            >
               <SelectTrigger className="h-8 text-xs" aria-label="Loại hạn mức">
                 <SelectValue />
               </SelectTrigger>
@@ -199,16 +205,31 @@ export function FinanceBudgetsCard({
                     </button>
                   </div>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${pct}%`, backgroundColor: barColor }}
-                  />
-                </div>
-                <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
-                  <span>{Math.round(b.percent || 0)}% đã dùng</span>
-                  <span>Còn lại: {formatCurrency(Math.max(0, b.remaining), displayCurrency)}</span>
-                </div>
+                {isFund && b.available <= 0 ? (
+                  // No positive availability: a percentage would read "0% used", so show the signed balance.
+                  <p className="text-[10px] text-muted-foreground">
+                    Số dư: {formatCurrency(b.remaining, displayCurrency)}
+                  </p>
+                ) : (
+                  <>
+                    <div className="h-2 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${pct}%`, backgroundColor: barColor }}
+                      />
+                    </div>
+                    <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+                      <span>{Math.round(b.percent || 0)}% đã dùng</span>
+                      <span>
+                        Còn lại:{" "}
+                        {formatCurrency(
+                          isFund ? b.remaining : Math.max(0, b.remaining),
+                          displayCurrency,
+                        )}
+                      </span>
+                    </div>
+                  </>
+                )}
                 {isFund && b.carryoverAmount !== 0 && (
                   <p className="mt-1 text-[10px] text-muted-foreground">
                     Chuyển từ tháng trước: {formatCurrency(b.carryoverAmount, displayCurrency)}

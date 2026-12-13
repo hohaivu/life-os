@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { LEGACY_DOMAIN_REMAP, type DomainKey } from "@/lib/constants";
 import { updateSlackProposalMessage } from "@/lib/slack/client";
 import { isEnvelopeType } from "@/lib/validators";
+import { budgetUpdateData } from "@/lib/finance-commitments";
 import type {
   PendingActionPayload,
   PendingActionPayloadEntry,
@@ -324,7 +325,7 @@ async function executeActionPayload(
 
         const upserted = await tx.financeBudget.upsert({
           where: { month_category: { month, category } },
-          update: { limitAmount, currency, envelopeType },
+          update: budgetUpdateData({ limitAmount, currency, envelopeType }),
           create: { month, category, limitAmount, currency, envelopeType },
         });
         budgets.push(upserted);
