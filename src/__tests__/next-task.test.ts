@@ -4,6 +4,7 @@ import {
   loadNextTaskCandidates,
   type NextTaskCandidate,
   type NextTaskDbClient,
+  type NextTaskDbRow,
   pickMainAndLight,
 } from "@/lib/services/next-task";
 
@@ -289,6 +290,7 @@ describe("loadNextTaskCandidates", () => {
         rescheduleCount: true,
         domain: { select: { key: true } },
       },
+      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
       take: 100,
     });
     expect(result.dateKey).toBe("2026-12-13");
@@ -316,5 +318,121 @@ describe("loadNextTaskCandidates", () => {
         domain: null,
       },
     ]);
+  });
+
+  it("keeps due-today tasks inside take: 100 when more than 100 active tasks exist", async () => {
+    const timezone = "Asia/Ho_Chi_Minh";
+    const now = new Date("2026-12-13T03:00:00.000Z"); // 10:00 ICT
+
+    const tableRows: NextTaskDbRow[] = [];
+    // First 110 rows in table order are undated or future high-priority tasks
+    for (let i = 0; i < 60; i++) {
+      tableRows.push({
+        id: `undated-${String(i).padStart(3, "0")}`,
+        title: `Undated ${i}`,
+        dueDate: null,
+        priority: 4,
+        energy: 2,
+        durationMinutes: 30,
+        rescheduleCount: 0,
+        domain: { key: "work" },
+      });
+    }
+    for (let i = 0; i < 50; i++) {
+      tableRows.push({
+        id: `future-${String(i).padStart(3, "0")}`,
+        title: `Future ${i}`,
+        dueDate: new Date("2026-12-20T09:00:00.000Z"),
+        priority: 4,
+        energy: 2,
+        durationMinutes: 30,
+        rescheduleCount: 0,
+        domain: { key: "work" },
+      });
+    }
+    // Placed beyond row 100 in raw table order, low priority, due today
+    tableRows.push({
+      id: "due-today-late-row",
+      title: "Due today late row",
+      dueDate: new Date("2026-12-13T09:00:00.000Z"),
+      priority: 0,
+      energy: 2,
+      durationMinutes: 45,
+      rescheduleCount: 0,
+      domain: { key: "work" },
+    });
+    for (let i = 0; i < 9; i++) {
+      tableRows.push({
+        id: `extra-undated-${i}`,
+        title: `Extra ${i}`,
+        dueDate: null,
+        priority: 1,
+        energy: 2,
+        durationMinutes: 30,
+        rescheduleCount: 0,
+        domain: null,
+      });
+    }
+
+    type SortSpec = "asc" | "desc" | { sort: "asc" | "desc"; nulls?: "first" | "last" };
+
+    function compareField(aVal: unknown, bVal: unknown, spec: SortSpec): number {
+      const sort = typeof spec === "string" ? spec : spec.sort;
+      const nulls = typeof spec === "string" ? "last" : (spec.nulls ?? "last");
+      const aNull = aVal === null || aVal === undefined;
+      const bNull = bVal === null || bVal === undefined;
+      if (aNull !== bNull) {
+        if (nulls === "first") return aNull ? -1 : 1;
+        return aNull ? 1 : -1;
+      }
+      if (aNull && bNull) return 0;
+
+      const aNorm = aVal instanceof Date ? aVal.getTime() : aVal;
+      const bNorm = bVal instanceof Date ? bVal.getTime() : bVal;
+      let cmp = 0;
+      if (typeof aNorm === "number" && typeof bNorm === "number") {
+        cmp = aNorm - bNorm;
+      } else {
+        const aStr = String(aNorm);
+        const bStr = String(bNorm);
+        cmp = aStr < bStr ? -1 : aStr > bStr ? 1 : 0;
+      }
+      return sort === "asc" ? cmp : -cmp;
+    }
+
+    const fakeDb: NextTaskDbClient = {
+      item: {
+        findMany: async ({ orderBy, take }) => {
+          const rows = [...tableRows];
+          if (orderBy && orderBy.length > 0) {
+            rows.sort((a, b) => {
+              const aFields: Record<string, unknown> = { ...a };
+              const bFields: Record<string, unknown> = { ...b };
+              for (const clause of orderBy) {
+                for (const [field, spec] of Object.entries(clause) as Array<
+                  [string, SortSpec | undefined]
+                >) {
+                  if (!spec) continue;
+                  const cmp = compareField(aFields[field], bFields[field], spec);
+                  if (cmp !== 0) return cmp;
+                }
+              }
+              return 0;
+            });
+          }
+          return rows.slice(0, take);
+        },
+      },
+    };
+
+    const result = await loadNextTaskCandidates(fakeDb, { now, timezone });
+    expect(result.candidates).toHaveLength(100);
+    expect(result.candidates.some((c) => c.id === "due-today-late-row")).toBe(true);
+
+    const picked = pickMainAndLight(result.candidates, {
+      todayStart: result.todayStart,
+      todayEnd: result.todayEnd,
+    });
+    expect(picked.main?.id).toBe("due-today-late-row");
   });
 });

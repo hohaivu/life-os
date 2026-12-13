@@ -48,11 +48,17 @@ export interface NextTaskDbRow {
   domain: { key: string } | null;
 }
 
+export type NextTaskOrderByClause =
+  | { dueDate: { sort: "asc" | "desc"; nulls: "first" | "last" } }
+  | { priority: "asc" | "desc" }
+  | { id: "asc" | "desc" };
+
 export interface NextTaskDbClient {
   item: {
     findMany(args: {
       where: { type: "task"; status: "active" };
       select: typeof NEXT_TASK_SELECT;
+      orderBy: NextTaskOrderByClause[];
       take: number;
     }): Promise<NextTaskDbRow[]>;
   };
@@ -163,6 +169,7 @@ export async function loadNextTaskCandidates(
   const rows = await dbClient.item.findMany({
     where: { type: "task", status: "active" },
     select: NEXT_TASK_SELECT,
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
     take: 100,
   });
 
