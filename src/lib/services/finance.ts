@@ -15,6 +15,8 @@ import {
   normalizeMonthlyEquivalent,
   resolveFinanceCurrency,
   roundCurrency,
+  sumExpenseByCategory,
+  budgetBalance,
   toFinanceNumber,
   type FinanceNumericInput,
 } from "@/lib/finance-commitments";
@@ -72,23 +74,6 @@ export function sumIncomeExpense(
   const income = roundCurrency(rawIncome);
   const expense = roundCurrency(rawExpense);
   return { income, expense, net: roundCurrency(income - expense) };
-}
-
-/** Expense totals keyed by normalized category; the one spent rule budgets and fund rollover share. */
-export function sumExpenseByCategory(
-  transactions: ReadonlyArray<{ kind: string; amount: FinanceNumericInput; category: string }>,
-): Map<string, number> {
-  const spent = new Map<string, number>();
-  for (const tx of transactions) {
-    if (tx.kind !== "expense") continue;
-    const key = normalizeFinanceCategory(tx.category);
-    spent.set(key, roundCurrency((spent.get(key) ?? 0) + toFinanceNumber(tx.amount)));
-  }
-  return spent;
-}
-
-export function budgetSpent(spentByCategory: Map<string, number>, category: string): number {
-  return spentByCategory.get(normalizeFinanceCategory(category)) ?? 0;
 }
 
 export type FinanceTransactionLike = {
@@ -529,22 +514,13 @@ export function computeMonthlySummary(params: {
   const budgets: FinanceBudgetItem[] = params.budgets
     .filter((b) => b.month === month)
     .map((b) => {
-      const limitAmount = toFinanceNumber(b.limitAmount);
-      const carryoverAmount = toFinanceNumber(b.carryoverAmount ?? 0);
-      const available = roundCurrency(limitAmount + carryoverAmount);
-      const spent = budgetSpent(spentByCategory, b.category);
-      const remaining = roundCurrency(available - spent);
-      const percent = available > 0 ? Math.round((spent / available) * 100) : 0;
+      const balance = budgetBalance(b, spentByCategory);
       return {
         id: b.id,
         category: b.category,
         envelopeType: b.envelopeType ?? "category",
-        limitAmount,
-        carryoverAmount,
-        available,
-        spent,
-        remaining,
-        percent,
+        ...balance,
+        percent: balance.available > 0 ? Math.round((balance.spent / balance.available) * 100) : 0,
       };
     });
 

@@ -1,20 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { computeFundCarryover, rollOverFinanceFunds } from "@/lib/services/finance-funds";
-
-describe("computeFundCarryover", () => {
-  it("carries limit + carryover − spent, negative when overspent, rounded to 2 decimals", () => {
-    expect(
-      computeFundCarryover({ limitAmount: 1_000_000, carryoverAmount: 0, spent: 300_000 }),
-    ).toBe(700_000);
-    expect(
-      computeFundCarryover({ limitAmount: 1_000_000, carryoverAmount: 0, spent: 1_000_000 }),
-    ).toBe(0);
-    expect(computeFundCarryover({ limitAmount: 100, carryoverAmount: -50, spent: 120 })).toBe(-70);
-    expect(
-      computeFundCarryover({ limitAmount: "10.10", carryoverAmount: "0.20", spent: 0.1 }),
-    ).toBe(10.2);
-  });
-});
+import { rollOverFinanceFunds } from "@/lib/services/finance-funds";
 
 type BudgetRow = {
   id: string;

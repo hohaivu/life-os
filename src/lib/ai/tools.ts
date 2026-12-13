@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { normalizeFinanceCategory } from "@/lib/finance-commitments";
+import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -160,20 +160,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         let totalIncome = 0;
         let totalExpense = 0;
         let totalSaving = 0;
-        const expenseByCategoryMap = new Map<string, number>();
+        const expenseByCategoryMap = sumExpenseByCategory(monthTransactions);
 
         for (const tx of monthTransactions) {
           const amt = Number(tx.amount);
           if (tx.kind === "income") totalIncome += amt;
           else if (tx.kind === "saving") totalSaving += amt;
-          else if (tx.kind === "expense") {
-            totalExpense += amt;
-            const categoryKey = normalizeFinanceCategory(tx.category);
-            expenseByCategoryMap.set(
-              categoryKey,
-              (expenseByCategoryMap.get(categoryKey) ?? 0) + amt,
-            );
-          }
+          else if (tx.kind === "expense") totalExpense += amt;
         }
 
         return {
@@ -240,20 +233,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             totalExpense,
             totalSaving,
             expenseByCategory: Object.fromEntries(expenseByCategoryMap),
-            budgets: monthBudgets.map((b) => {
-              const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
-              const available = Number(b.limitAmount) + Number(b.carryoverAmount);
-              return {
-                category: b.category,
-                envelopeType: b.envelopeType,
-                limitAmount: Number(b.limitAmount),
-                carryoverAmount: Number(b.carryoverAmount),
-                available,
-                spent,
-                remaining: available - spent,
-                currency: b.currency,
-              };
-            }),
+            budgets: monthBudgets.map((b) => ({
+              category: b.category,
+              envelopeType: b.envelopeType,
+              ...budgetBalance(b, expenseByCategoryMap),
+              currency: b.currency,
+            })),
           },
           memories: memories.map((m) => ({
             category: m.category,

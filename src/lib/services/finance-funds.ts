@@ -1,22 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { formatMonthKeyInTimezone, getMonthBoundsInTimezone } from "@/lib/ai/timezone";
-import {
-  roundCurrency,
-  toFinanceNumber,
-  type FinanceNumericInput,
-} from "@/lib/finance-commitments";
-import { budgetSpent, sumExpenseByCategory } from "@/lib/services/finance";
-
-/** Fund balance left at month end; negative when overspent, and it carries as-is. */
-export function computeFundCarryover(params: {
-  limitAmount: FinanceNumericInput;
-  carryoverAmount: FinanceNumericInput;
-  spent: number;
-}): number {
-  return roundCurrency(
-    toFinanceNumber(params.limitAmount) + toFinanceNumber(params.carryoverAmount) - params.spent,
-  );
-}
+import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
 
 function previousMonthKey(monthKey: string): string {
   const [year, month] = monthKey.split("-").map(Number);
@@ -54,11 +38,8 @@ export async function rollOverFinanceFunds(
       limitAmount: fund.limitAmount,
       currency: fund.currency,
       envelopeType: fund.envelopeType,
-      carryoverAmount: computeFundCarryover({
-        limitAmount: fund.limitAmount,
-        carryoverAmount: fund.carryoverAmount,
-        spent: budgetSpent(spentByCategory, fund.category),
-      }),
+      // Negative when overspent; it carries as-is.
+      carryoverAmount: budgetBalance(fund, spentByCategory).remaining,
     })),
     skipDuplicates: true,
   });
