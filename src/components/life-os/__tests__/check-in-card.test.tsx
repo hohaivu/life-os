@@ -49,7 +49,9 @@ describe("CheckInCard", () => {
   it("sends the selected mood with the energy tap", async () => {
     render(<CheckInCard />);
     fireEvent.click(screen.getByRole("button", { name: "Mood +1" }));
-    expect(screen.getByRole("button", { name: "Mood +1" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Mood +1" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Energy Strong" }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ energy: 3, valence: 1 }));

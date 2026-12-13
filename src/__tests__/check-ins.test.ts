@@ -84,12 +84,15 @@ describe("check-ins", () => {
     expect(mockDb.checkIn.create).toHaveBeenLastCalledWith({ data: { energy: 3, valence: -2 } });
   });
 
-  it.each([{ energy: 0 }, { energy: 4 }, { energy: 1.5 }, { energy: 2, valence: 3 }, { valence: 1 }])(
-    "POST rejects %j with 400 and writes no row",
-    async (body) => {
-      const res = await post(body);
-      expect(res.status).toBe(400);
-      expect(mockDb.checkIn.create).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    { energy: 0 },
+    { energy: 4 },
+    { energy: 1.5 },
+    { energy: 2, valence: 3 },
+    { valence: 1 },
+  ])("POST rejects %j with 400 and writes no row", async (body) => {
+    const res = await post(body);
+    expect(res.status).toBe(400);
+    expect(mockDb.checkIn.create).not.toHaveBeenCalled();
+  });
 });

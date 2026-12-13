@@ -89,7 +89,9 @@ export function CheckInCard() {
             onClick={() => setValence(valence === m.value ? null : m.value)}
             className={cn(
               "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 transition-all",
-              valence === m.value ? "bg-violet-500/15 ring-1 ring-violet-500/40" : "hover:bg-muted/50",
+              valence === m.value
+                ? "bg-violet-500/15 ring-1 ring-violet-500/40"
+                : "hover:bg-muted/50",
             )}
           >
             <Icon name={m.icon} className="h-5 w-5" />
@@ -117,7 +119,9 @@ export function CheckInCard() {
             onClick={() => void save(e.value)}
             className={cn(
               "flex-1 rounded-md py-1.5 text-[10px] font-medium transition-all disabled:opacity-50",
-              saving === e.value ? "text-white" : "bg-muted/50 text-muted-foreground hover:bg-muted",
+              saving === e.value
+                ? "text-white"
+                : "bg-muted/50 text-muted-foreground hover:bg-muted",
             )}
             style={saving === e.value ? { background: e.color } : {}}
           >
