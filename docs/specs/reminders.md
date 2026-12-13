@@ -73,7 +73,7 @@ When the gate allows the briefing and the route takes the `morning` lock:
 
 1. The job selects up to 20 unsent reminders with `remindAt` before the start of the next local day. The earliest reminder comes first. Reason: not stated in the code. A fixed 24-hour span selects the wrong hour on a DST day.
 2. The job adds a `⏰ Nhắc hôm nay:` section after the today-tasks section. Reason: not stated in the code.
-3. The job posts the digest to Slack.
+3. The job posts the digest to the #today channel (see `docs/specs/slack.md`).
 4. The job marks the selected reminders as sent only when Slack returns `ok`. Reason: not stated in the code. An unsent row stays eligible for a later digest.
 
 The reminder lines go into one or more Slack `section` blocks. Each block has at most 2,800 characters. The header appears in the first block only. Reason: not stated in the code. A line longer than 2,800 characters ends with `…`.
@@ -93,7 +93,7 @@ Each reminder line uses these rules:
 The `reminders` job runs at `/api/cron/reminders`. No schedule calls it, and `vercel.json` lists only the `morning` job.
 
 1. The job selects up to 20 unsent reminders due now.
-2. The job posts `⏰ Nhắc nhẹ: *<title>*` to Slack for each reminder.
+2. The job posts `⏰ Nhắc nhẹ: *<title>*` to the #today channel (see `docs/specs/slack.md`) for each reminder.
 3. The job marks each reminder sent only when Slack returns `ok`.
 
 - The `reminders` job belongs to notification group `consequence`. The policy gate never holds it, so it always sends when Slack is configured. Reason: see `docs/specs/notifications.md`.
