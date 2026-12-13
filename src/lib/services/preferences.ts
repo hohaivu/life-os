@@ -23,6 +23,7 @@ export interface StoredPreferences {
   paydayDayOfMonth: number | null;
   essentialsPerDay: number;
   minimumBuffer: number;
+  bedtime: string | null;
 }
 
 export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
@@ -39,6 +40,7 @@ export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
   paydayDayOfMonth: null,
   essentialsPerDay: 0,
   minimumBuffer: 0,
+  bedtime: null,
 };
 
 /**

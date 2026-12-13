@@ -15,6 +15,7 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { McpSettingsCard } from "../mcp-settings-card";
+import { BedtimeSetting } from "../bedtime-setting";
 import { NotificationSettingsCard } from "../notification-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -736,6 +737,7 @@ export function SettingsView() {
               </Select>
             </div>
           </div>
+          <BedtimeSetting />
           <NotificationSettingsCard />
         </div>
       </SectionCard>

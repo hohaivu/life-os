@@ -6,7 +6,8 @@ import { buildUserContent } from "./media-input";
 import type { LoggedTransaction } from "./finance-transaction-tools";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
-import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
+import { getSleepPhase, type SleepPhase } from "@/lib/sleep";
+import { formatDateKeyInTimezone, formatTimeInTimezone, getEffectiveTimezone } from "./timezone";
 
 import type { AgentToolCall } from "@/types/life-os";
 
@@ -30,6 +31,9 @@ export interface RunManagerAgentOutput {
 function buildSystemPrompt(opts: {
   today: string;
   timezone: string;
+  localTime: string;
+  bedtime: string | null;
+  sleepPhase: SleepPhase | null;
   currency: "VND" | "USD";
   memories: { category: string; key: string; value: string }[];
   channelNote?: string;
@@ -43,7 +47,8 @@ function buildSystemPrompt(opts: {
 
 Bối cảnh hiện tại:
 - Ngày hôm nay: ${opts.today} (Timezone: ${opts.timezone})
-- Tiền tệ mặc định: ${opts.currency}
+- Giờ hiện tại: ${opts.localTime}
+${opts.bedtime ? `- Giờ đi ngủ: ${opts.bedtime} (giai đoạn: ${opts.sleepPhase})\n` : ""}- Tiền tệ mặc định: ${opts.currency}
 - 4 Lĩnh vực chuẩn (Domains): \`life\` (Cuộc sống), \`work\` (Công việc), \`growth\` (Phát triển bản thân), \`finance\` (Tài chính).
 
 Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật thấp:
@@ -64,6 +69,7 @@ Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật t
 12. **Hạn thật và lời hứa**: Luôn nêu hạn thật và người đã hứa khi nhắc tới việc đó. Không bao giờ tự dời/cất việc có hạn thật hoặc đã hứa với người khác: hỏi trước, hoặc dùng \`proposeGuiltFreeReschedule\`.
 13. **Trạng thái cam kết khi ghi nhanh**: Ghi nhanh mặc định là \`idea\`; chỉ đặt \`commit\` khi người dùng nói rõ sẽ làm.
 14. **Trả lời ngắn gọn, rõ ràng, có cấu trúc dễ đọc** trên cả Web và Slack.
+15. **Bảo vệ giấc ngủ** (chỉ khi có Giờ đi ngủ): giai đoạn \`windDown\` → việc mới ghi vào inbox dạng idea, không thêm việc vào sáng mai ngoài tối đa 1 việc nhẹ, không gợi ý bắt đầu việc nặng, kết thúc nhẹ nhàng, không giảng giải; giai đoạn \`caffeineLate\` → nếu người dùng nhắc cà phê/trà, nhắc nhẹ 1 lần rằng caffeine lúc này có thể làm khó ngủ. Không chấm điểm hay hỏi về giấc ngủ.
 ${opts.channelNote ? `\n${opts.channelNote}\n` : ""}
 Ghi nhớ dài hạn về người dùng (UserMemory):
 ${memorySection}`;
@@ -179,7 +185,10 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
   ]);
 
   const timezone = getEffectiveTimezone(prefs.timezone);
-  const today = formatDateKeyInTimezone(new Date(), timezone);
+  const now = new Date();
+  const today = formatDateKeyInTimezone(now, timezone);
+  const localTime = formatTimeInTimezone(now, timezone);
+  const sleepPhase = getSleepPhase(prefs.bedtime, now, timezone);
   const defaultCurrency = prefs.currency === "USD" ? "USD" : "VND";
 
   const resolved = await resolveLanguageModel(userId);
@@ -231,6 +240,9 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
     system: buildSystemPrompt({
       today,
       timezone,
+      localTime,
+      bedtime: prefs.bedtime || null,
+      sleepPhase,
       currency: defaultCurrency,
       memories,
       channelNote,
