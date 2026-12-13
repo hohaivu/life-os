@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { bad, ok } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { ok } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { loadUserTimezone } from "@/lib/services/life";
@@ -24,10 +24,7 @@ export const Route = createFileRoute("/api/next-task")({
   server: {
     handlers: {
       // GET /api/next-task — deterministic one main + at most one light task
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ auth }) => {
         const timezone = await loadUserTimezone(auth.userId);
         const { candidates, todayStart, todayEnd } = await loadNextTaskCandidates(db, {
           now: new Date(),
@@ -40,7 +37,7 @@ export const Route = createFileRoute("/api/next-task")({
           light: serializeNextTask(picked.light),
           intensity: picked.intensity,
         });
-      },
+      }),
     },
   },
 });

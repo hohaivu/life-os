@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { ok, bad, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { encryptSecret } from "@/lib/crypto";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
 import {
@@ -24,19 +24,13 @@ export const Route = createFileRoute("/api/preferences")({
   server: {
     handlers: {
       // GET /api/preferences
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ auth }) => {
         const prefs = await loadStoredPrefs(auth.userId);
         return ok(serializePreferences(prefs));
-      },
+      }),
 
       // PATCH /api/preferences
-      PATCH: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      PATCH: withApiAuth(async ({ request, auth }) => {
         const parsed = await parseValidatedBody(request, updatePreferencesSchema);
         if (!parsed.success) {
           return bad(parsed.error, 400);
@@ -55,19 +49,15 @@ export const Route = createFileRoute("/api/preferences")({
               ? resolveNotificationPrefs({ ...current.notifications, ...incomingNotifications })
               : current.notifications,
           };
-          if (incomingKey !== undefined) {
-            if (incomingKey === "") {
-              // Preserve existing saved API key when empty string is sent
-              next.aiApiKey = current.aiApiKey;
-            } else {
-              next.aiApiKey = encryptSecret(incomingKey);
-            }
+          // Preserve existing saved API key when empty string is sent
+          if (incomingKey) {
+            next.aiApiKey = encryptSecret(incomingKey);
           }
           return next;
         });
 
         return ok(serializePreferences(merged));
-      },
+      }),
     },
   },
 });

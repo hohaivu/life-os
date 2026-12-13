@@ -1,11 +1,17 @@
 import type { Prisma } from "@prisma/client";
 import { createFileRoute } from "@tanstack/react-router";
 import { bad, getSearchParams, ok, parseListMeta, parseMeta, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
-import { buildItemTagsCreate } from "@/lib/services/life";
+import { buildItemTagsCreate, ITEM_REST_INCLUDE } from "@/lib/services/life";
 import { createItemSchema, normalizeObligationFields } from "@/lib/validators";
+
+function parseCsvFilter(value: string | null): string | { in: string[] } | undefined {
+  if (!value) return undefined;
+  const parts = value.split(",");
+  return parts.length > 1 ? { in: parts } : value;
+}
 
 function buildItemOrderBy(
   field: string | null,
@@ -37,21 +43,16 @@ function buildItemOrderBy(
 export const Route = createFileRoute("/api/items/")({
   server: {
     handlers: {
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request }) => {
         const sp = getSearchParams(request);
         const where: Prisma.ItemWhereInput = {};
         const andClauses: Prisma.ItemWhereInput[] = [];
 
-        const type = sp.get("type");
-        if (type) where.type = type.split(",").length > 1 ? { in: type.split(",") } : type;
+        const type = parseCsvFilter(sp.get("type"));
+        if (type) where.type = type;
 
-        const status = sp.get("status");
-        if (status) {
-          where.status = status.split(",").length > 1 ? { in: status.split(",") } : status;
-        }
+        const status = parseCsvFilter(sp.get("status"));
+        if (status) where.status = status;
 
         const domain = sp.get("domain");
         if (domain) where.domainId = domain;
@@ -95,19 +96,12 @@ export const Route = createFileRoute("/api/items/")({
           where,
           orderBy: orderByInput,
           take: limit,
-          include: {
-            tags: { include: { tag: true } },
-            domain: true,
-            project: { select: { id: true, name: true, color: true } },
-          },
+          include: ITEM_REST_INCLUDE,
         });
 
         return ok({ items: parseListMeta(items) });
-      },
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      POST: withApiAuth(async ({ request }) => {
         const parsed = await parseValidatedBody(request, createItemSchema);
         if (!parsed.success) {
           return bad(parsed.error, 400);
@@ -155,15 +149,11 @@ export const Route = createFileRoute("/api/items/")({
             ...createData,
             ...(tagsCreate ? { tags: tagsCreate } : {}),
           },
-          include: {
-            tags: { include: { tag: true } },
-            domain: true,
-            project: { select: { id: true, name: true, color: true } },
-          },
+          include: ITEM_REST_INCLUDE,
         });
 
         return ok(parseMeta(item));
-      },
+      }),
     },
   },
 });

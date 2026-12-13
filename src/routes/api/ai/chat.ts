@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, getSearchParams, parseBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { ok, bad, getSearchParams, parseValidatedBody } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
 import { aiChatSchema } from "@/lib/validators";
 import { runManagerAgent } from "@/lib/ai/agent";
 import { AiConfigurationError } from "@/lib/ai/provider";
@@ -11,10 +11,7 @@ export const Route = createFileRoute("/api/ai/chat")({
   server: {
     handlers: {
       // GET /api/ai/chat?threadId=web-main
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request }) => {
         const threadId = getSearchParams(request).get("threadId")?.trim() || "web-main";
 
         const [recentDesc, pendingActions] = await Promise.all([
@@ -34,17 +31,13 @@ export const Route = createFileRoute("/api/ai/chat")({
           messages: recentDesc.slice().reverse(),
           pendingActions,
         });
-      },
+      }),
 
       // POST /api/ai/chat
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
-        const rawBody = await parseBody(request);
-        const parsed = aiChatSchema.safeParse(rawBody);
+      POST: withApiAuth(async ({ request, auth }) => {
+        const parsed = await parseValidatedBody(request, aiChatSchema, "Invalid chat payload");
         if (!parsed.success) {
-          return bad(parsed.error.issues[0]?.message || "Invalid chat payload", 400);
+          return bad(parsed.error, 400);
         }
 
         const threadId = parsed.data.threadId || "web-main";
@@ -69,7 +62,7 @@ export const Route = createFileRoute("/api/ai/chat")({
           const msg = err instanceof Error ? err.message : "AI agent error";
           return bad(msg, 500);
         }
-      },
+      }),
     },
   },
 });

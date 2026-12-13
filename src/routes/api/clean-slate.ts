@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { bad, ok, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import {
   applyCleanSlate,
@@ -15,20 +15,14 @@ export const Route = createFileRoute("/api/clean-slate")({
   server: {
     handlers: {
       // GET /api/clean-slate — read-only preview of Clean Slate candidates
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ auth }) => {
         const timezone = await loadUserTimezone(auth.userId);
         const preview = await getCleanSlatePreview(db, new Date(), timezone);
         return ok(preview);
-      },
+      }),
 
       // POST /api/clean-slate — apply, undo, or dismiss Clean Slate
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      POST: withApiAuth(async ({ request, auth }) => {
         const parsed = await parseValidatedBody(request, cleanSlateActionSchema);
         if (!parsed.success) {
           return bad(parsed.error, 400);
@@ -54,7 +48,7 @@ export const Route = createFileRoute("/api/clean-slate")({
           expireActions: body.expireActions,
         });
         return ok(result);
-      },
+      }),
     },
   },
 });

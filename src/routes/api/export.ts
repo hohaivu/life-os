@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { bad, getSearchParams, parseJsonObject, parseStringArray } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { toIsoOrNull, toUtcDateInput } from "@/lib/dates";
 import type { CsvExportType, FinanceMetadata } from "@/types/life-os";
 
@@ -41,17 +41,15 @@ function csvEscape(v: CsvCell, options?: CsvOptions): string {
   }
 
   let s = String(v);
-  if (options?.spreadsheetSafe) {
-    if (FORMULA_TRIGGER_RE.test(s)) {
-      s = `'${s}`;
-    }
-    if (s.includes(",") || s.includes('"') || s.includes("\n") || s.includes("\r")) {
-      return `"${s.replace(/"/g, '""')}"`;
-    }
-    return s;
+  if (options?.spreadsheetSafe && FORMULA_TRIGGER_RE.test(s)) {
+    s = `'${s}`;
   }
-
-  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
+  if (
+    s.includes(",") ||
+    s.includes('"') ||
+    s.includes("\n") ||
+    (options?.spreadsheetSafe && s.includes("\r"))
+  ) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
@@ -289,17 +287,14 @@ export const Route = createFileRoute("/api/export")({
   server: {
     handlers: {
       // GET /api/export?type=finance|reviews|items|transactions|accounts|budgets|memories|actions
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request }) => {
         const type = getSearchParams(request).get("type") || "finance";
         if (!isCsvExportType(type)) {
           return bad(UNKNOWN_EXPORT_TYPE_MSG);
         }
 
         return EXPORT_HANDLERS[type]();
-      },
+      }),
     },
   },
 });

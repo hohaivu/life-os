@@ -1,35 +1,26 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { ok, bad, parseValidatedBody, parseMeta, parseListMeta } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
+import { ITEM_REST_DOMAIN_PROJECT_INCLUDE, ITEM_REST_INCLUDE } from "@/lib/services/life";
 import { normalizeObligationFields, quickCaptureSchema } from "@/lib/validators";
 
 export const Route = createFileRoute("/api/inbox")({
   server: {
     handlers: {
       // GET /api/inbox — all items in inbox status
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async () => {
         const items = await db.item.findMany({
           where: { status: "inbox" },
           orderBy: { createdAt: "desc" },
-          include: {
-            tags: { include: { tag: true } },
-            domain: true,
-            project: { select: { id: true, name: true, color: true } },
-          },
+          include: ITEM_REST_INCLUDE,
         });
         return ok({ items: parseListMeta(items) });
-      },
+      }),
 
       // POST /api/inbox — quick capture. Minimal fields; defaults to inbox note/task.
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      POST: withApiAuth(async ({ request }) => {
         const parsed = await parseValidatedBody(request, quickCaptureSchema);
         if (!parsed.success) {
           return bad(parsed.error, 400);
@@ -78,10 +69,10 @@ export const Route = createFileRoute("/api/inbox")({
                 ? { metadata: norm.metadata }
                 : {}),
           },
-          include: { domain: true, project: { select: { id: true, name: true, color: true } } },
+          include: ITEM_REST_DOMAIN_PROJECT_INCLUDE,
         });
         return ok(parseMeta(item));
-      },
+      }),
     },
   },
 });

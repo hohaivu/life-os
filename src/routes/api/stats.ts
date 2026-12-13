@@ -1,18 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, parseJsonObject } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
-import { roundCurrency } from "@/lib/finance-commitments";
+import { ok, parseJsonObject } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
+import { sumIncomeExpense } from "@/lib/services/finance";
 import type { HabitMetadata } from "@/types/life-os";
 
 export const Route = createFileRoute("/api/stats")({
   server: {
     handlers: {
       // GET /api/stats — dashboard overview
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async () => {
         const now = new Date();
         const startOfToday = new Date(now);
         startOfToday.setHours(0, 0, 0, 0);
@@ -107,15 +104,7 @@ export const Route = createFileRoute("/api/stats")({
 
         const byType = itemsByType.map((g) => ({ type: g.type, count: g._count }));
 
-        let weekIncome = 0;
-        let weekExpense = 0;
-        for (const tx of weekTransactions) {
-          const amount = Number(tx.amount);
-          if (tx.kind === "income") weekIncome += amount;
-          else if (tx.kind === "expense") weekExpense += amount;
-        }
-        weekIncome = roundCurrency(weekIncome);
-        weekExpense = roundCurrency(weekExpense);
+        const { income: weekIncome, expense: weekExpense } = sumIncomeExpense(weekTransactions);
 
         return ok({
           inboxCount,
@@ -131,7 +120,7 @@ export const Route = createFileRoute("/api/stats")({
           reviewCount: reviews.length,
           week: { income: weekIncome, expense: weekExpense },
         });
-      },
+      }),
     },
   },
 });

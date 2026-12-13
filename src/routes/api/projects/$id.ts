@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseListMeta, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuthParams } from "@/lib/api-auth";
 import { db } from "@/lib/db";
-import { roundCurrency } from "@/lib/finance-commitments";
+import { sumIncomeExpense } from "@/lib/services/finance";
 import { updateProjectSchema } from "@/lib/validators";
 
 // GET /api/projects/[id] — unified dashboard
@@ -11,10 +11,7 @@ import { updateProjectSchema } from "@/lib/validators";
 export const Route = createFileRoute("/api/projects/$id")({
   server: {
     handlers: {
-      GET: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuthParams(async ({ params }) => {
         const { id } = params;
         const project = await db.project.findUnique({
           where: { id },
@@ -40,15 +37,7 @@ export const Route = createFileRoute("/api/projects/$id")({
         }
 
         const tasks = parsedItems.filter((i) => i.type === "task");
-        let income = 0;
-        let expense = 0;
-        for (const tx of projectTransactions) {
-          const amount = Number(tx.amount);
-          if (tx.kind === "income") income += amount;
-          else if (tx.kind === "expense") expense += amount;
-        }
-        income = roundCurrency(income);
-        expense = roundCurrency(expense);
+        const { income, expense, net } = sumIncomeExpense(projectTransactions);
 
         return ok({
           project,
@@ -60,14 +49,11 @@ export const Route = createFileRoute("/api/projects/$id")({
             tasksActive: tasks.filter((t) => t.status === "active").length,
             income,
             expense,
-            net: roundCurrency(income - expense),
+            net,
           },
         });
-      },
-      PATCH: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      PATCH: withApiAuthParams(async ({ request, params }) => {
         const { id } = params;
         const parsed = await parseValidatedBody(request, updateProjectSchema);
         if (!parsed.success) {
@@ -80,16 +66,13 @@ export const Route = createFileRoute("/api/projects/$id")({
           include: { domain: true },
         });
         return ok(project);
-      },
-      DELETE: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      DELETE: withApiAuthParams(async ({ params }) => {
         const { id } = params;
         await db.item.updateMany({ where: { projectId: id }, data: { projectId: null } });
         await db.project.delete({ where: { id } }).catch(() => {});
         return ok({ deleted: true });
-      },
+      }),
     },
   },
 });

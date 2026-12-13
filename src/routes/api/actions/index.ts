@@ -1,17 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, getSearchParams } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { ok, getSearchParams } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
 import { pendingActionListWhere } from "@/lib/services/pending-actions";
 
 export const Route = createFileRoute("/api/actions/")({
   server: {
     handlers: {
       // GET /api/actions?status=pending
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request }) => {
         const statusParam = getSearchParams(request).get("status")?.trim() || "pending";
 
         const actions = await db.pendingAction.findMany({
@@ -21,7 +18,7 @@ export const Route = createFileRoute("/api/actions/")({
         });
 
         return ok({ actions });
-      },
+      }),
     },
   },
 });
