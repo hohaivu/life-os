@@ -160,6 +160,7 @@ export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
             const nextPrefs = await updateStoredPrefs(undefined, (current) => ({
               ...current,
               ...parsed.data,
+              notifications: current.notifications,
             }));
 
             return {

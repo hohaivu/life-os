@@ -22,8 +22,7 @@ import {
   buildWeeklyReviewBlocks,
 } from "@/lib/slack/blocks";
 import { isSlackConfigured, postSlackMessage } from "@/lib/slack/client";
-
-const VALID_JOBS = new Set(["morning", "midday", "evening", "weekly", "reminders", "scheduler"]);
+import { isNotificationCronJob, JOB_GROUP, shouldSend } from "@/lib/notification-policy";
 
 function verifyCronSecret(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -90,7 +89,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     return bad("Unauthorized", 401);
   }
 
-  if (!VALID_JOBS.has(job)) {
+  if (job !== "scheduler" && !isNotificationCronJob(job)) {
     return notFound(`Unknown cron job: ${job}`);
   }
 
@@ -99,43 +98,51 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const currency = prefs.currency === "USD" ? "USD" : "VND";
   const now = new Date();
   const dateKey = buildDateKeyForJob(job, now, timezone);
+  const skipped = (reason: string, extra?: Record<string, unknown>) =>
+    ok({ ok: true, job, dateKey, skipped: true, reason, ...extra });
+
+  if (job === "scheduler") {
+    const acquired = await acquireNotificationLock("scheduler", dateKey, "system");
+    if (!acquired) {
+      return skipped("already_executed");
+    }
+    const schedulerResult = await runScheduler(db, now, timezone);
+    return ok({ ok: true, job, dateKey, scheduler: schedulerResult });
+  }
+
+  let morningScheduler: Awaited<ReturnType<typeof runScheduler>> | null = null;
+  if (job === "morning") {
+    // Run the daily scheduler before Slack/policy gates for single-cron deploys (vercel.json)
+    const schedulerAcquired = await acquireNotificationLock("scheduler", dateKey, "system");
+    if (schedulerAcquired) {
+      morningScheduler = await runScheduler(db, now, timezone);
+    }
+  }
+  const morningExtra = morningScheduler ? { scheduler: morningScheduler.summary } : undefined;
+
+  if (!isSlackConfigured()) {
+    return skipped("Slack is not configured", morningExtra);
+  }
+
+  if (isNotificationCronJob(job)) {
+    const gate = shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone);
+    if (!gate.send) {
+      return skipped(gate.reason, morningExtra);
+    }
+  }
+
+  const acquired = await acquireNotificationLock(job, dateKey, "slack");
+  if (!acquired) {
+    return skipped("already_executed", morningExtra);
+  }
+
   const {
     start: todayStart,
     end: todayEnd,
     dateKey: todayKey,
   } = getDayBoundsInTimezone(now, timezone);
 
-  const channel = job === "scheduler" ? "system" : "slack";
-
-  if (job !== "scheduler" && !isSlackConfigured()) {
-    return ok({
-      ok: true,
-      job,
-      dateKey,
-      skipped: true,
-      reason: "Slack is not configured",
-    });
-  }
-
-  const acquired = await acquireNotificationLock(job, dateKey, channel);
-  if (!acquired) {
-    return ok({
-      ok: true,
-      job,
-      dateKey,
-      skipped: true,
-      reason: "already_executed",
-    });
-  }
-
-  if (job === "scheduler") {
-    const schedulerResult = await runScheduler(db, now, timezone);
-    return ok({ ok: true, job, dateKey, scheduler: schedulerResult });
-  }
-
   if (job === "morning") {
-    // Also advance recurring items & 7d habit consistency for Vercel Hobby single-cron deployments
-    const scheduler = await runScheduler(db, now, timezone);
     const monthKey = formatMonthKeyInTimezone(now, timezone);
     const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
@@ -196,7 +203,13 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       blocks,
     });
 
-    return ok({ ok: true, job, dateKey, sent: Boolean(sent?.ok), scheduler: scheduler.summary });
+    return ok({
+      ok: true,
+      job,
+      dateKey,
+      sent: Boolean(sent?.ok),
+      ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
+    });
   }
 
   if (job === "midday") {

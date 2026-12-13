@@ -3,6 +3,7 @@ import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
+import { resolveNotificationPrefs } from "@/lib/notification-policy";
 import {
   loadStoredPrefs,
   updateStoredPrefs,
@@ -41,9 +42,19 @@ export const Route = createFileRoute("/api/preferences")({
           return bad(parsed.error, 400);
         }
 
-        const { aiApiKey: incomingKey, ...restData } = parsed.data;
+        const {
+          aiApiKey: incomingKey,
+          notifications: incomingNotifications,
+          ...restData
+        } = parsed.data;
         const merged = await updateStoredPrefs(auth.userId, (current) => {
-          const next = { ...current, ...restData };
+          const next: StoredPreferences = {
+            ...current,
+            ...restData,
+            notifications: incomingNotifications
+              ? resolveNotificationPrefs({ ...current.notifications, ...incomingNotifications })
+              : current.notifications,
+          };
           if (incomingKey !== undefined) {
             if (incomingKey === "") {
               // Preserve existing saved API key when empty string is sent

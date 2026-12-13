@@ -6,6 +6,8 @@ import { useLifeOS } from "@/store/life-os";
 import {
   applyHydratedPreferences,
   invalidateHabitDayQueries,
+  usePreferences,
+  useUpdatePreferences,
   useSlackStatus,
   useGoogleCalendarStatus,
   useSyncGoogleCalendar,
@@ -13,6 +15,7 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { McpSettingsCard } from "../mcp-settings-card";
+import { NotificationSettingsCard } from "../notification-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,7 +64,6 @@ const SUPPORTED_TIMEZONES: string[] =
     : [];
 import QRCode from "qrcode";
 import { useTheme } from "@/components/theme-provider";
-import { requestNotificationPermission, sendNotification } from "../notifications";
 import {
   Dialog,
   DialogContent,
@@ -85,8 +87,9 @@ export function SettingsView() {
   const { setView, timezone, setTimezone } = useLifeOS();
   const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
-  const [loading, setLoading] = useState(true);
-  const [prefs, setPrefs] = useState<PreferencesDTO | null>(null);
+  const [loading, setLoading] = useState(false);
+  const { data: prefs, isPending: isPrefsPending } = usePreferences();
+  const updatePreferences = useUpdatePreferences();
 
   const currentTimezone = prefs?.timezone || timezone;
   const timezoneOptions = useMemo(() => {
@@ -107,9 +110,11 @@ export function SettingsView() {
 
   // AI draft credentials/endpoint (explicit Save button, no per-keystroke PATCH)
   const [aiApiKeyDraft, setAiApiKeyDraft] = useState("");
-  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState("");
-  const [aiModelDraft, setAiModelDraft] = useState("");
+  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState<string | null>(null);
+  const [aiModelDraft, setAiModelDraft] = useState<string | null>(null);
   const [savingAi, setSavingAi] = useState(false);
+  const aiBaseUrlValue = aiBaseUrlDraft ?? prefs?.aiBaseUrl ?? "";
+  const aiModelValue = aiModelDraft ?? prefs?.aiModel ?? "";
 
   // QR login from settings
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -135,52 +140,47 @@ export function SettingsView() {
     fetch("/api/auth/session")
       .then((r) => r.json() as Promise<SessionResponse>)
       .then((d) => setEmail(d.email || ""));
-    fetch("/api/preferences")
-      .then((r) => r.json() as Promise<PreferencesDTO>)
-      .then((d) => {
-        setPrefs(d);
-        setAiBaseUrlDraft(d.aiBaseUrl || "");
-        setAiModelDraft(d.aiModel || "");
-        applyHydratedPreferences(d, queryClient);
-        setLoading(false);
-      });
     fetch("/api/auth/2fa-status")
       .then((r) => r.json() as Promise<TwoFAStatusResponse>)
       .then((d) => {
         setTwoFAEnabled(d.enabled);
         setName(d.name || "");
       });
-  }, [queryClient]);
+  }, []);
+
+  useEffect(() => {
+    if (prefs) {
+      applyHydratedPreferences(prefs, queryClient);
+    }
+  }, [prefs, queryClient]);
 
   async function saveAiSettings() {
     setSavingAi(true);
     try {
-      await updatePrefs({
+      const saved = await updatePrefs({
         ...(aiApiKeyDraft.trim() ? { aiApiKey: aiApiKeyDraft.trim() } : {}),
-        aiBaseUrl: aiBaseUrlDraft.trim(),
-        aiModel: aiModelDraft.trim(),
+        aiBaseUrl: aiBaseUrlValue.trim(),
+        aiModel: aiModelValue.trim(),
       });
-      setAiApiKeyDraft("");
+      if (saved) {
+        setAiApiKeyDraft("");
+        setAiBaseUrlDraft(null);
+        setAiModelDraft(null);
+      }
     } finally {
       setSavingAi(false);
     }
   }
 
   async function updatePrefs(patch: UpdatePreferencesInput): Promise<PreferencesDTO | null> {
-    const res = await fetch("/api/preferences", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: string };
-      notify.error(err.error || "Could not save settings");
+    try {
+      const updated = await updatePreferences.mutateAsync(patch);
+      notify.success("Settings saved");
+      return updated;
+    } catch (error) {
+      notify.error(getErrorMessage(error, "Failed to save settings"));
       return null;
     }
-    const data = (await res.json()) as PreferencesDTO;
-    setPrefs(data);
-    notify.success("Settings saved");
-    return data;
   }
 
   async function toggle2FA(enabled: boolean) {
@@ -307,7 +307,7 @@ export function SettingsView() {
     } else notify.error(data.error || "Seeding failed");
   }
 
-  if (loading)
+  if (loading || (isPrefsPending && !prefs))
     return (
       <div className="space-y-6" aria-busy="true" aria-label="Loading settings">
         <PageHeader
@@ -532,7 +532,7 @@ export function SettingsView() {
             title="Enable AI features"
             desc="Master toggle for all AI-powered features"
             checked={prefs?.aiEnabled ?? true}
-            onChange={(v) => updatePrefs({ aiEnabled: v })}
+            onChange={(v) => void updatePrefs({ aiEnabled: v })}
           />
 
           {prefs?.aiEnabled && (
@@ -543,7 +543,7 @@ export function SettingsView() {
                 title="Smart Inbox Processing"
                 desc="AI suggests type, domain & project for inbox items"
                 checked={prefs?.aiSmartInbox ?? true}
-                onChange={(v) => updatePrefs({ aiSmartInbox: v })}
+                onChange={(v) => void updatePrefs({ aiSmartInbox: v })}
               />
 
               <div>
@@ -553,7 +553,7 @@ export function SettingsView() {
                 <Select
                   value={prefs?.aiProvider || "z-ai-sdk"}
                   onValueChange={(v) => {
-                    if (isAiProvider(v)) updatePrefs({ aiProvider: v });
+                    if (isAiProvider(v)) void updatePrefs({ aiProvider: v });
                   }}
                 >
                   <SelectTrigger className="h-9">
@@ -619,7 +619,7 @@ export function SettingsView() {
                         Base URL
                       </Label>
                       <Input
-                        value={aiBaseUrlDraft}
+                        value={aiBaseUrlValue}
                         onChange={(e) => setAiBaseUrlDraft(e.target.value)}
                         placeholder="https://api.openai.com/v1"
                         className="h-9"
@@ -631,7 +631,7 @@ export function SettingsView() {
                       Model
                     </Label>
                     <Input
-                      value={aiModelDraft}
+                      value={aiModelValue}
                       onChange={(e) => setAiModelDraft(e.target.value)}
                       placeholder={
                         prefs?.aiProvider === "google"
@@ -700,7 +700,7 @@ export function SettingsView() {
                 onValueChange={(v) => {
                   const nextCurrency = v === "USD" ? "USD" : "VND";
                   useLifeOS.getState().setCurrency(nextCurrency);
-                  updatePrefs({ currency: nextCurrency });
+                  void updatePrefs({ currency: nextCurrency });
                 }}
               >
                 <SelectTrigger className="h-9">
@@ -738,30 +738,7 @@ export function SettingsView() {
               </Select>
             </div>
           </div>
-          <div className="flex items-center justify-between rounded-xl border border-border/40 p-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-                <Icon name="Bell" className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="text-sm font-medium">Browser notifications</p>
-                <p className="text-[11px] text-muted-foreground">Overdue & due task alerts</p>
-              </div>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const g = await requestNotificationPermission();
-                if (g) {
-                  notify.success("Notifications enabled");
-                  sendNotification("Life OS", "Enabled!");
-                } else notify.error("Permission denied");
-              }}
-            >
-              Enable
-            </Button>
-          </div>
+          <NotificationSettingsCard />
         </div>
       </SectionCard>
 

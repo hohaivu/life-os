@@ -12,6 +12,7 @@ import type {
 } from "@prisma/client";
 import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
+import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type { CommitmentState, FinanceAccountType } from "@/lib/validators";
@@ -349,6 +350,7 @@ export interface PreferencesDTO {
   aiModel: string;
   qrLoginEnabled: boolean;
   notificationsEnabled: boolean;
+  notifications: NotificationPrefs;
   currency: CurrencyCode;
   timezone: string;
   paydayDayOfMonth: number | null;

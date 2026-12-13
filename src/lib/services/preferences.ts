@@ -1,5 +1,10 @@
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  resolveNotificationPrefs,
+  type NotificationPrefs,
+} from "@/lib/notification-policy";
 import type { CurrencyCode, PreferencesDTO } from "@/types/life-os";
 
 export interface StoredPreferences {
@@ -11,6 +16,7 @@ export interface StoredPreferences {
   aiModel: string;
   qrLoginEnabled: boolean;
   notificationsEnabled: boolean;
+  notifications: NotificationPrefs;
   currency: CurrencyCode;
   timezone?: string;
   paydayDayOfMonth: number | null;
@@ -27,6 +33,7 @@ export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
   aiModel: "",
   qrLoginEnabled: true,
   notificationsEnabled: false,
+  notifications: DEFAULT_NOTIFICATION_PREFS,
   currency: "VND",
   paydayDayOfMonth: null,
   essentialsPerDay: 0,
@@ -50,7 +57,11 @@ export async function resolvePrefsUserId(userId?: string): Promise<string | null
 
 function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
   const saved = parseJsonObject<Partial<StoredPreferences>>(raw);
-  return saved ? { ...DEFAULT_STORED_PREFERENCES, ...saved } : { ...DEFAULT_STORED_PREFERENCES };
+  return {
+    ...DEFAULT_STORED_PREFERENCES,
+    ...saved,
+    notifications: resolveNotificationPrefs(saved?.notifications),
+  };
 }
 
 /**
@@ -59,7 +70,10 @@ function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
 export async function loadStoredPrefs(userId?: string): Promise<StoredPreferences> {
   const targetUserId = await resolvePrefsUserId(userId);
   if (!targetUserId) {
-    return { ...DEFAULT_STORED_PREFERENCES };
+    return {
+      ...DEFAULT_STORED_PREFERENCES,
+      notifications: resolveNotificationPrefs(null),
+    };
   }
 
   const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
+import { HHMM_REGEX } from "@/lib/notification-policy";
 
 const ITEM_TYPE_VALUES = [
   "task",
@@ -252,6 +253,18 @@ export const createReviewSchema = z.object({
 
 export const updateReviewSchema = createReviewSchema.partial();
 
+const hhmmSchema = z.string().regex(HHMM_REGEX, "Time must be in HH:mm format");
+
+export const updateNotificationPrefsSchema = z
+  .object({
+    voluntary: z.boolean(),
+    suggestion: z.boolean(),
+    info: z.boolean(),
+    quietMode: z.boolean(),
+    quietHours: z.object({ start: hhmmSchema, end: hhmmSchema }).nullable(),
+  })
+  .partial();
+
 export const updatePreferencesSchema = z.object({
   aiEnabled: z.boolean().optional(),
   aiSmartInbox: z.boolean().optional(),
@@ -263,6 +276,7 @@ export const updatePreferencesSchema = z.object({
   aiModel: z.string().optional(),
   qrLoginEnabled: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
+  notifications: updateNotificationPrefsSchema.optional(),
   currency: FINANCE_CURRENCY_ENUM.optional(),
   timezone: z.string().max(100).refine(isValidIanaTimezone, "Invalid timezone").optional(),
   paydayDayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
