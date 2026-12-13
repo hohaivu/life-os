@@ -11,6 +11,7 @@ import {
   getDayBoundsInTimezone,
   getEffectiveTimezone,
   getMonthBoundsInTimezone,
+  toStoredDateKey,
 } from "@/lib/ai/timezone";
 import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
 import {
@@ -183,7 +184,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       habits: habits.map((h) => ({
         id: h.id,
         title: h.title,
-        doneToday: h.habitLogs.some((l) => formatDateKeyInTimezone(l.date, timezone) === todayKey),
+        doneToday: h.habitLogs.some((l) => toStoredDateKey(l.date) === todayKey),
       })),
       cashflowNote,
       pendingActions: pendingActions.map((p) => ({ id: p.id, summary: p.summary })),
@@ -258,9 +259,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     ]);
 
     const habitsLeft = habits
-      .filter(
-        (h) => !h.habitLogs.some((l) => formatDateKeyInTimezone(l.date, timezone) === todayKey),
-      )
+      .filter((h) => !h.habitLogs.some((l) => toStoredDateKey(l.date) === todayKey))
       .map((h) => ({ id: h.id, title: h.title }));
 
     const todaySpent = Number(todaySpentAgg._sum.amount ?? 0);

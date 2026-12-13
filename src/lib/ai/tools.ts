@@ -9,6 +9,7 @@ import {
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
   requireCanonicalDomainId,
+  toggleHabitLogForDayKey,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM, FINANCE_CURRENCY_ENUM } from "@/lib/validators";
 import { buildFinanceTools } from "./finance-tools";
@@ -16,7 +17,6 @@ import { buildFinanceTransactionTools } from "./finance-transaction-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
 import {
-  dateKeyToStoredDate,
   formatMonthKeyInTimezone,
   getDayBoundsInTimezone,
   getLocalAnchorUtcDate,
@@ -386,26 +386,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const now = new Date();
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
-        const dayUtc = dateKeyToStoredDate(dateKey);
-        const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
 
-        const existing = await db.habitLog.findFirst({
-          where: {
-            itemId,
-            date: { gte: dayUtc, lt: nextDayUtc },
-          },
+        const { logged } = await toggleHabitLogForDayKey({
+          itemId,
+          dateKey,
+          value,
+          note,
         });
-
-        let logged: boolean;
-        if (existing) {
-          await db.habitLog.delete({ where: { id: existing.id } });
-          logged = false;
-        } else {
-          await db.habitLog.create({
-            data: { itemId, date: dayUtc, value: value ?? 1, note: note ?? null },
-          });
-          logged = true;
-        }
 
         const recentLogs = await db.habitLog.findMany({
           where: { itemId, date: { gte: sevenDayWindowStartUtc } },

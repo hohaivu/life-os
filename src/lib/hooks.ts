@@ -1,7 +1,10 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
+import { useLifeOS } from "@/store/life-os";
 import type {
   AgentMessageItem,
   AgentToolCall,
@@ -34,6 +37,7 @@ import type {
   PendingActionExecutionResult,
   PendingActionItem,
   PendingActionPayload,
+  PreferencesDTO,
   ProjectDetailResponse,
   ProjectDTO,
   ProjectWithStatsDTO,
@@ -355,7 +359,95 @@ export function useSearch(q: string) {
   });
 }
 
-// ── Habit logs ──
+// ── Habit logs & timezone day helpers ──
+export function invalidateHabitDayQueries(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: ["habitLogs"] });
+  void qc.invalidateQueries({ queryKey: ["items"] });
+  void qc.invalidateQueries({ queryKey: ["item"] });
+  void qc.invalidateQueries({ queryKey: qk.stats });
+}
+
+export function applyHydratedPreferences(
+  prefs: Partial<Pick<PreferencesDTO, "currency" | "timezone">>,
+  qc?: QueryClient,
+): boolean {
+  const state = useLifeOS.getState();
+  if (prefs.currency === "USD" || prefs.currency === "VND") {
+    state.setCurrency(prefs.currency);
+  }
+  const nextTimezone = typeof prefs.timezone === "string" ? prefs.timezone.trim() : "";
+  const timezoneChanged = Boolean(nextTimezone && nextTimezone !== state.timezone);
+  if (timezoneChanged) {
+    state.setTimezone(nextTimezone);
+    if (qc) {
+      invalidateHabitDayQueries(qc);
+    }
+  }
+  return timezoneChanged;
+}
+
+export function subscribeTodayKey(
+  timezone: string,
+  onDayChange: (nextKey: string) => void,
+): () => void {
+  let currentKey = formatDateKeyInTimezone(new Date(), timezone);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const checkAndReschedule = () => {
+    if (disposed) return;
+    const now = new Date();
+    const nextKey = formatDateKeyInTimezone(now, timezone);
+    if (nextKey !== currentKey) {
+      currentKey = nextKey;
+      onDayChange(nextKey);
+    }
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(checkAndReschedule, getMsUntilNextDayInTimezone(now, timezone));
+  };
+
+  timer = setTimeout(checkAndReschedule, getMsUntilNextDayInTimezone(new Date(), timezone));
+
+  const onVisibilityChange = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") {
+      checkAndReschedule();
+    }
+  };
+  const onFocus = () => {
+    checkAndReschedule();
+  };
+
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", onVisibilityChange);
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", onFocus);
+  }
+
+  return () => {
+    disposed = true;
+    if (timer) clearTimeout(timer);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("focus", onFocus);
+    }
+  };
+}
+
+export function useTodayKey(timezone: string): string {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) =>
+      subscribeTodayKey(timezone, () => {
+        onStoreChange();
+      }),
+    [timezone],
+  );
+  const getSnapshot = () => formatDateKeyInTimezone(new Date(), timezone);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 export function useHabitLogs(id: string | null) {
   return useQuery({
     queryKey: qk.habitLogs(id!),
@@ -364,14 +456,28 @@ export function useHabitLogs(id: string | null) {
   });
 }
 
+export function toggleHabitLog({
+  id,
+  date,
+  value,
+}: {
+  id: string;
+  date?: string;
+  value?: number;
+}): Promise<HabitToggleResponse> {
+  const body: { date?: string; value?: number } = {};
+  if (date !== undefined) body.date = date;
+  if (value !== undefined) body.value = value;
+  return jfetch<HabitToggleResponse>(`/api/items/${id}/habit-logs`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 export function useToggleHabit() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, date, value }: { id: string; date?: string; value?: number }) =>
-      jfetch<HabitToggleResponse>(`/api/items/${id}/habit-logs`, {
-        method: "POST",
-        body: JSON.stringify({ date, value }),
-      }),
+    mutationFn: toggleHabitLog,
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: qk.item(vars.id) });
       qc.invalidateQueries({ queryKey: qk.habitLogs(vars.id) });

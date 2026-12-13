@@ -1,6 +1,10 @@
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
+const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
 
 export function isValidIanaTimezone(timeZone: string): boolean {
+  if (!IANA_TIMEZONE_RE.test(timeZone)) {
+    return false;
+  }
   try {
     Intl.DateTimeFormat("en-US", { timeZone });
     return true;
@@ -99,6 +103,31 @@ export function getDayBoundsInTimezone(
   const start = new Date(approxMidnight.getTime() - offsetMs);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
   return { dateKey, start, end };
+}
+
+/**
+ * Milliseconds from `now` until the next local calendar day (`00:00`) in `timeZone`.
+ * Handles DST transitions including 23h/25h days and midnight spring-forward gaps.
+ */
+export function getMsUntilNextDayInTimezone(
+  now: Date = new Date(),
+  timeZone = getEffectiveTimezone(),
+): number {
+  const todayKey = formatDateKeyInTimezone(now, timeZone);
+  const nextUtc = dateKeyToStoredDate(todayKey);
+  nextUtc.setUTCDate(nextUtc.getUTCDate() + 1);
+
+  const offset1 = getTimezoneOffsetMs(nextUtc, timeZone);
+  const firstCandidate = nextUtc.getTime() - offset1;
+  const offset2 = getTimezoneOffsetMs(new Date(firstCandidate), timeZone);
+  let nextMidnightMs = offset2 !== offset1 ? nextUtc.getTime() - offset2 : firstCandidate;
+
+  if (formatDateKeyInTimezone(new Date(nextMidnightMs), timeZone) === todayKey) {
+    nextMidnightMs = firstCandidate;
+  }
+
+  const delay = nextMidnightMs - now.getTime();
+  return delay > 0 ? delay : 1000;
 }
 
 interface LocalDateTimeParts {

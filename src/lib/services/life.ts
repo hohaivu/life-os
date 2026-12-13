@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { parseItemMetadata } from "@/lib/api";
-import { getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
@@ -511,6 +511,39 @@ export function serializeHabit(
       note: l.note ?? null,
     })),
   };
+}
+
+/**
+ * Toggle a habit log using one half-open UTC day range `[dayUtc, nextDayUtc)`.
+ * Shared by Web POST and AI `toggleHabit` so legacy non-midnight or duplicated rows
+ * for a recognized day key are cleared cleanly on uncheck, while new writes use UTC midnight.
+ */
+export async function toggleHabitLogForDayKey(input: {
+  itemId: string;
+  dateKey: string;
+  value?: number;
+  note?: string | null;
+}) {
+  const dayUtc = dateKeyToStoredDate(input.dateKey);
+  const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
+  const deleted = await db.habitLog.deleteMany({
+    where: {
+      itemId: input.itemId,
+      date: { gte: dayUtc, lt: nextDayUtc },
+    },
+  });
+  if (deleted.count > 0) {
+    return { logged: false as const };
+  }
+  const log = await db.habitLog.create({
+    data: {
+      itemId: input.itemId,
+      date: dayUtc,
+      value: input.value ?? 1,
+      note: input.note ?? null,
+    },
+  });
+  return { logged: true as const, log };
 }
 
 export function serializeJournal(item: LifeItemLike, opts: { includeContent?: boolean } = {}) {

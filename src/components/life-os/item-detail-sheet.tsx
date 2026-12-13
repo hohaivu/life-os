@@ -20,13 +20,14 @@ import {
   useDeleteLink,
   useItems,
   useToggleHabit,
+  useTodayKey,
 } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ITEM_TYPE_MAP, DOMAIN_MAP, PRIORITY_META, STATUS_META } from "@/lib/constants";
 import type { HabitLogDTO, ItemDetailDTO, ItemMetadata, ItemStatus } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate, dateColor } from "@/lib/dates";
-import { dateKeyToStoredDate, formatDateKeyInTimezone, toStoredDateKey } from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { notify } from "@/lib/toast";
 import ReactMarkdown from "react-markdown";
 import {
@@ -1130,7 +1131,7 @@ const UTC_DAY_LABEL_FORMATTER = new Intl.DateTimeFormat("en-US", {
 function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
   const { timezone } = useLifeOS();
   const toggle = useToggleHabit();
-  const todayKey = formatDateKeyInTimezone(new Date(), timezone);
+  const todayKey = useTodayKey(timezone);
   const anchorUtc = dateKeyToStoredDate(todayKey);
 
   const logSet = new Set<string>();
@@ -1165,7 +1166,8 @@ function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
         <Button
           size="sm"
           variant={doneToday ? "secondary" : "default"}
-          onClick={() => toggle.mutate({ id: itemId, date: todayKey })}
+          disabled={toggle.isPending}
+          onClick={() => toggle.mutate({ id: itemId })}
           className="gap-1.5"
           style={!doneToday ? { background: accentColor } : {}}
         >

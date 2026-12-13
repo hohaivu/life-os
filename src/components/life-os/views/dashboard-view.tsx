@@ -8,6 +8,7 @@ import {
   useProjects,
   useReviews,
   useToggleHabit,
+  useTodayKey,
   useHabitLogs,
   useTriggerAiProposal,
   useUpdateItem,
@@ -23,7 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { smartDate } from "@/lib/dates";
-import { formatDateKeyInTimezone, toStoredDateKey } from "@/lib/ai/timezone";
+import { toStoredDateKey } from "@/lib/ai/timezone";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ function DashboardHabitRow({
   function handleToggle(e: React.MouseEvent) {
     e.stopPropagation();
     toggleHabit.mutate(
-      { id: habit.id, date: todayKey },
+      { id: habit.id },
       {
         onSuccess: (res: HabitToggleResponse) => {
           notify.success(res?.logged ? `Checked off: ${habit.title}` : `Unchecked: ${habit.title}`);
@@ -131,7 +132,7 @@ export function DashboardView() {
     59,
     999,
   );
-  const todayKey = formatDateKeyInTimezone(today, timezone);
+  const todayKey = useTodayKey(timezone);
   const currentMonth = format(today, "yyyy-MM");
 
   const { data: stats, isLoading } = useStats();

@@ -4,7 +4,8 @@ import { useState, useEffect, useMemo } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS } from "@/store/life-os";
 import {
-  qk,
+  applyHydratedPreferences,
+  invalidateHabitDayQueries,
   useSlackStatus,
   useGoogleCalendarStatus,
   useSyncGoogleCalendar,
@@ -139,12 +140,7 @@ export function SettingsView() {
         setPrefs(d);
         setAiBaseUrlDraft(d.aiBaseUrl || "");
         setAiModelDraft(d.aiModel || "");
-        if (d.currency === "USD" || d.currency === "VND") {
-          useLifeOS.getState().setCurrency(d.currency);
-        }
-        if (typeof d.timezone === "string" && d.timezone.trim()) {
-          useLifeOS.getState().setTimezone(d.timezone);
-        }
+        applyHydratedPreferences(d, queryClient);
         setLoading(false);
       });
     fetch("/api/auth/2fa-status")
@@ -153,7 +149,7 @@ export function SettingsView() {
         setTwoFAEnabled(d.enabled);
         setName(d.name || "");
       });
-  }, []);
+  }, [queryClient]);
 
   async function saveAiSettings() {
     setSavingAi(true);
@@ -725,10 +721,7 @@ export function SettingsView() {
                   const updated = await updatePrefs({ timezone: v });
                   if (!updated) return;
                   setTimezone(updated.timezone || v);
-                  void queryClient.invalidateQueries({ queryKey: ["habitLogs"] });
-                  void queryClient.invalidateQueries({ queryKey: ["items"] });
-                  void queryClient.invalidateQueries({ queryKey: ["item"] });
-                  void queryClient.invalidateQueries({ queryKey: qk.stats });
+                  invalidateHabitDayQueries(queryClient);
                 }}
               >
                 <SelectTrigger className="h-9">

@@ -36,6 +36,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
       findMany: vi.fn(),
       create: vi.fn(),
       delete: vi.fn(),
+      deleteMany: vi.fn(),
     },
   },
   mockRequireAuth: vi.fn(),
@@ -182,6 +183,21 @@ describe("Habit logs & preferences routes", () => {
       const [removed] = habitLogs.splice(idx, 1);
       return removed;
     });
+
+    mockDb.habitLog.deleteMany.mockImplementation(
+      async ({ where }: { where: { itemId: string; date?: { gte?: Date; lt?: Date } } }) => {
+        let count = 0;
+        for (let i = habitLogs.length - 1; i >= 0; i--) {
+          const log = habitLogs[i]!;
+          if (log.itemId !== where.itemId) continue;
+          if (where.date?.gte && log.date < where.date.gte) continue;
+          if (where.date?.lt && log.date >= where.date.lt) continue;
+          habitLogs.splice(i, 1);
+          count++;
+        }
+        return { count };
+      },
+    );
   });
 
   afterEach(() => {
@@ -299,6 +315,148 @@ describe("Habit logs & preferences routes", () => {
     expect(habitLogs).toHaveLength(1);
   });
 
+  it("toggles legacy non-midnight and duplicated rows for the recognized UTC day key", async () => {
+    const { get, post } = getHabitLogsHandlers();
+
+    // Unmigrated non-midnight row (old Web route on UTC+7 server) + adjacent day rows + another habit
+    habitLogs.push(
+      {
+        id: "hlog-prev",
+        itemId: "hab-legacy",
+        date: new Date("2026-06-30T23:59:59.999Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-06-30T23:59:59.999Z"),
+      },
+      {
+        id: "hlog-legacy-1",
+        itemId: "hab-legacy",
+        date: new Date("2026-07-01T17:00:00.000Z"),
+        value: 1,
+        note: "legacy",
+        createdAt: new Date("2026-07-01T17:00:00.000Z"),
+      },
+      {
+        id: "hlog-next",
+        itemId: "hab-legacy",
+        date: new Date("2026-07-02T00:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-02T00:00:00.000Z"),
+      },
+      {
+        id: "hlog-other",
+        itemId: "hab-other",
+        date: new Date("2026-07-01T17:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-01T17:00:00.000Z"),
+      },
+    );
+
+    // Reads leave legacy timestamps untouched
+    const getRes = await get({
+      request: jsonRequest("http://localhost/api/items/hab-legacy/habit-logs", "GET"),
+      params: { id: "hab-legacy" },
+    });
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as { logs: Array<{ date: string }> };
+    expect(getBody.logs.map((l) => l.date)).toContain("2026-07-01T17:00:00.000Z");
+
+    // Web POST for 2026-07-01 unchecks the legacy row and preserves adjacent days & other habits
+    const uncheckRes = await post({
+      request: jsonRequest("http://localhost/api/items/hab-legacy/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-legacy" },
+    });
+    expect(uncheckRes.status).toBe(200);
+    expect(await uncheckRes.json()).toEqual({ logged: false });
+    expect(habitLogs.map((l) => l.id)).toEqual(["hlog-prev", "hlog-next", "hlog-other"]);
+
+    // Re-checking writes the canonical UTC-midnight row
+    const recheckRes = await post({
+      request: jsonRequest("http://localhost/api/items/hab-legacy/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-legacy" },
+    });
+    expect(recheckRes.status).toBe(200);
+    const recheckBody = (await recheckRes.json()) as { logged: boolean; log: { date: string } };
+    expect(recheckBody.logged).toBe(true);
+    expect(recheckBody.log.date).toBe("2026-07-01T00:00:00.000Z");
+
+    // Already-duplicated key (both canonical UTC midnight and legacy non-midnight row):
+    // single Web toggle removes both rows
+    habitLogs.push(
+      {
+        id: "hlog-dup-web-1",
+        itemId: "hab-dup-web",
+        date: new Date("2026-07-01T00:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-01T00:00:00.000Z"),
+      },
+      {
+        id: "hlog-dup-web-2",
+        itemId: "hab-dup-web",
+        date: new Date("2026-07-01T17:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-01T17:00:00.000Z"),
+      },
+    );
+    const dupWebRes = await post({
+      request: jsonRequest("http://localhost/api/items/hab-dup-web/habit-logs", "POST", {
+        date: "2026-07-01",
+      }),
+      params: { id: "hab-dup-web" },
+    });
+    expect(dupWebRes.status).toBe(200);
+    expect(await dupWebRes.json()).toEqual({ logged: false });
+    expect(habitLogs.filter((l) => l.itemId === "hab-dup-web")).toHaveLength(0);
+
+    // Single AI toggleHabit also removes all rows for an already-duplicated key
+    habitLogs.push(
+      {
+        id: "hlog-dup-ai-1",
+        itemId: "hab-dup-ai",
+        date: new Date("2026-07-01T00:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-01T00:00:00.000Z"),
+      },
+      {
+        id: "hlog-dup-ai-2",
+        itemId: "hab-dup-ai",
+        date: new Date("2026-07-01T17:00:00.000Z"),
+        value: 1,
+        note: null,
+        createdAt: new Date("2026-07-01T17:00:00.000Z"),
+      },
+    );
+    const tools = buildManagerTools({
+      source: "web",
+      createdProposals: [],
+      defaultCurrency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    const aiExecute = tools.toggleHabit.execute;
+    if (!aiExecute) throw new Error("toggleHabit execute handler missing");
+    const aiDupResult = await aiExecute(
+      { itemId: "hab-dup-ai", date: "2026-07-01" },
+      { toolCallId: "test-dup-ai", messages: [], context: {} },
+    );
+    expect(aiDupResult).toMatchObject({
+      itemId: "hab-dup-ai",
+      date: "2026-07-01",
+      logged: false,
+      value: 0,
+      consistency7d: 0,
+    });
+    expect(habitLogs.filter((l) => l.itemId === "hab-dup-ai")).toHaveLength(0);
+  });
+
   it("POST rejects invalid dates with 400 and creates no row", async () => {
     const { post } = getHabitLogsHandlers();
 
@@ -340,20 +498,37 @@ describe("Habit logs & preferences routes", () => {
     const savedBody = (await savedRes.json()) as Record<string, unknown>;
     expect(savedBody.timezone).toBe("America/Los_Angeles");
     expect("aiApiKey" in savedBody).toBe(false);
+
+    // Stored non-IANA offset falls back to effective default timezone on GET
+    settings.set("prefs-user-1", JSON.stringify({ timezone: "+05:30" }));
+    const offsetRes = await get({
+      request: jsonRequest("http://localhost/api/preferences", "GET"),
+    });
+    expect(offsetRes.status).toBe(200);
+    const offsetBody = (await offsetRes.json()) as Record<string, unknown>;
+    expect(offsetBody.timezone).toBe("Asia/Ho_Chi_Minh");
   });
 
-  it("PATCH /api/preferences rejects invalid IANA timezones with 400 and accepts valid zones", async () => {
+  it("PATCH /api/preferences rejects non-IANA timezones and numeric offsets with 400 and accepts valid zones", async () => {
     const { patch } = getPreferencesHandlers();
 
-    const invalidRes = await patch({
-      request: jsonRequest("http://localhost/api/preferences", "PATCH", {
-        timezone: "Mars/Base",
-      }),
-    });
-    expect(invalidRes.status).toBe(400);
-    expect(mockDb.setting.upsert).not.toHaveBeenCalled();
+    for (const invalidTz of ["Mars/Base", "+05:30", "-07:00", "+00:00", "+05", "−05:30"]) {
+      const invalidRes = await patch({
+        request: jsonRequest("http://localhost/api/preferences", "PATCH", {
+          timezone: invalidTz,
+        }),
+      });
+      expect(invalidRes.status).toBe(400);
+      expect(mockDb.setting.upsert).not.toHaveBeenCalled();
+    }
 
-    for (const tz of ["Asia/Ho_Chi_Minh", "America/Los_Angeles", "UTC"]) {
+    for (const tz of [
+      "Asia/Ho_Chi_Minh",
+      "America/Los_Angeles",
+      "UTC",
+      "Etc/GMT+5",
+      "Asia/Saigon",
+    ]) {
       const okRes = await patch({
         request: jsonRequest("http://localhost/api/preferences", "PATCH", { timezone: tz }),
       });
@@ -374,7 +549,7 @@ describe("Habit logs & preferences routes", () => {
     expect(partialBody.timezone).toBe("Asia/Ho_Chi_Minh");
   });
 
-  it("client timezone day key matches server no-date POST and UTC-slice read across browser TZs", async () => {
+  it("explicit timezone day key POST matches server no-date POST", async () => {
     expect(formatDateKeyInTimezone(new Date("2026-07-01T16:00:00.000Z"), "Asia/Ho_Chi_Minh")).toBe(
       "2026-07-01",
     );
@@ -423,11 +598,6 @@ describe("Habit logs & preferences routes", () => {
       const serverBody = (await serverRes.json()) as { logged: boolean; log: { date: string } };
       expect(serverBody.logged).toBe(true);
       expect(clientBody.log.date).toBe(serverBody.log.date);
-
-      for (const browserTz of ["America/Los_Angeles", "Asia/Ho_Chi_Minh", "UTC"]) {
-        process.env.TZ = browserTz;
-        expect(new Date(clientBody.log.date).toISOString().slice(0, 10)).toBe(clientKey);
-      }
     }
   });
 });

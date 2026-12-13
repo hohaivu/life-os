@@ -26,6 +26,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findFirst: vi.fn(),
       create: vi.fn(),
       delete: vi.fn(),
+      deleteMany: vi.fn(),
       findMany: vi.fn(),
     },
     financeTransaction: {
@@ -2984,6 +2985,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         const [removed] = habitLogs.splice(idx, 1);
         return removed;
       });
+
+      mockDb.habitLog.deleteMany.mockImplementation(
+        async ({ where }: { where: { itemId: string; date?: { gte?: Date; lt?: Date } } }) => {
+          let count = 0;
+          for (let i = habitLogs.length - 1; i >= 0; i--) {
+            const log = habitLogs[i]!;
+            if (log.itemId === where.itemId && matchesDateFilter(log.date, where.date)) {
+              habitLogs.splice(i, 1);
+              count++;
+            }
+          }
+          return { count };
+        },
+      );
 
       mockDb.habitLog.findMany.mockImplementation(
         async ({ where }: { where: { itemId: string; date?: { gte?: Date } } }) => {
