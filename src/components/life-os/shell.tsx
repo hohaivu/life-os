@@ -1,8 +1,15 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS, VALID_VIEWS, type ViewKey } from "@/store/life-os";
 import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
-import { useItems, useToggleHabit } from "@/lib/hooks";
+import {
+  applyHydratedPreferences,
+  invalidateHabitDayQueries,
+  subscribeTodayKey,
+  useItems,
+  useToggleHabit,
+} from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -121,8 +128,9 @@ export function Shell() {
     setCommandOpen,
     setView,
     syncFromUrl,
-    setCurrency,
+    timezone,
   } = useLifeOS();
+  const queryClient = useQueryClient();
 
   const hydratedRef = useRef(false);
   const lastSyncedRef = useRef<string>("");
@@ -247,7 +255,7 @@ export function Shell() {
     return () => window.removeEventListener("keydown", handler);
   }, [setView]);
 
-  // Run scheduler & hydrate currency preference on mount
+  // Run scheduler & hydrate currency and timezone preferences on mount
   useEffect(() => {
     fetch("/api/scheduler", { method: "POST" }).catch(() => {});
     fetch("/api/preferences")
@@ -255,12 +263,19 @@ export function Shell() {
         r.ok ? (r.json() as Promise<PreferencesDTO>) : Promise.resolve(null),
       )
       .then((d) => {
-        if (d?.currency === "USD" || d?.currency === "VND") {
-          setCurrency(d.currency);
+        if (d) {
+          applyHydratedPreferences(d, queryClient);
         }
       })
       .catch(() => {});
-  }, [setCurrency]);
+  }, [queryClient]);
+
+  // Refresh habit day indicators when local calendar day rolls over in the effective timezone
+  useEffect(() => {
+    return subscribeTodayKey(timezone, () => {
+      invalidateHabitDayQueries(queryClient);
+    });
+  }, [timezone, queryClient]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -355,8 +370,7 @@ function FocusTimerRunner() {
         } catch {}
 
         if (cur.selectedItemType === "habit" && cur.selectedItemId) {
-          const todayKey = new Date().toISOString().slice(0, 10);
-          toggleHabit.mutate({ id: cur.selectedItemId, date: todayKey });
+          toggleHabit.mutate({ id: cur.selectedItemId });
           const habitName = (habitsData?.items || []).find(
             (h) => h.id === cur.selectedItemId,
           )?.title;

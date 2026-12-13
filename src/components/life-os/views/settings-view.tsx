@@ -1,8 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS } from "@/store/life-os";
 import {
+  applyHydratedPreferences,
+  invalidateHabitDayQueries,
   useSlackStatus,
   useGoogleCalendarStatus,
   useSyncGoogleCalendar,
@@ -50,6 +53,11 @@ const AI_PROVIDERS = new Set<PreferencesDTO["aiProvider"]>([
 function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
   return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
 }
+
+const SUPPORTED_TIMEZONES: string[] =
+  typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
+    ? Intl.supportedValuesOf("timeZone")
+    : [];
 import QRCode from "qrcode";
 import { useTheme } from "@/components/theme-provider";
 import { requestNotificationPermission, sendNotification } from "../notifications";
@@ -73,10 +81,19 @@ import {
 } from "@/components/ui/alert-dialog";
 
 export function SettingsView() {
-  const { setView } = useLifeOS();
+  const { setView, timezone, setTimezone } = useLifeOS();
+  const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const [loading, setLoading] = useState(true);
   const [prefs, setPrefs] = useState<PreferencesDTO | null>(null);
+
+  const currentTimezone = prefs?.timezone || timezone;
+  const timezoneOptions = useMemo(() => {
+    if (currentTimezone && !SUPPORTED_TIMEZONES.includes(currentTimezone)) {
+      return [currentTimezone, ...SUPPORTED_TIMEZONES];
+    }
+    return SUPPORTED_TIMEZONES;
+  }, [currentTimezone]);
 
   // 2FA
   const [twoFAEnabled, setTwoFAEnabled] = useState(false);
@@ -123,9 +140,7 @@ export function SettingsView() {
         setPrefs(d);
         setAiBaseUrlDraft(d.aiBaseUrl || "");
         setAiModelDraft(d.aiModel || "");
-        if (d.currency === "USD" || d.currency === "VND") {
-          useLifeOS.getState().setCurrency(d.currency);
-        }
+        applyHydratedPreferences(d, queryClient);
         setLoading(false);
       });
     fetch("/api/auth/2fa-status")
@@ -134,7 +149,7 @@ export function SettingsView() {
         setTwoFAEnabled(d.enabled);
         setName(d.name || "");
       });
-  }, []);
+  }, [queryClient]);
 
   async function saveAiSettings() {
     setSavingAi(true);
@@ -150,15 +165,21 @@ export function SettingsView() {
     }
   }
 
-  async function updatePrefs(patch: UpdatePreferencesInput) {
+  async function updatePrefs(patch: UpdatePreferencesInput): Promise<PreferencesDTO | null> {
     const res = await fetch("/api/preferences", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify.error(err.error || "Could not save settings");
+      return null;
+    }
     const data = (await res.json()) as PreferencesDTO;
     setPrefs(data);
     notify.success("Settings saved");
+    return data;
   }
 
   async function toggle2FA(enabled: boolean) {
@@ -648,7 +669,7 @@ export function SettingsView() {
       {/* Appearance & Notifications */}
       <SectionCard title="Appearance & Notifications" icon="Palette">
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
                 Theme
@@ -687,6 +708,31 @@ export function SettingsView() {
                 <SelectContent>
                   <SelectItem value="VND">VND (₫) — Vietnamese Dong</SelectItem>
                   <SelectItem value="USD">USD ($) — US Dollar</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <Label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                Timezone
+              </Label>
+              <Select
+                value={currentTimezone}
+                onValueChange={async (v) => {
+                  const updated = await updatePrefs({ timezone: v });
+                  if (!updated) return;
+                  setTimezone(updated.timezone || v);
+                  invalidateHabitDayQueries(queryClient);
+                }}
+              >
+                <SelectTrigger className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="max-h-72">
+                  {timezoneOptions.map((tz) => (
+                    <SelectItem key={tz} value={tz}>
+                      {tz}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -894,61 +940,6 @@ export function SettingsView() {
       {/* Database */}
       <SectionCard title="Database" icon="Database">
         <div className="space-y-3">
-          <div className="flex items-center gap-2 rounded-lg border border-border/40 p-3">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
-              <Icon name="HardDrive" className="h-4 w-4" />
-            </span>
-            <div className="flex-1">
-              <p className="text-sm font-medium">SQLite (local file)</p>
-              <p className="text-[11px] text-muted-foreground">
-                Current database — stored at{" "}
-                <code className="rounded bg-muted px-1 text-[10px]">db/custom.db</code>
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-border/40 p-3">
-            <p className="mb-2 text-xs font-medium">Want to use a cloud database?</p>
-            <p className="text-[11px] text-muted-foreground">
-              Life OS supports any PostgreSQL database. To switch:
-            </p>
-            <ol className="mt-1.5 space-y-1 text-[11px] text-muted-foreground">
-              <li>
-                1. Create a free database on{" "}
-                <a
-                  href="https://neon.tech"
-                  target="_blank"
-                  className="text-blue-500 hover:underline"
-                >
-                  Neon
-                </a>{" "}
-                or{" "}
-                <a
-                  href="https://supabase.com"
-                  target="_blank"
-                  className="text-blue-500 hover:underline"
-                >
-                  Supabase
-                </a>
-              </li>
-              <li>
-                2. Set <code className="rounded bg-muted px-1">DATABASE_URL</code> in your{" "}
-                <code className="rounded bg-muted px-1">.env</code> file
-              </li>
-              <li>
-                3. Change Prisma provider from <code className="rounded bg-muted px-1">sqlite</code>{" "}
-                to <code className="rounded bg-muted px-1">postgresql</code>
-              </li>
-              <li>
-                4. Run <code className="rounded bg-muted px-1">bun run db:push</code>
-              </li>
-            </ol>
-            <p className="mt-2 text-[10px] text-muted-foreground">
-              PostgreSQL connection string format:{" "}
-              <code className="rounded bg-muted px-1">postgresql://user:pass@host/dbname</code>
-            </p>
-          </div>
-
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" className="gap-1.5" onClick={seedData}>
               <Icon name="Sprout" className="h-3.5 w-3.5" /> Seed test data

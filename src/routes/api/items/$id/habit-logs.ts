@@ -1,7 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { loadDecryptedAiPreferences } from "@/lib/ai/provider";
+import {
+  dateKeyToStoredDate,
+  formatDateKeyInTimezone,
+  getEffectiveTimezone,
+  toStoredDateKey,
+} from "@/lib/ai/timezone";
 import { bad, ok, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { toggleHabitLogForDayKey } from "@/lib/services/life";
 import { toggleHabitLogSchema } from "@/lib/validators";
 
 // GET /api/items/[id]/habit-logs
@@ -30,24 +38,24 @@ export const Route = createFileRoute("/api/items/$id/habit-logs")({
           return bad(parsed.error, 400);
         }
 
-        const dateStr = parsed.data.date || new Date().toISOString().slice(0, 10);
-        const date = new Date(dateStr);
-        if (Number.isNaN(date.getTime())) {
+        let key = parsed.data.date;
+        if (!key) {
+          const prefs = await loadDecryptedAiPreferences(auth.userId);
+          const tz = getEffectiveTimezone(prefs.timezone);
+          key = formatDateKeyInTimezone(new Date(), tz);
+        }
+        const date = dateKeyToStoredDate(key);
+        if (Number.isNaN(date.getTime()) || toStoredDateKey(date) !== key) {
           return bad("Invalid date", 400);
         }
-        date.setHours(0, 0, 0, 0);
 
-        const existing = await db.habitLog.findUnique({
-          where: { itemId_date: { itemId: id, date } },
+        const result = await toggleHabitLogForDayKey({
+          itemId: id,
+          dateKey: key,
+          value: parsed.data.value,
+          note: parsed.data.note,
         });
-        if (existing) {
-          await db.habitLog.delete({ where: { id: existing.id } });
-          return ok({ logged: false });
-        }
-        const log = await db.habitLog.create({
-          data: { itemId: id, date, value: parsed.data.value ?? 1, note: parsed.data.note },
-        });
-        return ok({ logged: true, log });
+        return ok(result);
       },
     },
   },

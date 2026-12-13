@@ -339,7 +339,7 @@ export interface PreferencesDTO {
   qrLoginEnabled: boolean;
   notificationsEnabled: boolean;
   currency: CurrencyCode;
-  timezone?: string;
+  timezone: string;
   hasApiKey: boolean;
 }
 

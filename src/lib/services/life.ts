@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { parseItemMetadata } from "@/lib/api";
-import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
+export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
@@ -138,30 +139,6 @@ export async function requireCanonicalDomainId(domainKey: string): Promise<strin
 export async function resolveCanonicalDomainId(domainKey?: string | null): Promise<string | null> {
   if (domainKey == null) return null;
   return requireCanonicalDomainId(domainKey);
-}
-
-/**
- * Convert a persisted HabitLog `date` (stored as UTC midnight `YYYY-MM-DDT00:00:00.000Z`)
- * back to its `YYYY-MM-DD` date key without timezone shifting.
- */
-export function toStoredDateKey(value: Date | string): string | null {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-/**
- * Anchor the user's local calendar day (`YYYY-MM-DD`) to UTC midnight so
- * HabitLog queries and 7-day consistency windows align with stored UTC date keys.
- */
-export function getLocalAnchorUtcDate(
-  now: Date,
-  timezone: string,
-): { todayKey: string; todayUtc: Date; sevenDayWindowStartUtc: Date } {
-  const todayKey = formatDateKeyInTimezone(now, timezone);
-  const todayUtc = new Date(`${todayKey}T00:00:00.000Z`);
-  const sevenDayWindowStartUtc = new Date(todayUtc.getTime() - 6 * 86400_000);
-  return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }
 
 const CONTACT_DATE_PREFIX_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].+)?$/;
@@ -534,6 +511,39 @@ export function serializeHabit(
       note: l.note ?? null,
     })),
   };
+}
+
+/**
+ * Toggle a habit log using one half-open UTC day range `[dayUtc, nextDayUtc)`.
+ * Shared by Web POST and AI `toggleHabit` so legacy non-midnight or duplicated rows
+ * for a recognized day key are cleared cleanly on uncheck, while new writes use UTC midnight.
+ */
+export async function toggleHabitLogForDayKey(input: {
+  itemId: string;
+  dateKey: string;
+  value?: number;
+  note?: string | null;
+}) {
+  const dayUtc = dateKeyToStoredDate(input.dateKey);
+  const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
+  const deleted = await db.habitLog.deleteMany({
+    where: {
+      itemId: input.itemId,
+      date: { gte: dayUtc, lt: nextDayUtc },
+    },
+  });
+  if (deleted.count > 0) {
+    return { logged: false as const };
+  }
+  const log = await db.habitLog.create({
+    data: {
+      itemId: input.itemId,
+      date: dayUtc,
+      value: input.value ?? 1,
+      note: input.note ?? null,
+    },
+  });
+  return { logged: true as const, log };
 }
 
 export function serializeJournal(item: LifeItemLike, opts: { includeContent?: boolean } = {}) {

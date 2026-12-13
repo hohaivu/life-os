@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { db } from "@/lib/db";
 import { ok, bad, parseJsonObject, parseValidatedBody } from "@/lib/api";
 import { requireAuth, type AuthContext } from "@/lib/auth";
@@ -30,6 +31,15 @@ async function resolvePrefsId(auth: AuthContext): Promise<string> {
   return `prefs-${primaryUser?.id ?? auth.userId}`;
 }
 
+function serializePreferences(prefs: StoredPrefs) {
+  const { aiApiKey, ...safePrefs } = prefs;
+  return {
+    ...safePrefs,
+    timezone: getEffectiveTimezone(prefs.timezone),
+    hasApiKey: !!aiApiKey,
+  };
+}
+
 export const Route = createFileRoute("/api/preferences")({
   server: {
     handlers: {
@@ -43,8 +53,7 @@ export const Route = createFileRoute("/api/preferences")({
         const saved = parseJsonObject<Partial<StoredPrefs>>(setting?.value);
         const prefs: StoredPrefs = saved ? { ...DEFAULT_PREFS, ...saved } : DEFAULT_PREFS;
 
-        const { aiApiKey, ...safePrefs } = prefs;
-        return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
+        return ok(serializePreferences(prefs));
       },
 
       // PATCH /api/preferences
@@ -82,8 +91,7 @@ export const Route = createFileRoute("/api/preferences")({
           create: { id: prefsId, value: JSON.stringify(merged) },
         });
 
-        const { aiApiKey, ...safePrefs } = merged;
-        return ok({ ...safePrefs, hasApiKey: !!aiApiKey });
+        return ok(serializePreferences(merged));
       },
     },
   },

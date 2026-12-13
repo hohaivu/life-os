@@ -99,4 +99,80 @@ describe("scheduler service", () => {
     expect(updatedMeta.streak).toBe(12); // NEVER reset to 0!
     expect(updatedMeta.consistency7d).toBe(29); // 2/7 days -> 29%
   });
+
+  it("runScheduler anchors 7-day habit window and consistency in the supplied timezone", async () => {
+    // 2026-12-10T18:00:00Z is 2026-12-11 01:00 in Asia/Ho_Chi_Minh (day 2026-12-11),
+    // and 2026-12-10 10:00 in America/Los_Angeles (day 2026-12-10).
+    const now = new Date("2026-12-10T18:00:00.000Z");
+
+    const vnUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+    const vnPrisma = {
+      item: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              id: "hab-vn",
+              title: "Evening read",
+              metadata: JSON.stringify({ streak: 5 }),
+              habitLogs: [{ date: new Date("2026-12-11T00:00:00.000Z") }],
+            },
+          ]),
+        update: vi.fn(async (args) => {
+          vnUpdates.push(args);
+          return {};
+        }),
+      },
+    };
+
+    await runScheduler(vnPrisma as never, now, "Asia/Ho_Chi_Minh");
+    const vnHabitQuery = vnPrisma.item.findMany.mock.calls[2]?.[0] as {
+      include: { habitLogs: { where: { date: { gte: Date } } } };
+    };
+    expect(vnHabitQuery.include.habitLogs.where.date.gte.toISOString()).toBe(
+      "2026-12-05T00:00:00.000Z",
+    );
+    expect(vnUpdates).toHaveLength(1);
+    expect(JSON.parse(String(vnUpdates[0]?.data.metadata))).toEqual({
+      streak: 5,
+      consistency7d: 14,
+    });
+
+    const laUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
+    const laPrisma = {
+      item: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              id: "hab-la",
+              title: "Evening read",
+              metadata: JSON.stringify({ streak: 5, consistency7d: 14 }),
+              habitLogs: [{ date: new Date("2026-12-11T00:00:00.000Z") }],
+            },
+          ]),
+        update: vi.fn(async (args) => {
+          laUpdates.push(args);
+          return {};
+        }),
+      },
+    };
+
+    await runScheduler(laPrisma as never, now, "America/Los_Angeles");
+    const laHabitQuery = laPrisma.item.findMany.mock.calls[2]?.[0] as {
+      include: { habitLogs: { where: { date: { gte: Date } } } };
+    };
+    expect(laHabitQuery.include.habitLogs.where.date.gte.toISOString()).toBe(
+      "2026-12-04T00:00:00.000Z",
+    );
+    expect(laUpdates).toHaveLength(1);
+    expect(JSON.parse(String(laUpdates[0]?.data.metadata))).toEqual({
+      streak: 5,
+      consistency7d: 0,
+    });
+  });
 });

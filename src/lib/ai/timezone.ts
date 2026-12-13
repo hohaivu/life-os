@@ -1,13 +1,53 @@
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
+const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
+
+export function isValidIanaTimezone(timeZone: string): boolean {
+  if (!IANA_TIMEZONE_RE.test(timeZone)) {
+    return false;
+  }
+  try {
+    Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function getEffectiveTimezone(preferred?: string | null): string {
   const candidate = preferred?.trim() || process.env.USER_TIMEZONE?.trim() || DEFAULT_TIMEZONE;
-  try {
-    Intl.DateTimeFormat("en-US", { timeZone: candidate });
-    return candidate;
-  } catch {
-    return DEFAULT_TIMEZONE;
-  }
+  return isValidIanaTimezone(candidate) ? candidate : DEFAULT_TIMEZONE;
+}
+
+/**
+ * Convert a persisted HabitLog `date` (stored as UTC midnight `YYYY-MM-DDT00:00:00.000Z`)
+ * back to its `YYYY-MM-DD` date key without timezone shifting.
+ */
+export function toStoredDateKey(value: Date | string): string | null {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Convert a `YYYY-MM-DD` habit day key to its stored UTC midnight `Date`
+ * (`YYYY-MM-DDT00:00:00.000Z`), independent of server process timezone.
+ */
+export function dateKeyToStoredDate(key: string): Date {
+  return new Date(`${key}T00:00:00.000Z`);
+}
+
+/**
+ * Anchor the user's local calendar day (`YYYY-MM-DD`) to UTC midnight so
+ * HabitLog queries and 7-day consistency windows align with stored UTC date keys.
+ */
+export function getLocalAnchorUtcDate(
+  now: Date,
+  timezone: string,
+): { todayKey: string; todayUtc: Date; sevenDayWindowStartUtc: Date } {
+  const todayKey = formatDateKeyInTimezone(now, timezone);
+  const todayUtc = dateKeyToStoredDate(todayKey);
+  const sevenDayWindowStartUtc = new Date(todayUtc.getTime() - 6 * 86400_000);
+  return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }
 
 /**
@@ -43,7 +83,7 @@ export function formatWeekKeyInTimezone(
   timeZone = getEffectiveTimezone(),
 ): string {
   const localDateKey = formatDateKeyInTimezone(date, timeZone);
-  const utcDate = new Date(`${localDateKey}T00:00:00.000Z`);
+  const utcDate = dateKeyToStoredDate(localDateKey);
   const day = utcDate.getUTCDay(); // 0=Sun..6=Sat
   const diffToMonday = day === 0 ? -6 : 1 - day;
   utcDate.setUTCDate(utcDate.getUTCDate() + diffToMonday);
@@ -58,11 +98,36 @@ export function getDayBoundsInTimezone(
   timeZone = getEffectiveTimezone(),
 ): { dateKey: string; start: Date; end: Date } {
   const dateKey = formatDateKeyInTimezone(date, timeZone);
-  const approxMidnight = new Date(`${dateKey}T00:00:00.000Z`);
+  const approxMidnight = dateKeyToStoredDate(dateKey);
   const offsetMs = getTimezoneOffsetMs(approxMidnight, timeZone);
   const start = new Date(approxMidnight.getTime() - offsetMs);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
   return { dateKey, start, end };
+}
+
+/**
+ * Milliseconds from `now` until the next local calendar day (`00:00`) in `timeZone`.
+ * Handles DST transitions including 23h/25h days and midnight spring-forward gaps.
+ */
+export function getMsUntilNextDayInTimezone(
+  now: Date = new Date(),
+  timeZone = getEffectiveTimezone(),
+): number {
+  const todayKey = formatDateKeyInTimezone(now, timeZone);
+  const nextUtc = dateKeyToStoredDate(todayKey);
+  nextUtc.setUTCDate(nextUtc.getUTCDate() + 1);
+
+  const offset1 = getTimezoneOffsetMs(nextUtc, timeZone);
+  const firstCandidate = nextUtc.getTime() - offset1;
+  const offset2 = getTimezoneOffsetMs(new Date(firstCandidate), timeZone);
+  let nextMidnightMs = offset2 !== offset1 ? nextUtc.getTime() - offset2 : firstCandidate;
+
+  if (formatDateKeyInTimezone(new Date(nextMidnightMs), timeZone) === todayKey) {
+    nextMidnightMs = firstCandidate;
+  }
+
+  const delay = nextMidnightMs - now.getTime();
+  return delay > 0 ? delay : 1000;
 }
 
 interface LocalDateTimeParts {
