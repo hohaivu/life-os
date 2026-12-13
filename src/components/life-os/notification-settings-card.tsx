@@ -9,6 +9,7 @@ import {
   DEFAULT_QUIET_HOURS,
   HHMM_REGEX,
   resolveNotificationPrefs,
+  type NotificationGroup,
   type NotificationPrefs,
   type QuietHoursWindow,
 } from "@/lib/notification-policy";
@@ -17,7 +18,7 @@ import { requestNotificationPermission, sendNotification } from "./notifications
 
 type SettingRowState = "on" | "off" | "locked" | "held";
 type BrowserPermissionState = NotificationPermission | "unsupported";
-type OptionalGroupKey = "voluntary" | "suggestion" | "info";
+type OptionalGroupKey = Exclude<NotificationGroup, "consequence">;
 
 interface GroupRowConfig {
   key: OptionalGroupKey;
@@ -200,8 +201,10 @@ export function NotificationSettingsCard() {
   }
 
   function handleQuietHoursToggle(checked: boolean) {
-    if (!checked && notifications.quietHours) {
-      setRememberedQuietHours(notifications.quietHours);
+    if (!checked) {
+      if (notifications.quietHours) {
+        setRememberedQuietHours(notifications.quietHours);
+      }
       patchNotifications({ quietHours: null });
       return;
     }

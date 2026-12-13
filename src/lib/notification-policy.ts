@@ -46,7 +46,7 @@ export const JOB_GROUP: Record<NotificationCronJob, NotificationGroup> = {
  * Type guard verifying whether a cron job name maps to a notification group.
  */
 export function isNotificationCronJob(job: string): job is NotificationCronJob {
-  return Object.prototype.hasOwnProperty.call(JOB_GROUP, job);
+  return Object.hasOwn(JOB_GROUP, job);
 }
 
 /**
@@ -56,11 +56,11 @@ export function resolveNotificationPrefs(
   prefs?: Partial<NotificationPrefs> | null,
 ): NotificationPrefs {
   const quietHours =
-    prefs && "quietHours" in prefs && prefs.quietHours !== undefined
-      ? prefs.quietHours === null
+    prefs?.quietHours === undefined
+      ? { ...DEFAULT_QUIET_HOURS }
+      : prefs.quietHours === null
         ? null
-        : { start: prefs.quietHours.start, end: prefs.quietHours.end }
-      : { ...DEFAULT_QUIET_HOURS };
+        : { start: prefs.quietHours.start, end: prefs.quietHours.end };
 
   return {
     voluntary: prefs?.voluntary ?? DEFAULT_NOTIFICATION_PREFS.voluntary,
@@ -77,21 +77,34 @@ function parseHhmmToMinutes(hhmm: string): number | null {
   return Number(hoursStr) * 60 + Number(minutesStr);
 }
 
-function getLocalMinutesInTimezone(now: Date, timezone: string): number {
-  const formatParts = (tz: string) =>
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: tz,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).formatToParts(now);
+const timeFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
-  let parts: Intl.DateTimeFormatPart[];
+function createTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
+function getTimeFormatter(timezone: string): Intl.DateTimeFormat {
+  const cached = timeFormatterCache.get(timezone);
+  if (cached) return cached;
+
   try {
-    parts = formatParts(timezone);
+    const formatter = createTimeFormatter(timezone);
+    timeFormatterCache.set(timezone, formatter);
+    return formatter;
   } catch {
-    parts = formatParts("UTC");
+    const utc = timeFormatterCache.get("UTC") ?? createTimeFormatter("UTC");
+    timeFormatterCache.set("UTC", utc);
+    return utc;
   }
+}
+
+function getLocalMinutesInTimezone(now: Date, timezone: string): number {
+  const parts = getTimeFormatter(timezone).formatToParts(now);
 
   let hour = 0;
   let minute = 0;

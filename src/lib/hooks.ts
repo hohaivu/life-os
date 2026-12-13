@@ -999,21 +999,15 @@ export function useUpdatePreferences() {
       await qc.cancelQueries({ queryKey: qk.preferences });
       const previous = qc.getQueryData<PreferencesDTO>(qk.preferences);
       if (previous) {
+        const { aiApiKey: _ignoredApiKey, notifications, ...rest } = patch;
+        const definedPatch = Object.fromEntries(
+          Object.entries(rest).filter(([, value]) => value !== undefined),
+        ) as Partial<PreferencesDTO>;
         qc.setQueryData<PreferencesDTO>(qk.preferences, {
           ...previous,
-          ...(patch.aiEnabled !== undefined ? { aiEnabled: patch.aiEnabled } : {}),
-          ...(patch.aiSmartInbox !== undefined ? { aiSmartInbox: patch.aiSmartInbox } : {}),
-          ...(patch.aiProvider !== undefined ? { aiProvider: patch.aiProvider } : {}),
-          ...(patch.aiBaseUrl !== undefined ? { aiBaseUrl: patch.aiBaseUrl } : {}),
-          ...(patch.aiModel !== undefined ? { aiModel: patch.aiModel } : {}),
-          ...(patch.qrLoginEnabled !== undefined ? { qrLoginEnabled: patch.qrLoginEnabled } : {}),
-          ...(patch.notificationsEnabled !== undefined
-            ? { notificationsEnabled: patch.notificationsEnabled }
-            : {}),
-          ...(patch.currency !== undefined ? { currency: patch.currency } : {}),
-          ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
-          notifications: patch.notifications
-            ? resolveNotificationPrefs({ ...previous.notifications, ...patch.notifications })
+          ...definedPatch,
+          notifications: notifications
+            ? resolveNotificationPrefs({ ...previous.notifications, ...notifications })
             : previous.notifications,
         });
       }

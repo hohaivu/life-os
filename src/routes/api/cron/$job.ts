@@ -24,8 +24,6 @@ import {
 import { isSlackConfigured, postSlackMessage } from "@/lib/slack/client";
 import { isNotificationCronJob, JOB_GROUP, shouldSend } from "@/lib/notification-policy";
 
-const VALID_JOBS = new Set(["morning", "midday", "evening", "weekly", "reminders", "scheduler"]);
-
 function verifyCronSecret(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
   if (!secret) return false;
@@ -91,7 +89,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     return bad("Unauthorized", 401);
   }
 
-  if (!VALID_JOBS.has(job)) {
+  if (job !== "scheduler" && !isNotificationCronJob(job)) {
     return notFound(`Unknown cron job: ${job}`);
   }
 
@@ -100,52 +98,36 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const currency = prefs.currency === "USD" ? "USD" : "VND";
   const now = new Date();
   const dateKey = buildDateKeyForJob(job, now, timezone);
-  const {
-    start: todayStart,
-    end: todayEnd,
-    dateKey: todayKey,
-  } = getDayBoundsInTimezone(now, timezone);
+  const skipped = (reason: string) => ok({ ok: true, job, dateKey, skipped: true, reason });
 
   const channel = job === "scheduler" ? "system" : "slack";
 
   if (job !== "scheduler" && !isSlackConfigured()) {
-    return ok({
-      ok: true,
-      job,
-      dateKey,
-      skipped: true,
-      reason: "Slack is not configured",
-    });
+    return skipped("Slack is not configured");
   }
 
   if (isNotificationCronJob(job)) {
     const gate = shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone);
     if (!gate.send) {
-      return ok({
-        ok: true,
-        job,
-        dateKey,
-        skipped: true,
-        reason: gate.reason,
-      });
+      return skipped(gate.reason);
     }
   }
 
   const acquired = await acquireNotificationLock(job, dateKey, channel);
   if (!acquired) {
-    return ok({
-      ok: true,
-      job,
-      dateKey,
-      skipped: true,
-      reason: "already_executed",
-    });
+    return skipped("already_executed");
   }
 
   if (job === "scheduler") {
     const schedulerResult = await runScheduler(db, now, timezone);
     return ok({ ok: true, job, dateKey, scheduler: schedulerResult });
   }
+
+  const {
+    start: todayStart,
+    end: todayEnd,
+    dateKey: todayKey,
+  } = getDayBoundsInTimezone(now, timezone);
 
   if (job === "morning") {
     // Also advance recurring items & 7d habit consistency for Vercel Hobby single-cron deployments
