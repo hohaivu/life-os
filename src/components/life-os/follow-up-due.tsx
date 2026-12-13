@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { useItems } from "@/lib/hooks";
 import { useLifeOS } from "@/store/life-os";
 import { Icon } from "./icon";
@@ -33,7 +34,10 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
       return b.daysSince - a.daysSince;
     });
 
+  const reachOutHeadingId = useId();
+  const comingUpHeadingId = useId();
   const dueContacts = contacts.filter((c) => c.isDue);
+  const visibleDue = dueContacts.slice(0, 4);
   const upcoming = contacts.filter((c) => !c.isDue).slice(0, 2);
 
   if (contacts.length === 0) {
@@ -84,59 +88,77 @@ export function FollowUpDue({ domainId }: { domainId?: string }) {
         </div>
       </div>
 
-      <div className="space-y-2">
-        {dueContacts.slice(0, 4).map((c, i) => (
-          <motion.button
-            key={c.id}
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.05 }}
-            onClick={() => openItemDetail(c.id)}
-            className="group flex w-full items-center gap-2.5 rounded-lg border border-border/40 bg-background/60 p-2.5 text-left transition-all hover:border-cyan-500/30 hover:bg-background"
-          >
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-              {c.title
-                .split(" ")
-                .map((w: string) => w[0])
-                .join("")
-                .slice(0, 2)
-                .toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium">{c.title}</p>
-              <p className="text-[10px] text-muted-foreground">
-                {c.metadata?.relationship || "contact"}
-              </p>
-            </div>
-          </motion.button>
-        ))}
+      <div className="space-y-3">
+        {visibleDue.length > 0 && (
+          <div role="group" aria-labelledby={reachOutHeadingId} className="space-y-2">
+            <p id={reachOutHeadingId} className="text-[11px] font-medium text-muted-foreground">
+              Reach out
+            </p>
+            {visibleDue.map((c, i) => (
+              <motion.button
+                key={c.id}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: i * 0.05 }}
+                onClick={() => openItemDetail(c.id)}
+                className="group flex w-full items-center gap-2.5 rounded-lg border border-border/40 bg-background/60 p-2.5 text-left transition-all hover:border-cyan-500/30 hover:bg-background"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+                  {c.title
+                    .split(" ")
+                    .map((w: string) => w[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{c.title}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {c.metadata?.relationship || "contact"}
+                  </p>
+                </div>
+              </motion.button>
+            ))}
+          </div>
+        )}
 
-        {upcoming.map((c, i) => (
-          <motion.button
-            key={c.id}
-            initial={{ opacity: 0, x: -6 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: (dueContacts.length + i) * 0.05 }}
-            onClick={() => openItemDetail(c.id)}
-            className="group flex w-full items-center gap-2.5 rounded-lg p-2.5 text-left transition-all hover:bg-muted/40"
-          >
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-              {c.title
-                .split(" ")
-                .map((w: string) => w[0])
-                .join("")
-                .slice(0, 2)
-                .toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-medium">{c.title}</p>
-              <p className="text-[10px] text-muted-foreground">
-                {c.metadata?.relationship || "contact"}
-              </p>
-            </div>
-            <Icon name="Clock" className="h-3 w-3 text-muted-foreground/50" />
-          </motion.button>
-        ))}
+        {upcoming.length > 0 && (
+          <div role="group" aria-labelledby={comingUpHeadingId} className="space-y-2">
+            <p id={comingUpHeadingId} className="text-[11px] font-medium text-muted-foreground">
+              Coming up
+            </p>
+            {upcoming.map((c, i) => (
+              <motion.button
+                key={c.id}
+                initial={{ opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: (dueContacts.length + i) * 0.05 }}
+                onClick={() => openItemDetail(c.id)}
+                className="group flex w-full items-center gap-2.5 rounded-lg p-2.5 text-left transition-all hover:bg-muted/40"
+              >
+                <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+                  {c.title
+                    .split(" ")
+                    .map((w: string) => w[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{c.title}</p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {c.metadata?.relationship || "contact"}
+                  </p>
+                </div>
+                <Icon
+                  name="Clock"
+                  className="h-3 w-3 text-muted-foreground/50"
+                  aria-hidden="true"
+                />
+              </motion.button>
+            ))}
+          </div>
+        )}
       </div>
     </motion.div>
   );
