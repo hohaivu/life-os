@@ -531,7 +531,7 @@ function habitDayRange(dateKey: string) {
 
 /** Log a habit for a day only when that day has no log yet; never deletes (unlike the toggle). */
 export async function logHabitForDayKey(
-  input: { itemId: string; dateKey: string; value?: number; note?: string | null },
+  input: { itemId: string; dateKey: string; value?: number },
   client: Pick<Prisma.TransactionClient, "habitLog"> = db,
 ) {
   const { dayUtc, nextDayUtc } = habitDayRange(input.dateKey);
@@ -545,11 +545,10 @@ export async function logHabitForDayKey(
         itemId: input.itemId,
         date: dayUtc,
         value: input.value ?? 1,
-        note: input.note ?? null,
       },
     });
   }
-  return { logged: true as const, alreadyLogged: existing !== null };
+  return { alreadyLogged: existing !== null };
 }
 
 /**

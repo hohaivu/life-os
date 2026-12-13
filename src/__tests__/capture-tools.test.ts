@@ -314,8 +314,8 @@ describe("logHabitForDayKey", () => {
     const first = await logHabitForDayKey({ itemId: "h-water", dateKey: "2026-12-14" });
     const second = await logHabitForDayKey({ itemId: "h-water", dateKey: "2026-12-14" });
 
-    expect(first).toEqual({ logged: true, alreadyLogged: false });
-    expect(second).toEqual({ logged: true, alreadyLogged: true });
+    expect(first).toEqual({ alreadyLogged: false });
+    expect(second).toEqual({ alreadyLogged: true });
     expect(store.habitLogs).toHaveLength(1);
   });
 });
