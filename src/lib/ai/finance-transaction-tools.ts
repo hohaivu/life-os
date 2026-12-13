@@ -57,7 +57,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
   return {
     logFinanceTransaction: tool({
       description:
-        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category.",
+        "Directly log an expense, income, saving, or transfer transaction in VND or USD (including optional recurringRule) and return remaining monthly budget for that category. For a shared bill, ask once 'Bạn trả phần mình hay ứng cả bàn?' first: if paying only your share, log your share; if fronting the whole table, log the full amount with note 'ứng cả bàn'.",
       inputSchema: z.object({
         kind: LOG_FINANCE_TRANSACTION_KIND_ENUM,
         amount: z.number().positive(),
@@ -136,9 +136,85 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
       },
     }),
 
+    findFinanceTransactions: tool({
+      description:
+        "Read-only search over recent finance transactions (newest first) by keyword on note/category, kind, and lookback days (default 30, max 90). Useful for locating a fronted bill ('ứng cả bàn') before adjusting it on repayment.",
+      inputSchema: z.object({
+        query: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe("Case-insensitive keyword to match in note or category"),
+        kind: FINANCE_TRANSACTION_KIND_ENUM.optional(),
+        sinceDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(90)
+          .optional()
+          .describe("Lookback days (1-90, default 30)"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("Maximum rows to return (1-20, default 10)"),
+      }),
+      execute: async (args) => {
+        const sinceDays = Math.min(90, Math.max(1, args.sinceDays ?? 30));
+        const limit = Math.min(20, Math.max(1, args.limit ?? 10));
+        const sinceDate = new Date(Date.now() - sinceDays * 86_400_000);
+        const trimmedQuery = args.query?.trim();
+
+        const where: Prisma.FinanceTransactionWhereInput = {
+          occurredAt: { gte: sinceDate },
+          ...(args.kind ? { kind: args.kind } : {}),
+          ...(trimmedQuery
+            ? {
+                OR: [
+                  { note: { contains: trimmedQuery, mode: "insensitive" } },
+                  { category: { contains: trimmedQuery, mode: "insensitive" } },
+                ],
+              }
+            : {}),
+        };
+
+        const rows = await db.financeTransaction.findMany({
+          where,
+          orderBy: { occurredAt: "desc" },
+          take: limit,
+          select: {
+            id: true,
+            kind: true,
+            amount: true,
+            currency: true,
+            category: true,
+            note: true,
+            occurredAt: true,
+          },
+        });
+
+        return {
+          count: rows.length,
+          transactions: rows.map((tx) => ({
+            id: tx.id,
+            kind: tx.kind,
+            amount: Number(tx.amount),
+            currency: tx.currency,
+            category: tx.category,
+            note: tx.note,
+            occurredAt: tx.occurredAt.toISOString(),
+          })),
+        };
+      },
+    }),
+
     manageFinanceTransaction: tool({
       description:
-        "Update or delete one logged finance transaction (expense, income, saving, transfer), including legacy recurring expense rows. Use manageRecurringExpense for subscriptions.",
+        "Update or delete one logged finance transaction (expense, income, saving, transfer), including legacy recurring expense rows. When friends pay back a fronted bill ('ứng cả bàn'), use action 'update' to lower that expense's amount by the repaid sum (never below the user's own share; never create income for it). Use manageRecurringExpense for subscriptions.",
       inputSchema: z.object({
         action: z.enum(["update", "delete"]),
         transactionId: z.string().min(1).describe("FinanceTransaction ID to update or delete"),

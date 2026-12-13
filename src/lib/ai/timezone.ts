@@ -14,7 +14,9 @@ export function isValidIanaTimezone(timeZone: string): boolean {
 }
 
 export function getEffectiveTimezone(preferred?: string | null): string {
-  const candidate = preferred?.trim() || process.env.USER_TIMEZONE?.trim() || DEFAULT_TIMEZONE;
+  const envTimezone =
+    typeof process !== "undefined" ? process.env.USER_TIMEZONE?.trim() : undefined;
+  const candidate = preferred?.trim() || envTimezone || DEFAULT_TIMEZONE;
   return isValidIanaTimezone(candidate) ? candidate : DEFAULT_TIMEZONE;
 }
 
@@ -232,22 +234,38 @@ function getTimezoneOffsetMs(date: Date, timeZone: string): number {
 const MONTH_KEY_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const MAX_TIMEZONE_OFFSET_SECONDS = 36 * 3600;
 
-function isInOrAfterMonth(
-  parts: Pick<LocalDateTimeParts, "year" | "month">,
+function isInOrAfterLocalDate(
+  parts: Pick<LocalDateTimeParts, "year" | "month" | "day">,
   targetYear: number,
   targetMonth: number,
+  targetDay: number,
 ): boolean {
-  return parts.year > targetYear || (parts.year === targetYear && parts.month >= targetMonth);
+  if (parts.year !== targetYear) return parts.year > targetYear;
+  if (parts.month !== targetMonth) return parts.month > targetMonth;
+  return parts.day >= targetDay;
 }
 
-function getMonthStartInstant(year: number, month: number, timeZone: string): Date {
-  const anchorSec = Math.floor(makeUtcTimestamp(year, month, 1) / 1000);
+/**
+ * Computes the first UTC instant belonging to the local civil date `(year, month, day)` in
+ * `timeZone` (local 00:00, the transition instant when midnight is skipped, or the first
+ * occurrence when midnight repeats).
+ */
+export function getLocalDateStartInstant(
+  year: number,
+  month: number,
+  day: number,
+  timeZone = getEffectiveTimezone(),
+): Date {
+  const effectiveTimeZone = getEffectiveTimezone(timeZone);
+  const anchorSec = Math.floor(makeUtcTimestamp(year, month, day) / 1000);
   let lo = anchorSec - MAX_TIMEZONE_OFFSET_SECONDS;
   let hi = anchorSec + MAX_TIMEZONE_OFFSET_SECONDS;
 
   while (lo < hi) {
     const mid = lo + Math.floor((hi - lo) / 2);
-    if (isInOrAfterMonth(getLocalDateTimeParts(mid * 1000, timeZone), year, month)) {
+    if (
+      isInOrAfterLocalDate(getLocalDateTimeParts(mid * 1000, effectiveTimeZone), year, month, day)
+    ) {
       hi = mid;
     } else {
       lo = mid + 1;
@@ -255,6 +273,10 @@ function getMonthStartInstant(year: number, month: number, timeZone: string): Da
   }
 
   return new Date(hi * 1000);
+}
+
+function getMonthStartInstant(year: number, month: number, timeZone: string): Date {
+  return getLocalDateStartInstant(year, month, 1, timeZone);
 }
 
 /**

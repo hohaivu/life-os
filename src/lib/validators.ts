@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
+import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 
 const ITEM_TYPE_VALUES = [
   "task",
@@ -184,6 +185,9 @@ export const updatePreferencesSchema = z.object({
   notificationsEnabled: z.boolean().optional(),
   currency: FINANCE_CURRENCY_ENUM.optional(),
   timezone: z.string().max(100).refine(isValidIanaTimezone, "Invalid timezone").optional(),
+  paydayDayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+  essentialsPerDay: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
+  minimumBuffer: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
 });
 
 export const aiChatSchema = z.object({
@@ -307,12 +311,31 @@ export const upsertFinanceBudgetSchema = z.object({
   currency: FINANCE_CURRENCY_ENUM.default("VND"),
 });
 
-export const createFinanceAccountSchema = z.object({
+export const FINANCE_ACCOUNT_TYPES = ["cash", "bank", "credit", "savings", "debt"] as const;
+export type FinanceAccountType = (typeof FINANCE_ACCOUNT_TYPES)[number];
+export const FINANCE_ACCOUNT_TYPE_ENUM = z.enum(FINANCE_ACCOUNT_TYPES);
+
+const financeAccountBaseSchema = z.object({
   name: z.string().trim().min(1).max(100),
-  type: z.enum(["cash", "bank", "credit", "savings", "debt"]),
-  balance: z.coerce.number().default(0),
+  type: FINANCE_ACCOUNT_TYPE_ENUM,
+  balance: z.coerce
+    .number()
+    .finite()
+    .min(-MAX_FINANCE_DECIMAL_AMOUNT)
+    .max(MAX_FINANCE_DECIMAL_AMOUNT),
+  currency: FINANCE_CURRENCY_ENUM,
+});
+
+export const createFinanceAccountSchema = financeAccountBaseSchema.extend({
+  balance: financeAccountBaseSchema.shape.balance.default(0),
   currency: FINANCE_CURRENCY_ENUM.default("VND"),
 });
+
+export const updateFinanceAccountSchema = financeAccountBaseSchema
+  .partial()
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    message: "At least one account field must be provided",
+  });
 
 export const payInstallmentSchema = z.object({
   logTransaction: z.boolean().optional(),
@@ -334,6 +357,7 @@ export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransact
 export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionSchema>;
 export type UpsertFinanceBudgetInput = z.infer<typeof upsertFinanceBudgetSchema>;
 export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountSchema>;
+export type UpdateFinanceAccountInput = z.infer<typeof updateFinanceAccountSchema>;
 export type PayInstallmentInput = z.infer<typeof payInstallmentSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });

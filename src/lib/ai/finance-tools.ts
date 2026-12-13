@@ -372,7 +372,7 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
 
     manageInstallment: tool({
       description:
-        "List, create, update, pay, or archive installment payments ('Trả góp') in Finance. For 'pay', marks one period paid, updates dueDate/status, and optionally logs an expense FinanceTransaction with category 'Trả góp'.",
+        "List, create, update, pay, or archive installment or BNPL (Mua trước trả sau, e.g. SPayLater, Kredivo, Home PayLater) payments ('Trả góp') in Finance. Log a BNPL purchase ONLY as an installment, never as a full expense too. Always state 'N kỳ × X = tổng' plus the fee when fee > 0. For 'pay', marks one period paid, updates dueDate/status, and optionally logs an expense FinanceTransaction with category 'Trả góp'.",
       inputSchema: z.object({
         action: z.enum(["list", "create", "update", "pay", "archive"]),
         installmentId: optionalId("Existing installment Item ID (optional if title matches)"),

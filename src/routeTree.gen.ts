@@ -47,8 +47,8 @@ import { Route as ApiAuthSessionRouteImport } from './routes/api/auth/session'
 import { Route as ApiAuthSetup2faRouteImport } from './routes/api/auth/setup-2fa'
 import { Route as ApiAuthVerifyRouteImport } from './routes/api/auth/verify'
 import { Route as ApiCronJobRouteImport } from './routes/api/cron/$job'
-import { Route as ApiFinanceAccountsRouteImport } from './routes/api/finance/accounts'
 import { Route as ApiFinanceBudgetsRouteImport } from './routes/api/finance/budgets'
+import { Route as ApiFinanceSafeToSpendRouteImport } from './routes/api/finance/safe-to-spend'
 import { Route as ApiFinanceSummaryRouteImport } from './routes/api/finance/summary'
 import { Route as ApiItemsIndexRouteImport } from './routes/api/items/index'
 import { Route as ApiProjectsIndexRouteImport } from './routes/api/projects/index'
@@ -61,6 +61,8 @@ import { Route as ApiSlackStatusRouteImport } from './routes/api/slack/status'
 import { Route as ApiTokensIndexRouteImport } from './routes/api/tokens/index'
 import { Route as ApiTokensIdRouteImport } from './routes/api/tokens/$id'
 import { Route as ApiActionsIdResolveRouteImport } from './routes/api/actions/$id/resolve'
+import { Route as ApiFinanceAccountsIndexRouteImport } from './routes/api/finance/accounts/index'
+import { Route as ApiFinanceAccountsIdRouteImport } from './routes/api/finance/accounts/$id'
 import { Route as ApiFinanceTransactionsIndexRouteImport } from './routes/api/finance/transactions/index'
 import { Route as ApiFinanceTransactionsIdRouteImport } from './routes/api/finance/transactions/$id'
 import { Route as ApiIntegrationsGoogleCallbackRouteImport } from './routes/api/integrations/google/callback'
@@ -263,14 +265,14 @@ const ApiCronJobRoute = ApiCronJobRouteImport.update({
   path: '/api/cron/$job',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiFinanceAccountsRoute = ApiFinanceAccountsRouteImport.update({
-  id: '/api/finance/accounts',
-  path: '/api/finance/accounts',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiFinanceBudgetsRoute = ApiFinanceBudgetsRouteImport.update({
   id: '/api/finance/budgets',
   path: '/api/finance/budgets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFinanceSafeToSpendRoute = ApiFinanceSafeToSpendRouteImport.update({
+  id: '/api/finance/safe-to-spend',
+  path: '/api/finance/safe-to-spend',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFinanceSummaryRoute = ApiFinanceSummaryRouteImport.update({
@@ -331,6 +333,16 @@ const ApiTokensIdRoute = ApiTokensIdRouteImport.update({
 const ApiActionsIdResolveRoute = ApiActionsIdResolveRouteImport.update({
   id: '/api/actions/$id/resolve',
   path: '/api/actions/$id/resolve',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFinanceAccountsIndexRoute = ApiFinanceAccountsIndexRouteImport.update({
+  id: '/api/finance/accounts/',
+  path: '/api/finance/accounts/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFinanceAccountsIdRoute = ApiFinanceAccountsIdRouteImport.update({
+  id: '/api/finance/accounts/$id',
+  path: '/api/finance/accounts/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFinanceTransactionsIndexRoute =
@@ -435,8 +447,8 @@ export interface FileRoutesByFullPath {
   '/api/auth/setup-2fa': typeof ApiAuthSetup2faRoute
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
-  '/api/finance/accounts': typeof ApiFinanceAccountsRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
@@ -450,6 +462,7 @@ export interface FileRoutesByFullPath {
   '/api/reviews/': typeof ApiReviewsIndexRoute
   '/api/tokens/': typeof ApiTokensIndexRoute
   '/api/actions/$id/resolve': typeof ApiActionsIdResolveRoute
+  '/api/finance/accounts/$id': typeof ApiFinanceAccountsIdRoute
   '/api/finance/transactions/$id': typeof ApiFinanceTransactionsIdRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
   '/api/integrations/google/connect': typeof ApiIntegrationsGoogleConnectRoute
@@ -458,6 +471,7 @@ export interface FileRoutesByFullPath {
   '/api/integrations/google/sync': typeof ApiIntegrationsGoogleSyncRoute
   '/api/items/$id/habit-logs': typeof ApiItemsIdHabitLogsRoute
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
+  '/api/finance/accounts/': typeof ApiFinanceAccountsIndexRoute
   '/api/finance/transactions/': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id/': typeof ApiItemsIdIndexRoute
   '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
@@ -500,8 +514,8 @@ export interface FileRoutesByTo {
   '/api/auth/setup-2fa': typeof ApiAuthSetup2faRoute
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
-  '/api/finance/accounts': typeof ApiFinanceAccountsRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
@@ -515,6 +529,7 @@ export interface FileRoutesByTo {
   '/api/reviews': typeof ApiReviewsIndexRoute
   '/api/tokens': typeof ApiTokensIndexRoute
   '/api/actions/$id/resolve': typeof ApiActionsIdResolveRoute
+  '/api/finance/accounts/$id': typeof ApiFinanceAccountsIdRoute
   '/api/finance/transactions/$id': typeof ApiFinanceTransactionsIdRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
   '/api/integrations/google/connect': typeof ApiIntegrationsGoogleConnectRoute
@@ -523,6 +538,7 @@ export interface FileRoutesByTo {
   '/api/integrations/google/sync': typeof ApiIntegrationsGoogleSyncRoute
   '/api/items/$id/habit-logs': typeof ApiItemsIdHabitLogsRoute
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
+  '/api/finance/accounts': typeof ApiFinanceAccountsIndexRoute
   '/api/finance/transactions': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id': typeof ApiItemsIdIndexRoute
   '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
@@ -566,8 +582,8 @@ export interface FileRoutesById {
   '/api/auth/setup-2fa': typeof ApiAuthSetup2faRoute
   '/api/auth/verify': typeof ApiAuthVerifyRoute
   '/api/cron/$job': typeof ApiCronJobRoute
-  '/api/finance/accounts': typeof ApiFinanceAccountsRoute
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
+  '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
@@ -581,6 +597,7 @@ export interface FileRoutesById {
   '/api/reviews/': typeof ApiReviewsIndexRoute
   '/api/tokens/': typeof ApiTokensIndexRoute
   '/api/actions/$id/resolve': typeof ApiActionsIdResolveRoute
+  '/api/finance/accounts/$id': typeof ApiFinanceAccountsIdRoute
   '/api/finance/transactions/$id': typeof ApiFinanceTransactionsIdRoute
   '/api/integrations/google/callback': typeof ApiIntegrationsGoogleCallbackRoute
   '/api/integrations/google/connect': typeof ApiIntegrationsGoogleConnectRoute
@@ -589,6 +606,7 @@ export interface FileRoutesById {
   '/api/integrations/google/sync': typeof ApiIntegrationsGoogleSyncRoute
   '/api/items/$id/habit-logs': typeof ApiItemsIdHabitLogsRoute
   '/api/items/$id/links': typeof ApiItemsIdLinksRoute
+  '/api/finance/accounts/': typeof ApiFinanceAccountsIndexRoute
   '/api/finance/transactions/': typeof ApiFinanceTransactionsIndexRoute
   '/api/items/$id/': typeof ApiItemsIdIndexRoute
   '/api/finance/installments/$id/pay': typeof ApiFinanceInstallmentsIdPayRoute
@@ -633,8 +651,8 @@ export interface FileRouteTypes {
     | '/api/auth/setup-2fa'
     | '/api/auth/verify'
     | '/api/cron/$job'
-    | '/api/finance/accounts'
     | '/api/finance/budgets'
+    | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
     | '/api/reviews/$id'
@@ -648,6 +666,7 @@ export interface FileRouteTypes {
     | '/api/reviews/'
     | '/api/tokens/'
     | '/api/actions/$id/resolve'
+    | '/api/finance/accounts/$id'
     | '/api/finance/transactions/$id'
     | '/api/integrations/google/callback'
     | '/api/integrations/google/connect'
@@ -656,6 +675,7 @@ export interface FileRouteTypes {
     | '/api/integrations/google/sync'
     | '/api/items/$id/habit-logs'
     | '/api/items/$id/links'
+    | '/api/finance/accounts/'
     | '/api/finance/transactions/'
     | '/api/items/$id/'
     | '/api/finance/installments/$id/pay'
@@ -698,8 +718,8 @@ export interface FileRouteTypes {
     | '/api/auth/setup-2fa'
     | '/api/auth/verify'
     | '/api/cron/$job'
-    | '/api/finance/accounts'
     | '/api/finance/budgets'
+    | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
     | '/api/reviews/$id'
@@ -713,6 +733,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/api/tokens'
     | '/api/actions/$id/resolve'
+    | '/api/finance/accounts/$id'
     | '/api/finance/transactions/$id'
     | '/api/integrations/google/callback'
     | '/api/integrations/google/connect'
@@ -721,6 +742,7 @@ export interface FileRouteTypes {
     | '/api/integrations/google/sync'
     | '/api/items/$id/habit-logs'
     | '/api/items/$id/links'
+    | '/api/finance/accounts'
     | '/api/finance/transactions'
     | '/api/items/$id'
     | '/api/finance/installments/$id/pay'
@@ -763,8 +785,8 @@ export interface FileRouteTypes {
     | '/api/auth/setup-2fa'
     | '/api/auth/verify'
     | '/api/cron/$job'
-    | '/api/finance/accounts'
     | '/api/finance/budgets'
+    | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
     | '/api/projects/$id'
     | '/api/reviews/$id'
@@ -778,6 +800,7 @@ export interface FileRouteTypes {
     | '/api/reviews/'
     | '/api/tokens/'
     | '/api/actions/$id/resolve'
+    | '/api/finance/accounts/$id'
     | '/api/finance/transactions/$id'
     | '/api/integrations/google/callback'
     | '/api/integrations/google/connect'
@@ -786,6 +809,7 @@ export interface FileRouteTypes {
     | '/api/integrations/google/sync'
     | '/api/items/$id/habit-logs'
     | '/api/items/$id/links'
+    | '/api/finance/accounts/'
     | '/api/finance/transactions/'
     | '/api/items/$id/'
     | '/api/finance/installments/$id/pay'
@@ -829,8 +853,8 @@ export interface RootRouteChildren {
   ApiAuthSetup2faRoute: typeof ApiAuthSetup2faRoute
   ApiAuthVerifyRoute: typeof ApiAuthVerifyRoute
   ApiCronJobRoute: typeof ApiCronJobRoute
-  ApiFinanceAccountsRoute: typeof ApiFinanceAccountsRoute
   ApiFinanceBudgetsRoute: typeof ApiFinanceBudgetsRoute
+  ApiFinanceSafeToSpendRoute: typeof ApiFinanceSafeToSpendRoute
   ApiFinanceSummaryRoute: typeof ApiFinanceSummaryRoute
   ApiProjectsIdRoute: typeof ApiProjectsIdRoute
   ApiReviewsIdRoute: typeof ApiReviewsIdRoute
@@ -844,6 +868,7 @@ export interface RootRouteChildren {
   ApiReviewsIndexRoute: typeof ApiReviewsIndexRoute
   ApiTokensIndexRoute: typeof ApiTokensIndexRoute
   ApiActionsIdResolveRoute: typeof ApiActionsIdResolveRoute
+  ApiFinanceAccountsIdRoute: typeof ApiFinanceAccountsIdRoute
   ApiFinanceTransactionsIdRoute: typeof ApiFinanceTransactionsIdRoute
   ApiIntegrationsGoogleCallbackRoute: typeof ApiIntegrationsGoogleCallbackRoute
   ApiIntegrationsGoogleConnectRoute: typeof ApiIntegrationsGoogleConnectRoute
@@ -852,6 +877,7 @@ export interface RootRouteChildren {
   ApiIntegrationsGoogleSyncRoute: typeof ApiIntegrationsGoogleSyncRoute
   ApiItemsIdHabitLogsRoute: typeof ApiItemsIdHabitLogsRoute
   ApiItemsIdLinksRoute: typeof ApiItemsIdLinksRoute
+  ApiFinanceAccountsIndexRoute: typeof ApiFinanceAccountsIndexRoute
   ApiFinanceTransactionsIndexRoute: typeof ApiFinanceTransactionsIndexRoute
   ApiItemsIdIndexRoute: typeof ApiItemsIdIndexRoute
   ApiFinanceInstallmentsIdPayRoute: typeof ApiFinanceInstallmentsIdPayRoute
@@ -1125,18 +1151,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCronJobRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/finance/accounts': {
-      id: '/api/finance/accounts'
-      path: '/api/finance/accounts'
-      fullPath: '/api/finance/accounts'
-      preLoaderRoute: typeof ApiFinanceAccountsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/finance/budgets': {
       id: '/api/finance/budgets'
       path: '/api/finance/budgets'
       fullPath: '/api/finance/budgets'
       preLoaderRoute: typeof ApiFinanceBudgetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/finance/safe-to-spend': {
+      id: '/api/finance/safe-to-spend'
+      path: '/api/finance/safe-to-spend'
+      fullPath: '/api/finance/safe-to-spend'
+      preLoaderRoute: typeof ApiFinanceSafeToSpendRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/finance/summary': {
@@ -1221,6 +1247,20 @@ declare module '@tanstack/react-router' {
       path: '/api/actions/$id/resolve'
       fullPath: '/api/actions/$id/resolve'
       preLoaderRoute: typeof ApiActionsIdResolveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/finance/accounts/': {
+      id: '/api/finance/accounts/'
+      path: '/api/finance/accounts'
+      fullPath: '/api/finance/accounts/'
+      preLoaderRoute: typeof ApiFinanceAccountsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/finance/accounts/$id': {
+      id: '/api/finance/accounts/$id'
+      path: '/api/finance/accounts/$id'
+      fullPath: '/api/finance/accounts/$id'
+      preLoaderRoute: typeof ApiFinanceAccountsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/finance/transactions/': {
@@ -1341,8 +1381,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSetup2faRoute: ApiAuthSetup2faRoute,
   ApiAuthVerifyRoute: ApiAuthVerifyRoute,
   ApiCronJobRoute: ApiCronJobRoute,
-  ApiFinanceAccountsRoute: ApiFinanceAccountsRoute,
   ApiFinanceBudgetsRoute: ApiFinanceBudgetsRoute,
+  ApiFinanceSafeToSpendRoute: ApiFinanceSafeToSpendRoute,
   ApiFinanceSummaryRoute: ApiFinanceSummaryRoute,
   ApiProjectsIdRoute: ApiProjectsIdRoute,
   ApiReviewsIdRoute: ApiReviewsIdRoute,
@@ -1356,6 +1396,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReviewsIndexRoute: ApiReviewsIndexRoute,
   ApiTokensIndexRoute: ApiTokensIndexRoute,
   ApiActionsIdResolveRoute: ApiActionsIdResolveRoute,
+  ApiFinanceAccountsIdRoute: ApiFinanceAccountsIdRoute,
   ApiFinanceTransactionsIdRoute: ApiFinanceTransactionsIdRoute,
   ApiIntegrationsGoogleCallbackRoute: ApiIntegrationsGoogleCallbackRoute,
   ApiIntegrationsGoogleConnectRoute: ApiIntegrationsGoogleConnectRoute,
@@ -1364,6 +1405,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIntegrationsGoogleSyncRoute: ApiIntegrationsGoogleSyncRoute,
   ApiItemsIdHabitLogsRoute: ApiItemsIdHabitLogsRoute,
   ApiItemsIdLinksRoute: ApiItemsIdLinksRoute,
+  ApiFinanceAccountsIndexRoute: ApiFinanceAccountsIndexRoute,
   ApiFinanceTransactionsIndexRoute: ApiFinanceTransactionsIndexRoute,
   ApiItemsIdIndexRoute: ApiItemsIdIndexRoute,
   ApiFinanceInstallmentsIdPayRoute: ApiFinanceInstallmentsIdPayRoute,

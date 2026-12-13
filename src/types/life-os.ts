@@ -349,6 +349,9 @@ export interface PreferencesDTO {
   notificationsEnabled: boolean;
   currency: CurrencyCode;
   timezone: string;
+  paydayDayOfMonth: number | null;
+  essentialsPerDay: number;
+  minimumBuffer: number;
   hasApiKey: boolean;
 }
 
@@ -463,9 +466,81 @@ export interface FinanceInstallmentItem {
   remainingCount: number;
   monthlyAmount: number;
   remainingAmount: number;
+  fee: number;
+  obligationTotal: number;
   currency: string;
   startDate: string | null;
   dueDate: string | null;
+}
+
+export type SafeToSpendStatus = "ok" | "short" | "needs_setup";
+export type SafeToSpendMissingField = "payday" | "accounts";
+
+export interface SafeToSpendSettings {
+  paydayDayOfMonth: number | null;
+  essentialsPerDay: number;
+  minimumBuffer: number;
+}
+
+export interface SafeToSpendSubscriptionItem {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  recurringRule: string;
+  occurrences: number;
+  dueBeforePayday: number;
+  nextDueDate: string | null;
+}
+
+export interface SafeToSpendInstallmentItem {
+  id: string;
+  title: string;
+  provider: string | null;
+  monthlyAmount: number;
+  periodsDue: number;
+  dueBeforePayday: number;
+  obligationTotal: number;
+  fee: number;
+  remainingAmount: number;
+  months: number;
+}
+
+export interface SafeToSpendResult {
+  status: SafeToSpendStatus;
+  missing: SafeToSpendMissingField[];
+  currency: string;
+  today: string;
+  nextPayday: string | null;
+  daysUntilPayday: number | null;
+  available: {
+    accountsTotal: number;
+    sinceUpdateNet: number;
+    total: number;
+    anchor: string | null;
+  };
+  commitments: {
+    subscriptions: SafeToSpendSubscriptionItem[];
+    installments: SafeToSpendInstallmentItem[];
+    total: number;
+  };
+  essentials: {
+    perDay: number;
+    total: number;
+  };
+  minimumBuffer: number;
+  safeToSpend: number | null;
+  perDay: number | null;
+  purchaseAmount: number | null;
+  afterPurchase: number | null;
+  settings: SafeToSpendSettings;
+  skipped: {
+    otherCurrencyAccounts: number;
+    otherCurrencyTransactions: number;
+    otherCurrencySubscriptions: number;
+    otherCurrencyInstallments: number;
+    undatedSubscriptions: number;
+  };
 }
 
 export interface FinanceSavingsGoal {
@@ -756,4 +831,19 @@ export interface UpsertFinanceBudgetPayload {
   category: string;
   limitAmount: number;
   currency?: CurrencyCode;
+}
+
+export interface CreateFinanceAccountPayload {
+  name: string;
+  type: "cash" | "bank" | "credit" | "savings" | "debt";
+  balance?: number;
+  currency?: CurrencyCode;
+}
+
+export type UpdateFinanceAccountPayload = Partial<CreateFinanceAccountPayload>;
+
+export interface UpdateSafeToSpendSettingsPayload {
+  paydayDayOfMonth?: number | null;
+  essentialsPerDay?: number;
+  minimumBuffer?: number;
 }

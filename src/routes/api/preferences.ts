@@ -1,37 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
-import { db } from "@/lib/db";
-import { ok, bad, parseJsonObject, parseValidatedBody } from "@/lib/api";
-import { requireAuth, type AuthContext } from "@/lib/auth";
+import { ok, bad, parseValidatedBody } from "@/lib/api";
+import { requireAuth } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
+import {
+  loadStoredPrefs,
+  updateStoredPrefs,
+  type StoredPreferences,
+} from "@/lib/services/preferences";
 import { updatePreferencesSchema } from "@/lib/validators";
 
-const DEFAULT_PREFS = {
-  aiEnabled: true,
-  aiSmartInbox: true,
-  aiProvider: "z-ai-sdk", // z-ai-sdk | openai-compatible | custom
-  aiApiKey: "",
-  aiBaseUrl: "",
-  aiModel: "",
-  qrLoginEnabled: true,
-  notificationsEnabled: false,
-  currency: "VND",
-};
-
-type StoredPrefs = typeof DEFAULT_PREFS & { timezone?: string };
-
-async function resolvePrefsId(auth: AuthContext): Promise<string> {
-  if (auth.via === "session") {
-    return `prefs-${auth.userId}`;
-  }
-  const primaryUser = await db.user.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-  return `prefs-${primaryUser?.id ?? auth.userId}`;
-}
-
-function serializePreferences(prefs: StoredPrefs) {
+function serializePreferences(prefs: StoredPreferences) {
   const { aiApiKey, ...safePrefs } = prefs;
   return {
     ...safePrefs,
@@ -48,11 +27,7 @@ export const Route = createFileRoute("/api/preferences")({
         const auth = await requireAuth(request, { allowApiToken: true });
         if (!auth) return bad("Unauthorized", 401);
 
-        const prefsId = await resolvePrefsId(auth);
-        const setting = await db.setting.findUnique({ where: { id: prefsId } });
-        const saved = parseJsonObject<Partial<StoredPrefs>>(setting?.value);
-        const prefs: StoredPrefs = saved ? { ...DEFAULT_PREFS, ...saved } : DEFAULT_PREFS;
-
+        const prefs = await loadStoredPrefs(auth.userId);
         return ok(serializePreferences(prefs));
       },
 
@@ -66,29 +41,18 @@ export const Route = createFileRoute("/api/preferences")({
           return bad(parsed.error, 400);
         }
 
-        const prefsId = await resolvePrefsId(auth);
-        const existing = await db.setting.findUnique({ where: { id: prefsId } });
-        const savedExisting = parseJsonObject<Partial<StoredPrefs>>(existing?.value);
-        const current: StoredPrefs = savedExisting
-          ? { ...DEFAULT_PREFS, ...savedExisting }
-          : { ...DEFAULT_PREFS };
-
         const { aiApiKey: incomingKey, ...restData } = parsed.data;
-        const merged = { ...current, ...restData };
-
-        if (incomingKey !== undefined) {
-          if (incomingKey === "") {
-            // Preserve existing saved API key when empty string is sent
-            merged.aiApiKey = current.aiApiKey;
-          } else {
-            merged.aiApiKey = encryptSecret(incomingKey);
+        const merged = await updateStoredPrefs(auth.userId, (current) => {
+          const next = { ...current, ...restData };
+          if (incomingKey !== undefined) {
+            if (incomingKey === "") {
+              // Preserve existing saved API key when empty string is sent
+              next.aiApiKey = current.aiApiKey;
+            } else {
+              next.aiApiKey = encryptSecret(incomingKey);
+            }
           }
-        }
-
-        await db.setting.upsert({
-          where: { id: prefsId },
-          update: { value: JSON.stringify(merged) },
-          create: { id: prefsId, value: JSON.stringify(merged) },
+          return next;
         });
 
         return ok(serializePreferences(merged));

@@ -143,6 +143,8 @@ export interface InstallmentState {
   remainingCount: number;
   monthlyAmount: number;
   remainingAmount: number;
+  fee: number;
+  obligationTotal: number;
   nextDueDate: Date | null;
   finished: boolean;
 }
@@ -160,9 +162,15 @@ export function installmentState(
 
   const currency = resolveFinanceCurrency(meta);
   const explicitAmount = toFinanceNumber(meta?.amount);
-  const monthlyAmount =
-    explicitAmount > 0 ? explicitAmount : defaultInstallmentAmount(total, months, currency);
-  const remainingAmount = roundCurrency(remainingCount * monthlyAmount);
+  const defaultAmount = defaultInstallmentAmount(total, months, currency);
+  const monthlyAmount = explicitAmount > 0 ? explicitAmount : defaultAmount;
+  const isDefaultRoundedAmount = explicitAmount > 0 && explicitAmount === defaultAmount;
+  const fee =
+    explicitAmount > 0 && months > 0 && !isDefaultRoundedAmount
+      ? Math.max(0, roundCurrency(months * explicitAmount - total))
+      : 0;
+  const obligationTotal = roundCurrency(total + fee);
+  const remainingAmount = Math.min(obligationTotal, roundCurrency(remainingCount * monthlyAmount));
 
   const parsedStart = parseDateOrNull(startDate);
   const nextDueDate = finished || !parsedStart ? null : addUtcMonths(parsedStart, paidCount);
@@ -174,6 +182,8 @@ export function installmentState(
     remainingCount,
     monthlyAmount,
     remainingAmount,
+    fee,
+    obligationTotal,
     nextDueDate,
     finished,
   };

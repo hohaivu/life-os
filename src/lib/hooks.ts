@@ -10,6 +10,7 @@ import type {
   AgentToolCall,
   ApiTokenSummary,
   CalendarResponse,
+  CreateFinanceAccountPayload,
   CreateFinanceTransactionPayload,
   CreateItemPayload,
   CreateLinkPayload,
@@ -19,6 +20,7 @@ import type {
   DashboardStatsDTO,
   DeleteResponse,
   DomainDTO,
+  FinanceAccountDTO,
   FinanceBudgetDTO,
   FinanceBudgetItem,
   FinanceInstallmentItem,
@@ -44,13 +46,16 @@ import type {
   ProjectWithStatsDTO,
   QuickCapturePayload,
   ReviewDTO,
+  SafeToSpendResult,
   SearchResponse,
   SlackStatus,
   TagDTO,
+  UpdateFinanceAccountPayload,
   UpdateFinanceTransactionPayload,
   UpdateItemPayload,
   UpdateProjectPayload,
   UpdateReviewPayload,
+  UpdateSafeToSpendSettingsPayload,
   UpsertFinanceBudgetPayload,
 } from "@/types/life-os";
 
@@ -59,10 +64,12 @@ export type {
   AgentToolCall,
   AgentMessageItem,
   SlackStatus,
+  FinanceAccountDTO,
   FinanceBudgetItem,
   FinanceInstallmentItem,
   FinanceSubscriptionItem,
   FinanceSavingsGoal,
+  SafeToSpendResult,
   GoogleCalendarStatus,
   ApiTokenSummary,
   CsvExportType,
@@ -89,6 +96,10 @@ export const qk = {
   aiChat: (threadId = "web-main") => ["aiChat", threadId] as const,
   slackStatus: ["slackStatus"] as const,
   financeSummary: (month: string) => ["finance", "summary", month] as const,
+  safeToSpend: (purchaseAmount?: number) =>
+    purchaseAmount !== undefined
+      ? (["finance", "safe-to-spend", purchaseAmount] as const)
+      : (["finance", "safe-to-spend"] as const),
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
 };
@@ -730,6 +741,72 @@ export function usePayInstallment() {
     onError: () => {
       void qc.invalidateQueries({ queryKey: ["finance"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+    },
+  });
+}
+
+export function useSafeToSpend(purchaseAmount?: number) {
+  const qs =
+    purchaseAmount !== undefined && Number.isFinite(purchaseAmount) && purchaseAmount > 0
+      ? `?purchase=${encodeURIComponent(String(purchaseAmount))}`
+      : "";
+  return useQuery({
+    queryKey: qk.safeToSpend(purchaseAmount),
+    queryFn: () => jfetch<SafeToSpendResult>(`/api/finance/safe-to-spend${qs}`),
+  });
+}
+
+export function useCreateFinanceAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateFinanceAccountPayload) =>
+      jfetch<{ account: FinanceAccountDTO }>("/api/finance/accounts", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function useUpdateFinanceAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: UpdateFinanceAccountPayload & { id: string }) =>
+      jfetch<{ account: FinanceAccountDTO }>(`/api/finance/accounts/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function useDeleteFinanceAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      jfetch<{ ok: boolean }>(`/api/finance/accounts/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
+    },
+  });
+}
+
+export function useUpdateSafeToSpendSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: UpdateSafeToSpendSettingsPayload) =>
+      jfetch<PreferencesDTO>("/api/preferences", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["finance"] });
     },
   });
 }

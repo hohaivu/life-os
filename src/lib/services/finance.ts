@@ -5,7 +5,7 @@ import {
   getEffectiveTimezone,
   getMonthBoundsInTimezone,
 } from "@/lib/ai/timezone";
-import { parseItemMetadata, parseJsonObject } from "@/lib/api";
+import { parseItemMetadata } from "@/lib/api";
 import {
   installmentState,
   isInstallmentMeta,
@@ -17,6 +17,7 @@ import {
   toFinanceNumber,
 } from "@/lib/finance-commitments";
 import { toIsoOrNull } from "@/lib/services/life";
+import { loadStoredPrefs, type StoredPreferences } from "@/lib/services/preferences";
 import type {
   FinanceBudgetItem,
   FinanceInstallmentItem,
@@ -53,6 +54,9 @@ export type FinanceAccountLike = {
   type: string;
   balance: number | string | { toNumber(): number };
   currency?: string;
+  balanceAsOf?: Date | string | null;
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
 };
 
 export type SerializedTransaction<T extends FinanceTransactionLike = FinanceTransactionLike> = {
@@ -64,7 +68,10 @@ export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = 
 };
 
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
-  [K in keyof T]: K extends "balance" ? number : T[K];
+  [K in keyof Omit<T, "balance" | "balanceAsOf">]: T[K];
+} & {
+  balance: number;
+  balanceAsOf: string;
 };
 
 export const FINANCE_ITEM_SELECT = {
@@ -162,6 +169,8 @@ export function serializeInstallmentItem(
     remainingCount: state.remainingCount,
     monthlyAmount: state.monthlyAmount,
     remainingAmount: state.remainingAmount,
+    fee: state.fee,
+    obligationTotal: state.obligationTotal,
     currency: resolveFinanceCurrency(meta, defaultCurrency),
     startDate: toIsoOrNull(item.startDate),
     dueDate: state.finished ? null : toIsoOrNull(state.nextDueDate ?? item.dueDate),
@@ -349,9 +358,15 @@ export function serializeBudget<T extends FinanceBudgetLike>(budget: T): Seriali
 }
 
 export function serializeAccount<T extends FinanceAccountLike>(account: T): SerializedAccount<T> {
+  const balanceAsOf =
+    toIsoOrNull(account.balanceAsOf) ??
+    toIsoOrNull(account.updatedAt) ??
+    toIsoOrNull(account.createdAt) ??
+    new Date(0).toISOString();
   return {
     ...account,
     balance: toFinanceNumber(account.balance),
+    balanceAsOf,
   } as SerializedAccount<T>;
 }
 
@@ -485,43 +500,20 @@ export function computeMonthlySummary(params: {
   };
 }
 
-interface UserPrefsJson {
-  currency?: string;
-  timezone?: string;
-}
-
-async function loadPrefsJson(userId?: string): Promise<UserPrefsJson | null> {
-  let targetUserId = userId;
-  if (!targetUserId || targetUserId === "api-token") {
-    const primaryUser = await db.user.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
-    targetUserId = primaryUser?.id;
-  }
-
-  if (!targetUserId) return null;
-
-  const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });
-  if (!setting?.value) return null;
-
-  return parseJsonObject<UserPrefsJson>(setting.value);
-}
-
-function extractCurrency(parsed: UserPrefsJson | null): string {
+function extractCurrency(parsed: Pick<StoredPreferences, "currency"> | null): string {
   return typeof parsed?.currency === "string" && parsed.currency ? parsed.currency : "VND";
 }
 
-function extractTimezone(parsed: UserPrefsJson | null): string {
+function extractTimezone(parsed: Pick<StoredPreferences, "timezone"> | null): string {
   return getEffectiveTimezone(typeof parsed?.timezone === "string" ? parsed.timezone : undefined);
 }
 
 export async function resolveUserCurrency(userId?: string): Promise<string> {
-  return extractCurrency(await loadPrefsJson(userId));
+  return extractCurrency(await loadStoredPrefs(userId));
 }
 
 export async function resolveUserTimezone(userId?: string): Promise<string> {
-  return extractTimezone(await loadPrefsJson(userId));
+  return extractTimezone(await loadStoredPrefs(userId));
 }
 
 export async function getMonthlyFinanceSummary(
@@ -531,7 +523,7 @@ export async function getMonthlyFinanceSummary(
   timeZone?: string,
 ): Promise<MonthlyFinanceSummary> {
   const trimmedTimeZone = timeZone?.trim();
-  const prefs = !defaultCurrency || !trimmedTimeZone ? await loadPrefsJson(userId) : null;
+  const prefs = !defaultCurrency || !trimmedTimeZone ? await loadStoredPrefs(userId) : null;
   const currency = defaultCurrency || extractCurrency(prefs);
   const resolvedTimeZone = trimmedTimeZone
     ? getEffectiveTimezone(trimmedTimeZone)
