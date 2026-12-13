@@ -208,14 +208,14 @@ export const Route = createFileRoute("/api/seed")({
           title: "Meditate 10 minutes",
           domainId: domainMap.life,
           status: "active",
-          metadata: { cadence: "daily", target: 10, unit: "min", streak: 4 },
+          metadata: { cadence: "daily", target: 10, unit: "min" },
         });
         const runHabit = await item({
           type: "habit",
           title: "Run / Walk 5km",
           domainId: domainMap.life,
           status: "active",
-          metadata: { cadence: "daily", target: 5, unit: "km", streak: 2 },
+          metadata: { cadence: "daily", target: 5, unit: "km" },
         });
         const readHabit = await item({
           type: "habit",
@@ -223,21 +223,21 @@ export const Route = createFileRoute("/api/seed")({
           domainId: domainMap.growth,
           status: "active",
           projectId: pmap["Read 24 Books"],
-          metadata: { cadence: "daily", target: 20, unit: "pages", streak: 6 },
+          metadata: { cadence: "daily", target: 20, unit: "pages", minLabel: "1 page" },
         });
         const waterHabit = await item({
           type: "habit",
           title: "Drink 2L water",
           domainId: domainMap.life,
           status: "active",
-          metadata: { cadence: "daily", target: 2, unit: "L", streak: 9 },
+          metadata: { cadence: "daily", target: 2, unit: "L" },
         });
         const writeHabit = await item({
           type: "habit",
           title: "Morning pages",
           domainId: domainMap.life,
           status: "active",
-          metadata: { cadence: "daily", target: 1, unit: "entry", streak: 3 },
+          metadata: { cadence: "daily", target: 1, unit: "entry" },
         });
 
         // Habit logs

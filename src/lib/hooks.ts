@@ -5,6 +5,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { extractJsonErrorMessage } from "@/lib/api";
 import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
+import type { HabitLevel } from "@/lib/habit-momentum";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
 import type { UpdatePreferencesInput } from "@/lib/validators";
 import { useLifeOS } from "@/store/life-os";
@@ -467,14 +468,17 @@ export function toggleHabitLog({
   id,
   date,
   value,
+  level,
 }: {
   id: string;
   date?: string;
   value?: number;
+  level?: HabitLevel;
 }): Promise<HabitToggleResponse> {
-  const body: { date?: string; value?: number } = {};
+  const body: { date?: string; value?: number; level?: HabitLevel } = {};
   if (date !== undefined) body.date = date;
   if (value !== undefined) body.value = value;
+  if (level !== undefined) body.level = level;
   return jmutate<HabitToggleResponse>(`/api/items/${id}/habit-logs`, "POST", body);
 }
 

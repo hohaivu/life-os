@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
 import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
+import { HABIT_LEVELS } from "@/lib/habit-momentum";
 import { HHMM_REGEX } from "@/lib/notification-policy";
 
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
@@ -137,7 +138,7 @@ export const itemMetadataSchema = z.object({
   cadence: z.string().optional(),
   target: z.number().optional(),
   unit: z.string().optional(),
-  streak: z.number().optional(),
+  minLabel: z.string().trim().max(120).optional(),
   consistency7d: z.number().optional(),
   kind: z.string().optional(),
   amount: z.number().optional(),
@@ -503,6 +504,7 @@ export const toggleHabitLogSchema = z.object({
     .optional(),
   value: z.number().int().min(0).max(10000).optional(),
   note: z.string().max(500).nullable().optional(),
+  level: z.enum(HABIT_LEVELS).optional(),
 });
 
 export const createLinkSchema = z.object({

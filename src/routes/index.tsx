@@ -77,7 +77,7 @@ const softwareJsonLd = {
   runtimePlatform: "TanStack Start",
   keywords: siteConfig.keywords.join(", "),
   featureList: [
-    "Habit tracker with streaks and weekly heatmaps",
+    "Habit tracker with 7-day momentum and weekly heatmaps",
     "Journal app with mood tracking and reflections",
     "Task manager with priorities, due dates, and inbox capture",
     "Master calendar for tasks, bills, appointments, and events",
@@ -679,18 +679,15 @@ function LandingPage() {
                   <Repeat className="h-5 w-5" />
                 </span>
                 <h3 className="text-lg font-semibold">Habit Tracker</h3>
-                <span className="ml-auto inline-flex items-center gap-0.5 text-[10px] text-muted-foreground">
-                  <Flame className="h-3 w-3 text-orange-500" /> 9 day streak
-                </span>
               </div>
               <p className="mb-4 text-sm text-muted-foreground">
-                Build streaks with a visual heatmap. One tap to log.
+                Build momentum with a 7-day view. One tap to log; a minimum version still counts.
               </p>
               <div className="space-y-2">
                 {[
-                  { name: "Meditate 10 min", done: [1, 1, 0, 1, 1, 1, 0], streak: 4 },
-                  { name: "Read 20 pages", done: [1, 1, 1, 1, 0, 1, 1], streak: 6 },
-                  { name: "Drink 2L water", done: [1, 1, 1, 1, 1, 1, 1], streak: 9 },
+                  { name: "Meditate 10 min", done: [1, 1, 0, 1, 1, 1, 0] },
+                  { name: "Read 20 pages", done: [1, 1, 1, 1, 0, 1, 1] },
+                  { name: "Drink 2L water", done: [1, 1, 1, 1, 1, 1, 1] },
                 ].map((h) => (
                   <div key={h.name} className="flex items-center gap-2">
                     <span className="w-28 truncate text-xs font-medium">{h.name}</span>
@@ -702,10 +699,6 @@ function LandingPage() {
                         />
                       ))}
                     </div>
-                    <span className="ml-auto inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-500">
-                      <Flame className="h-3 w-3" />
-                      {h.streak}
-                    </span>
                   </div>
                 ))}
               </div>
@@ -782,7 +775,7 @@ function LandingPage() {
                 icon: Repeat,
                 color: "#10b981",
                 title: "Habit Tracker",
-                desc: "Build streaks with a beautiful heatmap. Mark habits with one tap. See your consistency over weeks at a glance.",
+                desc: "Build momentum with a beautiful heatmap. Mark habits with one tap. See your consistency over weeks at a glance.",
               },
               {
                 icon: TrendingUp,

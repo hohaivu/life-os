@@ -415,7 +415,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
       buildUserPromptMessage([
         "Prepare my Life OS morning briefing for today.",
         "1. Call `getTodayContext` (or read `lifeos://context/today`) and `listPendingActions`.",
-        "2. Summarize today's scheduled time blocks, top priorities across `life`, `work`, `growth`, and `finance`, habit streaks, and any overdue items without guilt.",
+        "2. Summarize today's scheduled time blocks, top priorities across `life`, `work`, `growth`, and `finance`, habit momentum, and any overdue items without guilt.",
         "3. Suggest 1-3 realistic 15-30 minute focus blocks with buffer time. If you propose schedule changes, call `proposeDailyTimeBlocks` or `proposeGuiltFreeReschedule` and clearly state that the proposal awaits human approval.",
       ]),
   );

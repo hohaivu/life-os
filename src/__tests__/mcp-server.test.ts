@@ -3664,7 +3664,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           title: "Morning walk",
           domainId: "dom-life",
           status: "active",
-          metadata: JSON.stringify({ streak: 2 }),
+          metadata: JSON.stringify({ target: 2 }),
         },
       });
       await mockDb.habitLog.create({
@@ -3788,7 +3788,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       await runScheduler(mockDb as never, vnNow, "Asia/Ho_Chi_Minh");
       const updatedHabit = store.items.get("hab-la-ctx");
       expect(JSON.parse(String(updatedHabit?.metadata))).toEqual({
-        streak: 2,
+        target: 2,
         consistency7d: 14,
       });
     });

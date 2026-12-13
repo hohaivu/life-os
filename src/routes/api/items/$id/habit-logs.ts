@@ -42,6 +42,7 @@ export const Route = createFileRoute("/api/items/$id/habit-logs")({
           dateKey: key,
           value: parsed.data.value,
           note: parsed.data.note,
+          level: parsed.data.level,
         });
         return ok(result);
       }),

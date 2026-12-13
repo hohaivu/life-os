@@ -6,7 +6,7 @@ import { advanceRecurringDate, normalizeRecurrenceRule } from "@/lib/recurrence"
 import { rollOverFinanceFunds } from "@/lib/services/finance-funds";
 
 /**
- * Gentle 7-day habit consistency percentage (0-100) without punitive streak resets.
+ * Gentle 7-day habit consistency percentage (0-100); a missed day never wipes earlier progress.
  * `now` must be the stored-day UTC midnight anchor (e.g. `getLocalAnchorUtcDate(now, timezone).todayUtc`),
  * matching HabitLog's UTC-midnight storage rule.
  */
@@ -121,7 +121,7 @@ export async function runScheduler(
     results.push({ type: "task", created: taskDetails.length, details: taskDetails });
   }
 
-  // 3. Gentle 7-day habit consistency (never reset streak to 0)
+  // 3. Gentle 7-day habit consistency
   const { todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
   const habits = await prisma.item.findMany({
     where: { type: "habit", status: "active" },

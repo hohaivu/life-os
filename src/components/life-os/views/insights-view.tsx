@@ -116,7 +116,7 @@ export function InsightsView() {
               }}
               disabled={runScheduler.isPending}
               className="gap-1.5"
-              title="Advance recurring items and reset stale habit streaks"
+              title="Advance recurring items and refresh 7-day habit consistency"
             >
               <Icon
                 name={runScheduler.isPending ? "Loader2" : "RefreshCw"}

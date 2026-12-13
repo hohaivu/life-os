@@ -165,6 +165,7 @@ model HabitLog {
   date      DateTime
   value     Int      @default(1)
   note      String?
+  level     String   @default("normal")
   createdAt DateTime @default(now())
 
   item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)

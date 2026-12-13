@@ -11,7 +11,6 @@ const mockInsightsData: InsightsResponse = {
     {
       id: "hab-1",
       title: "Walk",
-      streak: 5,
       consistency: 80,
       days: [{ date: "2026-06-14T00:00:00.000Z", done: true }],
     },
