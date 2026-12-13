@@ -319,6 +319,7 @@ describe("/api/backup v2", () => {
   it("round-trips GET to POST for stored empty-string UserMemory category/key and FinanceTransaction category without normalizing", async () => {
     const { GET, POST } = getBackupHandlers();
     const t0 = new Date("2026-12-01T08:00:00.000Z");
+    const t1 = new Date("2027-03-01T08:00:00.000Z");
     mockDb.userMemory.findMany.mockResolvedValue([
       {
         id: "mem-empty",
@@ -326,6 +327,10 @@ describe("/api/backup v2", () => {
         key: "",
         value: "persisted via whitespace trim in saveUserMemory",
         confidence: 1,
+        evidenceCount: 4,
+        source: "slip_event",
+        lastObservedAt: t0,
+        expiresAt: t1,
         createdAt: t0,
         updatedAt: t0,
       },
@@ -365,6 +370,10 @@ describe("/api/backup v2", () => {
           key: "",
           value: "persisted via whitespace trim in saveUserMemory",
           confidence: 1,
+          evidenceCount: 4,
+          source: "slip_event",
+          lastObservedAt: t0.toISOString(),
+          expiresAt: t1.toISOString(),
           createdAt: t0.toISOString(),
           updatedAt: t0.toISOString(),
         },
@@ -511,5 +520,22 @@ describe("/api/backup v2", () => {
     const failRes = await POST({ request: makePostRequest({ version: 2 }) });
     expect(failRes.status).toBe(500);
     expect(await failRes.json()).toEqual({ error: "Restore failed: FK violation" });
+  });
+
+  it("restores v2 UserMemory rows that predate the evidence fields so DB defaults apply", async () => {
+    const { POST } = getBackupHandlers();
+    const row = {
+      id: "mem-old",
+      category: "fact",
+      key: "tz",
+      value: "UTC",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+
+    const res = await POST({ request: makePostRequest({ version: 2, userMemories: [row] }) });
+
+    expect(res.status).toBe(200);
+    expect(mockDb.userMemory.createMany).toHaveBeenCalledWith({ data: [row] });
   });
 });

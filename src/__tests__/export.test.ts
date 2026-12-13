@@ -238,6 +238,10 @@ describe("GET /api/export", () => {
         key: "lunch_spot",
         value: 'Pho, "Thin"\nextra herbs',
         confidence: 0.85,
+        source: "explicit",
+        evidenceCount: 1,
+        lastObservedAt: new Date("2026-06-14T09:15:30.123Z"),
+        expiresAt: null,
         updatedAt: new Date("2026-06-14T09:15:30.123Z"),
       },
       {
@@ -246,6 +250,10 @@ describe("GET /api/export", () => {
         key: "standup",
         value: "9am",
         confidence: 0,
+        source: "slip_event",
+        evidenceCount: 4,
+        lastObservedAt: new Date("2026-05-31T00:00:00.000Z"),
+        expiresAt: new Date("2026-08-29T00:00:00.000Z"),
         updatedAt: new Date("2026-06-01T00:00:00.000Z"),
       },
     ]);
@@ -264,9 +272,9 @@ describe("GET /api/export", () => {
     });
     expect(await res.text()).toBe(
       [
-        "Category,Key,Value,Confidence,UpdatedAt",
-        'preference,lunch_spot,"Pho, ""Thin""\nextra herbs",0.85,2026-06-14T09:15:30.123Z',
-        "work,standup,9am,0,2026-06-01T00:00:00.000Z",
+        "Category,Key,Value,Source,EvidenceCount,Confidence,LastObservedAt,ExpiresAt,UpdatedAt",
+        'preference,lunch_spot,"Pho, ""Thin""\nextra herbs",explicit,1,0.85,2026-06-14T09:15:30.123Z,,2026-06-14T09:15:30.123Z',
+        "work,standup,9am,slip_event,4,0,2026-05-31T00:00:00.000Z,2026-08-29T00:00:00.000Z,2026-06-01T00:00:00.000Z",
       ].join("\n"),
     );
   });
@@ -508,6 +516,10 @@ describe("GET /api/export", () => {
         key: "formula",
         value: "=cmd|'/C calc'!A0",
         confidence: 1,
+        source: "explicit",
+        evidenceCount: 1,
+        lastObservedAt: new Date("2026-06-14T00:00:00.000Z"),
+        expiresAt: null,
         updatedAt: new Date("2026-06-14T00:00:00.000Z"),
       },
     ]);
@@ -517,8 +529,8 @@ describe("GET /api/export", () => {
     expect(memRes.status).toBe(200);
     expect(await memRes.text()).toBe(
       [
-        "Category,Key,Value,Confidence,UpdatedAt",
-        "note,formula,'=cmd|'/C calc'!A0,1,2026-06-14T00:00:00.000Z",
+        "Category,Key,Value,Source,EvidenceCount,Confidence,LastObservedAt,ExpiresAt,UpdatedAt",
+        "note,formula,'=cmd|'/C calc'!A0,explicit,1,1,2026-06-14T00:00:00.000Z,,2026-06-14T00:00:00.000Z",
       ].join("\n"),
     );
 

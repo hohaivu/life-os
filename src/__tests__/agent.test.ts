@@ -281,6 +281,40 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemPrompt).toContain("mình – bạn");
   });
 
+  it("uses the stored address form and only in-use memories in the system prompt", async () => {
+    const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Ok.")] });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+    const base = { evidenceCount: 1, expiresAt: null, updatedAt: new Date() };
+    mockDb.userMemory.findMany.mockResolvedValue([
+      {
+        ...base,
+        key: "address_form",
+        category: "preference",
+        value: "tớ – cậu",
+        source: "explicit",
+      },
+      {
+        ...base,
+        key: "slip:too_big",
+        category: "slip_pattern",
+        value: "Việc nghe hơi lớn",
+        source: "slip_event",
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    ]);
+
+    await runManagerAgent({ threadId: "web-main", channel: "web", userMessage: "Chào" });
+
+    const systemPrompt = model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system")?.content;
+    expect(systemPrompt).toContain('luôn xưng hô "tớ – cậu"');
+    expect(systemPrompt).not.toContain("mình – bạn");
+    expect(systemPrompt).not.toContain("slip:too_big");
+  });
+
   it("includes one-main-one-light & unstickMe prompt rules and runs suggestNextTask cleanly", async () => {
     mockDb.item.findMany.mockResolvedValueOnce([
       {

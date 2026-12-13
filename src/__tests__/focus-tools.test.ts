@@ -20,7 +20,8 @@ interface StoredTaskItem {
   updatedAt: Date;
 }
 
-const { mockDb } = vi.hoisted(() => ({
+const { mockDb, mockObserveMemory } = vi.hoisted(() => ({
+  mockObserveMemory: vi.fn(),
   mockDb: {
     item: {
       findMany: vi.fn(),
@@ -33,6 +34,8 @@ const { mockDb } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({
   db: mockDb,
 }));
+
+vi.mock("@/lib/services/user-memory", () => ({ observeMemory: mockObserveMemory }));
 
 import { buildFocusTools, STUCK_REASON_VALUES, type StuckReason } from "@/lib/ai/focus-tools";
 
@@ -443,6 +446,13 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         expect(mockDb.item.update).toHaveBeenCalledWith({
           where: { id: "t-1" },
           data: { lastSlipReason: reason },
+        });
+        expect(mockObserveMemory).toHaveBeenCalledTimes(1);
+        expect(mockObserveMemory).toHaveBeenCalledWith({
+          key: `slip:${reason}`,
+          category: "slip_pattern",
+          value: expect.any(String),
+          source: "slip_event",
         });
 
         expect(res.found).toBe(true);

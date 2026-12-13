@@ -47,7 +47,9 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
     },
     userMemory: {
       findMany: vi.fn(),
-      upsert: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
     },
     pendingAction: {
       findMany: vi.fn(),
@@ -5612,6 +5614,14 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(mockDb.item.update).toHaveBeenCalledWith({
       where: { id: "task-main" },
       data: { lastSlipReason: "too_big" },
+    });
+    expect(mockDb.userMemory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        key: "slip:too_big",
+        category: "slip_pattern",
+        source: "slip_event",
+        evidenceCount: 1,
+      }),
     });
   });
 });
