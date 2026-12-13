@@ -6,10 +6,12 @@ const backupDateSchema = z
 const backupNullableDateSchema = backupDateSchema.nullable().optional();
 const backupDecimalSchema = z.union([z.string(), z.number()]);
 const backupJsonSchema = z.json();
+const requiredCreatedAt = { createdAt: backupDateSchema };
+const requiredTimestamps = { createdAt: backupDateSchema, updatedAt: backupDateSchema };
 
 export type BackupJsonValue = z.infer<typeof backupJsonSchema>;
 
-export const backupDomainSchema = z.object({
+const backupDomainSchema = z.object({
   id: z.string().min(1),
   key: z.string().min(1),
   name: z.string().min(1),
@@ -21,14 +23,14 @@ export const backupDomainSchema = z.object({
   createdAt: backupDateSchema.optional(),
 });
 
-export const backupTagSchema = z.object({
+const backupTagSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   color: z.string().optional(),
   createdAt: backupDateSchema.optional(),
 });
 
-export const backupProjectSchema = z.object({
+const backupProjectSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().nullable().optional(),
@@ -44,7 +46,7 @@ export const backupProjectSchema = z.object({
   updatedAt: backupDateSchema.optional(),
 });
 
-export const backupItemSchema = z.object({
+const backupItemSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
   title: z.string(),
@@ -72,7 +74,7 @@ export const backupItemSchema = z.object({
   updatedAt: backupDateSchema.optional(),
 });
 
-export const backupLinkSchema = z.object({
+const backupLinkSchema = z.object({
   id: z.string().min(1),
   fromId: z.string().min(1),
   toId: z.string().min(1),
@@ -81,7 +83,7 @@ export const backupLinkSchema = z.object({
   createdAt: backupDateSchema.optional(),
 });
 
-export const backupReviewSchema = z.object({
+const backupReviewSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
   date: backupDateSchema,
@@ -100,7 +102,7 @@ export const backupReviewSchema = z.object({
   updatedAt: backupDateSchema.optional(),
 });
 
-export const backupHabitLogSchema = z.object({
+const backupHabitLogSchema = z.object({
   id: z.string().min(1),
   itemId: z.string().min(1),
   date: backupDateSchema,
@@ -109,18 +111,18 @@ export const backupHabitLogSchema = z.object({
   createdAt: backupDateSchema.optional(),
 });
 
-export const backupTagOnItemSchema = z.object({
+const backupTagOnItemSchema = z.object({
   itemId: z.string().min(1),
   tagId: z.string().min(1),
 });
 
-export const backupReviewItemSchema = z.object({
+const backupReviewItemSchema = z.object({
   reviewId: z.string().min(1),
   itemId: z.string().min(1),
   note: z.string().nullable().optional(),
 });
 
-export const backupReminderSchema = z.object({
+const backupReminderSchema = z.object({
   id: z.string().min(1),
   itemId: z.string().min(1),
   remindAt: backupDateSchema,
@@ -128,30 +130,28 @@ export const backupReminderSchema = z.object({
   channel: z.string().optional(),
   sent: z.boolean().optional(),
   sentAt: backupNullableDateSchema,
-  createdAt: backupDateSchema,
+  ...requiredCreatedAt,
 });
 
-export const backupFinanceAccountSchema = z.object({
+const backupFinanceAccountSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   type: z.string().min(1),
   balance: backupDecimalSchema.optional(),
   currency: z.string().optional(),
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
+  ...requiredTimestamps,
 });
 
-export const backupFinanceBudgetSchema = z.object({
+const backupFinanceBudgetSchema = z.object({
   id: z.string().min(1),
   month: z.string().min(1),
   category: z.string().min(1),
   limitAmount: backupDecimalSchema,
   currency: z.string().optional(),
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
+  ...requiredTimestamps,
 });
 
-export const backupFinanceTransactionSchema = z.object({
+const backupFinanceTransactionSchema = z.object({
   id: z.string().min(1),
   kind: z.string().min(1),
   amount: backupDecimalSchema,
@@ -162,21 +162,19 @@ export const backupFinanceTransactionSchema = z.object({
   accountId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
   recurringRule: z.string().nullable().optional(),
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
+  ...requiredTimestamps,
 });
 
-export const backupUserMemorySchema = z.object({
+const backupUserMemorySchema = z.object({
   id: z.string().min(1),
   category: z.string(),
   key: z.string(),
   value: z.string(),
   confidence: z.number().optional(),
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
+  ...requiredTimestamps,
 });
 
-export const backupPendingActionSchema = z.object({
+const backupPendingActionSchema = z.object({
   id: z.string().min(1),
   source: z.string().min(1),
   channelRef: backupJsonSchema.nullable().optional(),
@@ -188,38 +186,20 @@ export const backupPendingActionSchema = z.object({
   resolvedAt: backupNullableDateSchema,
   resolvedBy: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
+  ...requiredTimestamps,
 });
 
-export const backupAgentMessageSchema = z.object({
+const backupAgentMessageSchema = z.object({
   id: z.string().min(1),
   channel: z.string().min(1),
   threadId: z.string().min(1),
   role: z.string().min(1),
   content: z.string(),
   toolCalls: backupJsonSchema.nullable().optional(),
-  createdAt: backupDateSchema,
+  ...requiredCreatedAt,
 });
 
-const backupV2DomainSchema = backupDomainSchema.extend({ createdAt: backupDateSchema });
-const backupV2TagSchema = backupTagSchema.extend({ createdAt: backupDateSchema });
-const backupV2ProjectSchema = backupProjectSchema.extend({
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
-});
-const backupV2ItemSchema = backupItemSchema.extend({
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
-});
-const backupV2LinkSchema = backupLinkSchema.extend({ createdAt: backupDateSchema });
-const backupV2ReviewSchema = backupReviewSchema.extend({
-  createdAt: backupDateSchema,
-  updatedAt: backupDateSchema,
-});
-const backupV2HabitLogSchema = backupHabitLogSchema.extend({ createdAt: backupDateSchema });
-
-export const backupV1PayloadSchema = z.object({
+const backupV1PayloadSchema = z.object({
   version: z.literal(1),
   exportedAt: z.string().optional(),
   domains: z.array(backupDomainSchema).optional(),
@@ -231,16 +211,16 @@ export const backupV1PayloadSchema = z.object({
   habitLogs: z.array(backupHabitLogSchema).optional(),
 });
 
-export const backupV2PayloadSchema = z.object({
+const backupV2PayloadSchema = z.object({
   version: z.number().int().min(2),
   exportedAt: z.string().optional(),
-  domains: z.array(backupV2DomainSchema).optional(),
-  tags: z.array(backupV2TagSchema).optional(),
-  projects: z.array(backupV2ProjectSchema).optional(),
-  items: z.array(backupV2ItemSchema).optional(),
-  links: z.array(backupV2LinkSchema).optional(),
-  reviews: z.array(backupV2ReviewSchema).optional(),
-  habitLogs: z.array(backupV2HabitLogSchema).optional(),
+  domains: z.array(backupDomainSchema.extend(requiredCreatedAt)).optional(),
+  tags: z.array(backupTagSchema.extend(requiredCreatedAt)).optional(),
+  projects: z.array(backupProjectSchema.extend(requiredTimestamps)).optional(),
+  items: z.array(backupItemSchema.extend(requiredTimestamps)).optional(),
+  links: z.array(backupLinkSchema.extend(requiredCreatedAt)).optional(),
+  reviews: z.array(backupReviewSchema.extend(requiredTimestamps)).optional(),
+  habitLogs: z.array(backupHabitLogSchema.extend(requiredCreatedAt)).optional(),
   tagOnItems: z.array(backupTagOnItemSchema).optional(),
   reviewItems: z.array(backupReviewItemSchema).optional(),
   reminders: z.array(backupReminderSchema).optional(),

@@ -1,34 +1,14 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
+import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 import { HHMM_REGEX } from "@/lib/notification-policy";
 
-const ITEM_TYPE_VALUES = [
-  "task",
-  "note",
-  "journal",
-  "habit",
-  "event",
-  "finance",
-  "contact",
-  "idea",
-  "goal",
-  "document",
-  "bookmark",
-  "milestone",
-  "routine",
-  "symptom",
-  "medication",
-  "affirmation",
-  "vision",
-] as const;
-
-const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snoozed"] as const;
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
 export const COMMITTED_STATES = ["commit", "scheduled"] as const;
 export type CommitmentState = (typeof COMMITMENT_VALUES)[number];
 const PROJECT_STATUS_VALUES = ["active", "paused", "completed", "archived"] as const;
-export const CANONICAL_DOMAIN_ENUM = z.enum(["life", "work", "growth", "finance"]);
+export const CANONICAL_DOMAIN_ENUM = z.enum(DOMAIN_KEYS);
 export const ITEM_STATUS_ENUM = z.enum(ITEM_STATUS_VALUES);
 export const COMMITMENT_ENUM = z.enum(COMMITMENT_VALUES);
 export const PROMISED_TO_SCHEMA = z.string().trim().max(120).nullable().optional();
@@ -106,7 +86,7 @@ export function normalizeObligationFields(
   return result;
 }
 export const FINANCE_CURRENCY_ENUM = z.enum(["VND", "USD"]);
-export const FINANCE_TRANSACTION_KINDS = ["income", "expense", "transfer", "saving"] as const;
+const FINANCE_TRANSACTION_KINDS = ["income", "expense", "transfer", "saving"] as const;
 export type FinanceTransactionKind = (typeof FINANCE_TRANSACTION_KINDS)[number];
 export const FINANCE_TRANSACTION_KIND_ENUM = z.enum(FINANCE_TRANSACTION_KINDS);
 
@@ -126,26 +106,26 @@ export const FINANCE_RECURRING_RULE_ENUM = z.enum(FINANCE_RECURRING_RULE_VALUES)
 const REVIEW_TYPE_VALUES = ["daily", "weekly", "monthly"] as const;
 const REVIEW_STATUS_VALUES = ["pending", "in_progress", "completed"] as const;
 
-const dateInputSchema = z.preprocess((val) => {
+function coerceDateInput(val: unknown, emptyValue: null | undefined): unknown {
   if (val === undefined) return undefined;
-  if (val === null || val === "") return null;
+  if (val === null || val === "") return emptyValue;
   if (val instanceof Date) return val;
   if (typeof val === "string") {
     const parsed = new Date(val);
     return Number.isNaN(parsed.getTime()) ? val : parsed;
   }
   return val;
-}, z.date().nullable().optional());
+}
 
-const requiredDateInputSchema = z.preprocess((val) => {
-  if (val === undefined || val === null || val === "") return undefined;
-  if (val instanceof Date) return val;
-  if (typeof val === "string") {
-    const parsed = new Date(val);
-    return Number.isNaN(parsed.getTime()) ? val : parsed;
-  }
-  return val;
-}, z.date().optional());
+const dateInputSchema = z.preprocess(
+  (val) => coerceDateInput(val, null),
+  z.date().nullable().optional(),
+);
+
+const requiredDateInputSchema = z.preprocess(
+  (val) => coerceDateInput(val, undefined),
+  z.date().optional(),
+);
 
 const nullableIdSchema = z.preprocess(
   (val) => (val === "" ? null : val),
@@ -255,7 +235,7 @@ export const updateReviewSchema = createReviewSchema.partial();
 
 const hhmmSchema = z.string().regex(HHMM_REGEX, "Time must be in HH:mm format");
 
-export const updateNotificationPrefsSchema = z
+const updateNotificationPrefsSchema = z
   .object({
     voluntary: z.boolean(),
     suggestion: z.boolean(),
@@ -327,6 +307,10 @@ const pendingActionPayloadEntrySchema = z.object({
   currency: z.string().optional(),
 });
 
+const pendingActionPayloadEntryListSchema = z
+  .array(z.union([pendingActionPayloadEntrySchema, z.string()]))
+  .optional();
+
 export const pendingActionPayloadSchema = z.object({
   title: z.string().optional(),
   goalTitle: z.string().optional(),
@@ -371,16 +355,19 @@ export const pendingActionPayloadSchema = z.object({
     .optional(),
   mood: z.number().nullable().optional(),
   energyLevel: z.number().nullable().optional(),
-  blocks: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  timeBlocks: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  schedule: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  tasks: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  steps: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  items: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  subtasks: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
-  updates: z.array(z.union([pendingActionPayloadEntrySchema, z.string()])).optional(),
+  blocks: pendingActionPayloadEntryListSchema,
+  timeBlocks: pendingActionPayloadEntryListSchema,
+  schedule: pendingActionPayloadEntryListSchema,
+  tasks: pendingActionPayloadEntryListSchema,
+  steps: pendingActionPayloadEntryListSchema,
+  items: pendingActionPayloadEntryListSchema,
+  subtasks: pendingActionPayloadEntryListSchema,
+  updates: pendingActionPayloadEntryListSchema,
   budgets: z.array(pendingActionPayloadEntrySchema).optional(),
 });
+
+export type PendingActionPayloadEntry = z.infer<typeof pendingActionPayloadEntrySchema>;
+export type PendingActionPayload = z.infer<typeof pendingActionPayloadSchema>;
 
 export const resolvePendingActionSchema = z.object({
   decision: z.enum(["approve", "reject", "edit"]),
@@ -397,8 +384,6 @@ export const cleanSlateActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("undo") }),
   z.object({ action: z.literal("dismiss") }),
 ]);
-
-export type CleanSlateActionInput = z.infer<typeof cleanSlateActionSchema>;
 
 export const createFinanceTransactionSchema = z.object({
   kind: FINANCE_TRANSACTION_KIND_ENUM,
@@ -453,22 +438,7 @@ export const payInstallmentSchema = z.object({
   expectedPaidCount: z.number().int().min(0).optional(),
 });
 
-export type CreateItemInput = z.infer<typeof createItemSchema>;
-export type UpdateItemInput = z.infer<typeof updateItemSchema>;
-export type CreateProjectInput = z.infer<typeof createProjectSchema>;
-export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
-export type CreateReviewInput = z.infer<typeof createReviewSchema>;
-export type UpdateReviewInput = z.infer<typeof updateReviewSchema>;
 export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;
-export type AiChatInput = z.infer<typeof aiChatSchema>;
-export type AiProposeInput = z.infer<typeof aiProposeSchema>;
-export type ResolvePendingActionInput = z.infer<typeof resolvePendingActionSchema>;
-export type CreateFinanceTransactionInput = z.infer<typeof createFinanceTransactionSchema>;
-export type UpdateFinanceTransactionInput = z.infer<typeof updateFinanceTransactionSchema>;
-export type UpsertFinanceBudgetInput = z.infer<typeof upsertFinanceBudgetSchema>;
-export type CreateFinanceAccountInput = z.infer<typeof createFinanceAccountSchema>;
-export type UpdateFinanceAccountInput = z.infer<typeof updateFinanceAccountSchema>;
-export type PayInstallmentInput = z.infer<typeof payInstallmentSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
@@ -548,14 +518,4 @@ export const qrLoginSchema = z.object({
   password: z.string().min(1).optional(),
 });
 
-export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
-export type QuickCaptureInput = z.infer<typeof quickCaptureSchema>;
-export type CreateTagInput = z.infer<typeof createTagSchema>;
-export type ToggleHabitLogInput = z.infer<typeof toggleHabitLogSchema>;
-export type CreateLinkInput = z.infer<typeof createLinkSchema>;
-export type LoginInput = z.infer<typeof loginSchema>;
-export type RegisterInput = z.infer<typeof registerSchema>;
-export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
-export type Setup2faInput = z.infer<typeof setup2faSchema>;
-export type Verify2faInput = z.infer<typeof verify2faSchema>;
 export type QrLoginInput = z.infer<typeof qrLoginSchema>;

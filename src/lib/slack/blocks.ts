@@ -20,6 +20,22 @@ function truncate(text: string, max = 2800): string {
   return `${text.slice(0, max - 1)}…`;
 }
 
+function buildDashboardActionUrl(baseUrl: string, actionId: string): string {
+  return `${baseUrl}/app?view=dashboard&action=${encodeURIComponent(actionId)}`;
+}
+
+function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
+  return {
+    type: "actions",
+    elements: [1, 2, 3, 4, 5].map((score) => ({
+      type: "button" as const,
+      text: { type: "plain_text" as const, text: `${labelPrefix} ${score}/5`, emoji: true },
+      action_id: `mood_set:${score}`,
+      value: String(score),
+    })),
+  };
+}
+
 const REMINDER_SECTION_HEADER = "*⏰ Nhắc hôm nay:*";
 const REMINDER_SECTION_MAX_LENGTH = 2800;
 
@@ -137,7 +153,7 @@ export function buildProposalCardBlocks(
 ): SlackBlock[] {
   const label = ACTION_TYPE_LABELS[action.actionType] ?? action.actionType;
   const preview = formatProposalPreview(action.actionType, action.payload);
-  const actionUrl = `${appBaseUrl}/app?view=dashboard&action=${encodeURIComponent(action.id)}`;
+  const actionUrl = buildDashboardActionUrl(appBaseUrl, action.id);
 
   const blocks: SlackBlock[] = [
     {
@@ -188,7 +204,7 @@ export function buildResolvedProposalBlocks(input: {
   appBaseUrl?: string;
 }): SlackBlock[] {
   const baseUrl = input.appBaseUrl ?? getAppBaseUrl();
-  const actionUrl = `${baseUrl}/app?view=dashboard&action=${encodeURIComponent(input.actionId)}`;
+  const actionUrl = buildDashboardActionUrl(baseUrl, input.actionId);
 
   const statusLine =
     input.status === "executed" || input.status === "approved"
@@ -325,7 +341,7 @@ export function buildMorningBriefingBlocks(input: {
   }
 
   if (input.pendingActions && input.pendingActions.length > 0) {
-    const actionLink = `${baseUrl}/app?view=dashboard&action=${encodeURIComponent(input.pendingActions[0].id)}`;
+    const actionLink = buildDashboardActionUrl(baseUrl, input.pendingActions[0].id);
     blocks.push({
       type: "context",
       elements: [
@@ -377,15 +393,7 @@ export function buildMiddayNudgeBlocks(input: {
         text: `${input.moodPrompt ?? "Năng lượng buổi chiều của bạn thế nào?"}\n\n*Còn lại hôm nay:*\n${taskSummary}`,
       },
     },
-    {
-      type: "actions",
-      elements: [1, 2, 3, 4, 5].map((score) => ({
-        type: "button" as const,
-        text: { type: "plain_text" as const, text: `Mood ${score}/5`, emoji: true },
-        action_id: `mood_set:${score}`,
-        value: String(score),
-      })),
-    },
+    buildMoodActionsBlock("Mood"),
   ];
 
   if (topTask) {
@@ -504,21 +512,10 @@ export function buildEveningCheckInBlocks(input: {
     });
   }
 
-  blocks.push(
-    {
-      type: "actions",
-      elements: [1, 2, 3, 4, 5].map((score) => ({
-        type: "button" as const,
-        text: { type: "plain_text" as const, text: `Tâm trạng ${score}/5`, emoji: true },
-        action_id: `mood_set:${score}`,
-        value: String(score),
-      })),
-    },
-    {
-      type: "context",
-      elements: [{ type: "mrkdwn", text: `<${baseUrl}/app?view=reviews|Viết Daily Review>` }],
-    },
-  );
+  blocks.push(buildMoodActionsBlock("Tâm trạng"), {
+    type: "context",
+    elements: [{ type: "mrkdwn", text: `<${baseUrl}/app?view=reviews|Viết Daily Review>` }],
+  });
 
   return blocks;
 }

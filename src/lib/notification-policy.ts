@@ -1,3 +1,5 @@
+import { formatTimeInTimezone } from "@/lib/ai/timezone";
+
 export const HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export type NotificationGroup = "consequence" | "voluntary" | "suggestion" | "info";
@@ -77,46 +79,14 @@ function parseHhmmToMinutes(hhmm: string): number | null {
   return Number(hoursStr) * 60 + Number(minutesStr);
 }
 
-const timeFormatterCache = new Map<string, Intl.DateTimeFormat>();
-
-function createTimeFormatter(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-}
-
-function getTimeFormatter(timezone: string): Intl.DateTimeFormat {
-  const cached = timeFormatterCache.get(timezone);
-  if (cached) return cached;
-
-  try {
-    const formatter = createTimeFormatter(timezone);
-    timeFormatterCache.set(timezone, formatter);
-    return formatter;
-  } catch {
-    const utc = timeFormatterCache.get("UTC") ?? createTimeFormatter("UTC");
-    timeFormatterCache.set("UTC", utc);
-    return utc;
-  }
-}
-
 function getLocalMinutesInTimezone(now: Date, timezone: string): number {
-  const parts = getTimeFormatter(timezone).formatToParts(now);
-
-  let hour = 0;
-  let minute = 0;
-  for (const part of parts) {
-    if (part.type === "hour") {
-      const parsed = Number(part.value);
-      hour = parsed === 24 ? 0 : parsed;
-    } else if (part.type === "minute") {
-      minute = Number(part.value);
-    }
+  let hhmm: string;
+  try {
+    hhmm = formatTimeInTimezone(now, timezone || "UTC");
+  } catch {
+    hhmm = formatTimeInTimezone(now, "UTC");
   }
-  return hour * 60 + minute;
+  return parseHhmmToMinutes(hhmm) ?? 0;
 }
 
 function isInQuietHours(now: Date, timezone: string, quietHours: QuietHoursWindow | null): boolean {

@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { extractJsonErrorMessage } from "@/lib/api";
 import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
@@ -29,7 +30,6 @@ import type {
   DomainDTO,
   FinanceAccountDTO,
   FinanceBudgetDTO,
-  FinanceBudgetItem,
   FinanceInstallmentItem,
   FinanceSavingsGoal,
   FinanceSubscriptionItem,
@@ -59,9 +59,7 @@ import type {
   SlackStatus,
   TagDTO,
   UpdateFinanceAccountPayload,
-  UpdateFinanceTransactionPayload,
   UpdateItemPayload,
-  UpdateProjectPayload,
   UpdateReviewPayload,
   UpdateSafeToSpendSettingsPayload,
   UpsertFinanceBudgetPayload,
@@ -69,20 +67,14 @@ import type {
 
 export type {
   PendingActionItem,
-  AgentToolCall,
   AgentMessageItem,
-  SlackStatus,
   FinanceAccountDTO,
-  FinanceBudgetItem,
   FinanceInstallmentItem,
   FinanceSubscriptionItem,
   FinanceSavingsGoal,
-  SafeToSpendResult,
-  GoogleCalendarStatus,
   ApiTokenSummary,
   CsvExportType,
 };
-export type FinanceSummary = FinanceSummaryDTO;
 
 export const qk = {
   items: (params?: Record<string, string>) => ["items", params] as const,
@@ -121,20 +113,8 @@ export class ApiFetchError extends Error {
   readonly serverMessage: string | null;
 
   constructor(status: number, rawBody: string, statusText: string) {
-    let serverMessage: string | null = null;
     const trimmed = rawBody.trim();
-    if (trimmed.startsWith("{")) {
-      try {
-        const parsed = JSON.parse(trimmed) as { error?: unknown; message?: unknown };
-        if (typeof parsed.error === "string" && parsed.error.trim()) {
-          serverMessage = parsed.error.trim();
-        } else if (typeof parsed.message === "string" && parsed.message.trim()) {
-          serverMessage = parsed.message.trim();
-        }
-      } catch {
-        serverMessage = null;
-      }
-    }
+    const serverMessage = extractJsonErrorMessage(rawBody);
     super(serverMessage || trimmed || statusText || `HTTP ${status}`);
     this.name = "ApiFetchError";
     this.status = status;
@@ -154,6 +134,31 @@ async function jfetch<T>(url: string, opts?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+type QueryKey = readonly unknown[];
+
+function jmutate<T>(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
+  return jfetch<T>(url, body !== undefined ? { method, body: JSON.stringify(body) } : { method });
+}
+
+function invalidateKeys(qc: QueryClient, keys: ReadonlyArray<QueryKey>): void {
+  for (const queryKey of keys) {
+    void qc.invalidateQueries({ queryKey });
+  }
+}
+
+function useInvalidatingMutation<TData, TVars = void>(
+  mutationFn: (vars: TVars) => Promise<TData>,
+  keys: ReadonlyArray<QueryKey> | ((vars: TVars) => ReadonlyArray<QueryKey>),
+) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: (_data, vars) => {
+      invalidateKeys(qc, typeof keys === "function" ? keys(vars) : keys);
+    },
+  });
+}
+
 // ── Items ──
 export function useItems(params: Record<string, string> = {}) {
   const qs = new URLSearchParams(params).toString();
@@ -171,55 +176,35 @@ export function useItem(id: string | null) {
   });
 }
 
-function invalidateItemDependents(
-  qc: ReturnType<typeof useQueryClient>,
-  extraKeys: ReadonlyArray<readonly unknown[]> = [],
-) {
-  for (const queryKey of [
-    ["items"],
-    qk.stats,
-    ["calendar"],
-    qk.nextTask,
-    qk.cleanSlate,
-    ...extraKeys,
-  ]) {
-    void qc.invalidateQueries({ queryKey });
-  }
-}
+const ITEM_DEPENDENTS: readonly QueryKey[] = [
+  ["items"],
+  qk.stats,
+  ["calendar"],
+  qk.nextTask,
+  qk.cleanSlate,
+];
+const ITEM_MUTATION_EXTRA: readonly QueryKey[] = [qk.inbox, ["project"], ["projects"], ["finance"]];
 
 export function useCreateItem() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateItemPayload) =>
-      jfetch<ItemDTO>("/api/items", { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () =>
-      invalidateItemDependents(qc, [qk.inbox, ["project"], ["projects"], ["finance"]]),
-  });
+  return useInvalidatingMutation(
+    (body: CreateItemPayload) => jmutate<ItemDTO>("/api/items", "POST", body),
+    [...ITEM_DEPENDENTS, ...ITEM_MUTATION_EXTRA],
+  );
 }
 
 export function useUpdateItem() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...body }: UpdateItemPayload & { id: string }) =>
-      jfetch<ItemDTO>(`/api/items/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-    onSuccess: (_d, vars) =>
-      invalidateItemDependents(qc, [
-        qk.item(vars.id),
-        qk.inbox,
-        ["project"],
-        ["projects"],
-        ["finance"],
-      ]),
-  });
+  return useInvalidatingMutation(
+    ({ id, ...body }: UpdateItemPayload & { id: string }) =>
+      jmutate<ItemDTO>(`/api/items/${id}`, "PATCH", body),
+    (vars) => [...ITEM_DEPENDENTS, qk.item(vars.id), ...ITEM_MUTATION_EXTRA],
+  );
 }
 
 export function useDeleteItem() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => jfetch<DeleteResponse>(`/api/items/${id}`, { method: "DELETE" }),
-    onSuccess: () =>
-      invalidateItemDependents(qc, [qk.inbox, ["project"], ["projects"], ["finance"]]),
-  });
+  return useInvalidatingMutation(
+    (id: string) => jmutate<DeleteResponse>(`/api/items/${id}`, "DELETE"),
+    [...ITEM_DEPENDENTS, ...ITEM_MUTATION_EXTRA],
+  );
 }
 
 // ── Inbox ──
@@ -231,15 +216,10 @@ export function useInbox() {
 }
 
 export function useQuickCapture() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: QuickCapturePayload) =>
-      jfetch<ItemDTO>("/api/inbox", { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.inbox });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: QuickCapturePayload) => jmutate<ItemDTO>("/api/inbox", "POST", body),
+    [qk.inbox, qk.stats],
+  );
 }
 
 // ── Projects ──
@@ -261,28 +241,15 @@ export function useProject(id: string | null) {
 export function useCreateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateProjectPayload) =>
-      jfetch<ProjectDTO>("/api/projects", { method: "POST", body: JSON.stringify(body) }),
+    mutationFn: (body: CreateProjectPayload) => jmutate<ProjectDTO>("/api/projects", "POST", body),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.projects }),
-  });
-}
-
-export function useUpdateProject() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...body }: UpdateProjectPayload & { id: string }) =>
-      jfetch<ProjectDTO>(`/api/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: qk.projects });
-      qc.invalidateQueries({ queryKey: qk.project(vars.id) });
-    },
   });
 }
 
 export function useDeleteProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => jfetch<DeleteResponse>(`/api/projects/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) => jmutate<DeleteResponse>(`/api/projects/${id}`, "DELETE"),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.projects }),
   });
 }
@@ -306,22 +273,17 @@ export function useReviews(type?: string) {
 }
 
 export function useCreateReview() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateReviewPayload) =>
-      jfetch<ReviewDTO>("/api/reviews", { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["reviews"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: CreateReviewPayload) => jmutate<ReviewDTO>("/api/reviews", "POST", body),
+    [["reviews"], qk.stats],
+  );
 }
 
 export function useUpdateReview() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: UpdateReviewPayload & { id: string }) =>
-      jfetch<ReviewDTO>(`/api/reviews/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+      jmutate<ReviewDTO>(`/api/reviews/${id}`, "PATCH", body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["reviews"] }),
   });
 }
@@ -329,7 +291,7 @@ export function useUpdateReview() {
 export function useDeleteReview() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => jfetch<DeleteResponse>(`/api/reviews/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) => jmutate<DeleteResponse>(`/api/reviews/${id}`, "DELETE"),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["reviews"] }),
   });
 }
@@ -389,16 +351,10 @@ export function useOnThisDay() {
 
 // ── Scheduler ──
 export function useRunScheduler() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => jfetch<SchedulerResult>("/api/scheduler", { method: "POST" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: qk.calendar() });
-      qc.invalidateQueries({ queryKey: qk.insights });
-    },
-  });
+  return useInvalidatingMutation(
+    () => jmutate<SchedulerResult>("/api/scheduler", "POST"),
+    [["items"], qk.stats, qk.calendar(), qk.insights],
+  );
 }
 
 // ── Search ──
@@ -412,10 +368,7 @@ export function useSearch(q: string) {
 
 // ── Habit logs & timezone day helpers ──
 export function invalidateHabitDayQueries(qc: QueryClient): void {
-  void qc.invalidateQueries({ queryKey: ["habitLogs"] });
-  void qc.invalidateQueries({ queryKey: ["items"] });
-  void qc.invalidateQueries({ queryKey: ["item"] });
-  void qc.invalidateQueries({ queryKey: qk.stats });
+  invalidateKeys(qc, [["habitLogs"], ["items"], ["item"], qk.stats]);
 }
 
 export function applyHydratedPreferences(
@@ -519,48 +472,36 @@ export function toggleHabitLog({
   const body: { date?: string; value?: number } = {};
   if (date !== undefined) body.date = date;
   if (value !== undefined) body.value = value;
-  return jfetch<HabitToggleResponse>(`/api/items/${id}/habit-logs`, {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  return jmutate<HabitToggleResponse>(`/api/items/${id}/habit-logs`, "POST", body);
 }
 
 export function useToggleHabit() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: toggleHabitLog,
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: qk.item(vars.id) });
-      qc.invalidateQueries({ queryKey: qk.habitLogs(vars.id) });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["items"] });
-    },
-  });
+  return useInvalidatingMutation(toggleHabitLog, (vars) => [
+    qk.item(vars.id),
+    qk.habitLogs(vars.id),
+    qk.stats,
+    ["items"],
+  ]);
 }
 
 // ── Links ──
 export function useCreateLink() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ fromId, ...body }: CreateLinkPayload) =>
-      jfetch<LinkDTO>(`/api/items/${fromId}/links`, { method: "POST", body: JSON.stringify(body) }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: qk.item(vars.fromId) });
-    },
-  });
+  return useInvalidatingMutation(
+    ({ fromId, ...body }: CreateLinkPayload) =>
+      jmutate<LinkDTO>(`/api/items/${fromId}/links`, "POST", body),
+    (vars) => [qk.item(vars.fromId)],
+  );
 }
 
 export function useDeleteLink() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ fromId, toId, type }: { fromId: string; toId: string; type?: string }) =>
-      jfetch<DeleteResponse>(`/api/items/${fromId}/links?toId=${toId}&type=${type || "related"}`, {
-        method: "DELETE",
-      }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: qk.item(vars.fromId) });
-    },
-  });
+  return useInvalidatingMutation(
+    ({ fromId, toId, type }: { fromId: string; toId: string; type?: string }) =>
+      jmutate<DeleteResponse>(
+        `/api/items/${fromId}/links?toId=${toId}&type=${type || "related"}`,
+        "DELETE",
+      ),
+    (vars) => [qk.item(vars.fromId)],
+  );
 }
 
 // ── Pending Actions (HITL) ──
@@ -573,9 +514,8 @@ export function usePendingActions(status = "pending") {
 }
 
 export function useResolvePendingAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
+  return useInvalidatingMutation(
+    ({
       id,
       decision,
       editedPayload,
@@ -584,22 +524,13 @@ export function useResolvePendingAction() {
       decision: "approve" | "reject" | "edit";
       editedPayload?: PendingActionPayload;
     }) =>
-      jfetch<{ action: PendingActionItem; result?: PendingActionExecutionResult }>(
+      jmutate<{ action: PendingActionItem; result?: PendingActionExecutionResult }>(
         `/api/actions/${id}/resolve`,
-        {
-          method: "POST",
-          body: JSON.stringify({ decision, ...(editedPayload ? { editedPayload } : {}) }),
-        },
+        "POST",
+        { decision, ...(editedPayload ? { editedPayload } : {}) },
       ),
-    onSuccess: () =>
-      invalidateItemDependents(qc, [
-        ["actions"],
-        ["aiChat"],
-        ["projects"],
-        ["project"],
-        ["finance"],
-      ]),
-  });
+    [...ITEM_DEPENDENTS, ["actions"], ["aiChat"], ["projects"], ["project"], ["finance"]],
+  );
 }
 
 // ── Web AI Assistant ──
@@ -614,49 +545,38 @@ export function useAiChatHistory(threadId = "web-main") {
 }
 
 export function useSendAiMessage() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ message, threadId = "web-main" }: { message: string; threadId?: string }) =>
-      jfetch<{ reply: string; pendingActions: PendingActionItem[]; toolCalls: AgentToolCall[] }>(
+  return useInvalidatingMutation(
+    ({ message, threadId = "web-main" }: { message: string; threadId?: string }) =>
+      jmutate<{ reply: string; pendingActions: PendingActionItem[]; toolCalls: AgentToolCall[] }>(
         "/api/ai/chat",
-        {
-          method: "POST",
-          body: JSON.stringify({ message, threadId }),
-        },
+        "POST",
+        { message, threadId },
       ),
-    onSuccess: (_d, vars) =>
-      invalidateItemDependents(qc, [
-        ["aiChat", vars.threadId || "web-main"],
-        ["aiChat"],
-        ["actions"],
-        ["projects"],
-        ["finance"],
-      ]),
-  });
+    (vars) => [
+      ...ITEM_DEPENDENTS,
+      ["aiChat", vars.threadId || "web-main"],
+      ["aiChat"],
+      ["actions"],
+      ["projects"],
+      ["finance"],
+    ],
+  );
 }
 
 export function useTriggerAiProposal() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: {
+  return useInvalidatingMutation(
+    (body: {
       type: "plan_day" | "reflow_slipped" | "decompose_goal" | "weekly_review";
       goalText?: string;
       slipReason?: string;
     }) =>
-      jfetch<{ reply: string; pendingActions: PendingActionItem[] }>("/api/ai/propose", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["actions"] });
-      qc.invalidateQueries({ queryKey: ["aiChat"] });
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+      jmutate<{ reply: string; pendingActions: PendingActionItem[] }>(
+        "/api/ai/propose",
+        "POST",
+        body,
+      ),
+    [["actions"], ["aiChat"], ["items"], ["projects"], qk.stats, ["calendar"], ["finance"]],
+  );
 }
 
 // ── Slack Integration Status ──
@@ -678,72 +598,34 @@ export function useFinanceSummary(month: string) {
 }
 
 export function useCreateFinanceTransaction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateFinanceTransactionPayload) =>
-      jfetch<{ transaction: FinanceTransactionDTO }>("/api/finance/transactions", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
-}
-
-export function useUpdateFinanceTransaction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...body }: UpdateFinanceTransactionPayload & { id: string }) =>
-      jfetch<{ transaction: FinanceTransactionDTO }>(`/api/finance/transactions/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: CreateFinanceTransactionPayload) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>("/api/finance/transactions", "POST", body),
+    [["finance"], qk.stats],
+  );
 }
 
 export function useDeleteFinanceTransaction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      jfetch<{ ok: boolean }>(`/api/finance/transactions/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["finance"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
+  return useInvalidatingMutation(
+    (id: string) => jmutate<{ ok: boolean }>(`/api/finance/transactions/${id}`, "DELETE"),
+    [["finance"], qk.stats],
+  );
 }
 
 export function useUpsertFinanceBudget() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: UpsertFinanceBudgetPayload) =>
-      jfetch<{ budget: FinanceBudgetDTO }>("/api/finance/budgets", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: UpsertFinanceBudgetPayload) =>
+      jmutate<{ budget: FinanceBudgetDTO }>("/api/finance/budgets", "POST", body),
+    [["finance"]],
+  );
 }
 
 export function useDeleteFinanceBudget() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      jfetch<{ ok: boolean }>(`/api/finance/budgets?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    (id: string) =>
+      jmutate<{ ok: boolean }>(`/api/finance/budgets?id=${encodeURIComponent(id)}`, "DELETE"),
+    [["finance"]],
+  );
 }
 
 export function usePayInstallment() {
@@ -758,23 +640,16 @@ export function usePayInstallment() {
       occurredAt?: string;
       expectedPaidCount?: number;
     }) =>
-      jfetch<{ installment: FinanceInstallmentItem; transactionId: string | null }>(
+      jmutate<{ installment: FinanceInstallmentItem; transactionId: string | null }>(
         `/api/finance/installments/${encodeURIComponent(id)}/pay`,
-        {
-          method: "POST",
-          body: JSON.stringify(body),
-        },
+        "POST",
+        body,
       ),
     onSuccess: (_d, vars) => {
-      void qc.invalidateQueries({ queryKey: ["items"] });
-      void qc.invalidateQueries({ queryKey: qk.item(vars.id) });
-      void qc.invalidateQueries({ queryKey: qk.stats });
-      void qc.invalidateQueries({ queryKey: ["calendar"] });
-      void qc.invalidateQueries({ queryKey: ["finance"] });
+      invalidateKeys(qc, [["items"], qk.item(vars.id), qk.stats, ["calendar"], ["finance"]]);
     },
     onError: () => {
-      void qc.invalidateQueries({ queryKey: ["finance"] });
-      void qc.invalidateQueries({ queryKey: ["items"] });
+      invalidateKeys(qc, [["finance"], ["items"]]);
     },
   });
 }
@@ -799,58 +674,39 @@ export function useFinanceAccounts(enabled = true) {
 }
 
 export function useCreateFinanceAccount() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateFinanceAccountPayload) =>
-      jfetch<{ account: FinanceAccountDTO }>("/api/finance/accounts", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: CreateFinanceAccountPayload) =>
+      jmutate<{ account: FinanceAccountDTO }>("/api/finance/accounts", "POST", body),
+    [["finance"]],
+  );
 }
 
 export function useUpdateFinanceAccount() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, ...body }: UpdateFinanceAccountPayload & { id: string }) =>
-      jfetch<{ account: FinanceAccountDTO }>(`/api/finance/accounts/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    ({ id, ...body }: UpdateFinanceAccountPayload & { id: string }) =>
+      jmutate<{ account: FinanceAccountDTO }>(
+        `/api/finance/accounts/${encodeURIComponent(id)}`,
+        "PATCH",
+        body,
+      ),
+    [["finance"]],
+  );
 }
 
 export function useDeleteFinanceAccount() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      jfetch<{ ok: boolean }>(`/api/finance/accounts/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    (id: string) =>
+      jmutate<{ ok: boolean }>(`/api/finance/accounts/${encodeURIComponent(id)}`, "DELETE"),
+    [["finance"]],
+  );
 }
 
 export function useUpdateSafeToSpendSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: UpdateSafeToSpendSettingsPayload) =>
-      jfetch<PreferencesDTO>("/api/preferences", {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["finance"] });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: UpdateSafeToSpendSettingsPayload) =>
+      jmutate<PreferencesDTO>("/api/preferences", "PATCH", body),
+    [["finance"]],
+  );
 }
 
 // ── Google Calendar Integration ──
@@ -862,33 +718,21 @@ export function useGoogleCalendarStatus() {
 }
 
 export function useSyncGoogleCalendar() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      jfetch<{ pulled: number; pushed: number; deleted: number; lastSyncedAt: string }>(
+  return useInvalidatingMutation(
+    () =>
+      jmutate<{ pulled: number; pushed: number; deleted: number; lastSyncedAt: string }>(
         "/api/integrations/google/sync",
-        { method: "POST" },
+        "POST",
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.googleStatus });
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-      qc.invalidateQueries({ queryKey: qk.stats });
-    },
-  });
+    [qk.googleStatus, ["items"], ["calendar"], qk.stats],
+  );
 }
 
 export function useDisconnectGoogleCalendar() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      jfetch<{ ok: boolean }>("/api/integrations/google/disconnect", { method: "DELETE" }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.googleStatus });
-      qc.invalidateQueries({ queryKey: ["items"] });
-      qc.invalidateQueries({ queryKey: ["calendar"] });
-    },
-  });
+  return useInvalidatingMutation(
+    () => jmutate<{ ok: boolean }>("/api/integrations/google/disconnect", "DELETE"),
+    [qk.googleStatus, ["items"], ["calendar"]],
+  );
 }
 
 // ── MCP / API Tokens ──
@@ -900,30 +744,19 @@ export function useApiTokens() {
 }
 
 export function useCreateApiToken() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { name: string }) =>
-      jfetch<{ token: ApiTokenSummary; rawToken: string }>("/api/tokens", {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.apiTokens });
-    },
-  });
+  return useInvalidatingMutation(
+    (body: { name: string }) =>
+      jmutate<{ token: ApiTokenSummary; rawToken: string }>("/api/tokens", "POST", body),
+    [qk.apiTokens],
+  );
 }
 
 export function useRevokeApiToken() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      jfetch<{ token: ApiTokenSummary }>(`/api/tokens/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.apiTokens });
-    },
-  });
+  return useInvalidatingMutation(
+    (id: string) =>
+      jmutate<{ token: ApiTokenSummary }>(`/api/tokens/${encodeURIComponent(id)}`, "DELETE"),
+    [qk.apiTokens],
+  );
 }
 
 // ── Next Task & Clean Slate ──
@@ -942,41 +775,25 @@ export function useCleanSlate() {
 }
 
 export function useApplyCleanSlate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CleanSlateApplyPayload) =>
-      jfetch<CleanSlateApplyResponse>("/api/clean-slate", {
-        method: "POST",
-        body: JSON.stringify({ action: "apply", ...body }),
-      }),
-    onSuccess: () => invalidateItemDependents(qc, [["actions"]]),
-  });
+  return useInvalidatingMutation(
+    (body: CleanSlateApplyPayload) =>
+      jmutate<CleanSlateApplyResponse>("/api/clean-slate", "POST", { action: "apply", ...body }),
+    [...ITEM_DEPENDENTS, ["actions"]],
+  );
 }
 
 export function useUndoCleanSlate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      jfetch<CleanSlateUndoResponse>("/api/clean-slate", {
-        method: "POST",
-        body: JSON.stringify({ action: "undo" }),
-      }),
-    onSuccess: () => invalidateItemDependents(qc, [["actions"]]),
-  });
+  return useInvalidatingMutation(
+    () => jmutate<CleanSlateUndoResponse>("/api/clean-slate", "POST", { action: "undo" }),
+    [...ITEM_DEPENDENTS, ["actions"]],
+  );
 }
 
 export function useDismissCleanSlate() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () =>
-      jfetch<CleanSlateDismissResponse>("/api/clean-slate", {
-        method: "POST",
-        body: JSON.stringify({ action: "dismiss" }),
-      }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: qk.cleanSlate });
-    },
-  });
+  return useInvalidatingMutation(
+    () => jmutate<CleanSlateDismissResponse>("/api/clean-slate", "POST", { action: "dismiss" }),
+    [qk.cleanSlate],
+  );
 }
 
 // ── Preferences ──
@@ -991,10 +808,7 @@ export function useUpdatePreferences() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (patch: UpdatePreferencesInput) =>
-      jfetch<PreferencesDTO>("/api/preferences", {
-        method: "PATCH",
-        body: JSON.stringify(patch),
-      }),
+      jmutate<PreferencesDTO>("/api/preferences", "PATCH", patch),
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: qk.preferences });
       const previous = qc.getQueryData<PreferencesDTO>(qk.preferences);

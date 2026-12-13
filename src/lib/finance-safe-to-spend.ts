@@ -1,15 +1,18 @@
 import {
+  formatCivilDateKey,
   formatDateKeyInTimezone,
   getEffectiveTimezone,
   getLocalDateStartInstant,
 } from "@/lib/ai/timezone";
-import { formatCurrency } from "@/lib/currency";
+import { formatCurrency, normalizeCurrencyCode } from "@/lib/currency";
 import {
   countInstallmentPeriodsDueBefore,
   parseBillingDateOrNull,
   parseDateOrNull,
   roundCurrency,
+  roundForCurrency,
   toFinanceNumber,
+  type FinanceNumericValue,
 } from "@/lib/finance-commitments";
 import { normalizeRecurrenceRule, stepRecurrenceDate } from "@/lib/recurrence";
 import type {
@@ -22,25 +25,18 @@ import type {
   SafeToSpendSubscriptionItem,
 } from "@/types/life-os";
 
-export type {
-  SafeToSpendInstallmentItem,
-  SafeToSpendMissingField,
-  SafeToSpendResult,
-  SafeToSpendSettings,
-  SafeToSpendStatus,
-  SafeToSpendSubscriptionItem,
-} from "@/types/life-os";
+export type { SafeToSpendResult } from "@/types/life-os";
 
 export interface SafeToSpendAccountInput {
   type: string;
-  balance: number | string | { toNumber(): number };
+  balance: FinanceNumericValue;
   currency?: string | null;
   balanceAsOf?: Date | string | null;
 }
 
 export interface SafeToSpendTransactionInput {
   kind: string;
-  amount: number | string | { toNumber(): number };
+  amount: FinanceNumericValue;
   currency?: string | null;
   occurredAt: Date | string;
 }
@@ -60,11 +56,6 @@ export interface ComputeSafeToSpendInput {
 const MAX_SUBSCRIPTION_OCCURRENCE_STEPS = 400;
 const MS_PER_DAY = 86_400_000;
 
-function normalizeCurrencyCode(value: string | null | undefined, fallback = "VND"): string {
-  const trimmed = value?.trim().toUpperCase();
-  return trimmed || fallback;
-}
-
 function daysInCivilMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
@@ -72,10 +63,6 @@ function daysInCivilMonth(year: number, month: number): number {
 function parseDateKeyParts(dateKey: string): { year: number; month: number; day: number } {
   const [y, m, d] = dateKey.split("-").map(Number);
   return { year: y, month: m, day: d };
-}
-
-function formatCivilDateKey(year: number, month: number, day: number): string {
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function resolvePaydayWindow(
@@ -125,7 +112,7 @@ function resolvePaydayWindow(
   };
 }
 
-export function classifySafeToSpendAccountType(type: string): "asset" | "liability" | null {
+function classifySafeToSpendAccountType(type: string): "asset" | "liability" | null {
   const normalized = type.trim().toLowerCase();
   if (normalized === "cash" || normalized === "bank") return "asset";
   if (normalized === "credit" || normalized === "debt") return "liability";
@@ -164,8 +151,8 @@ export function findSafeToSpendAnchor(
 export type BillSplitRepaymentMode = "income" | "lower_expense";
 
 export interface ResolveBillSplitRepaymentInput {
-  billAmount: number | string | { toNumber(): number };
-  repaidAmount: number | string | { toNumber(): number };
+  billAmount: FinanceNumericValue;
+  repaidAmount: FinanceNumericValue;
   billOccurredAt: Date | string;
   repaymentOccurredAt: Date | string;
   anchor: Date | string | null;
@@ -212,10 +199,6 @@ export function resolveBillSplitRepayment(
     repaidAmount,
     nextExpenseAmount: roundCurrency(billAmount - repaidAmount),
   };
-}
-
-function roundPerDay(rawPerDay: number, currency: string): number {
-  return currency === "VND" ? Math.round(rawPerDay) : roundCurrency(rawPerDay);
 }
 
 function formatDayMonth(dateKey: string): string {
@@ -468,7 +451,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
   const safeToSpend = roundCurrency(
     availableTotal - commitmentsTotal - essentialsTotal - minimumBuffer,
   );
-  const perDay = roundPerDay(Math.max(0, safeToSpend) / daysUntilPayday, currency);
+  const perDay = roundForCurrency(Math.max(0, safeToSpend) / daysUntilPayday, currency);
   const afterPurchase =
     purchaseAmount !== null ? roundCurrency(safeToSpend - purchaseAmount) : null;
   const status = safeToSpend >= 0 ? "ok" : "short";

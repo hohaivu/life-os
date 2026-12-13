@@ -1,6 +1,5 @@
 import {
   format,
-  formatDistanceToNow,
   isToday,
   isTomorrow,
   isYesterday,
@@ -8,6 +7,7 @@ import {
   parseISO,
   differenceInCalendarDays,
 } from "date-fns";
+import { toStoredDateKey } from "@/lib/ai/timezone";
 
 function parseDate(d: string | Date | null | undefined): Date | null {
   if (!d) return null;
@@ -18,11 +18,6 @@ function parseDate(d: string | Date | null | undefined): Date | null {
 export function fmtDate(d: string | Date | null | undefined, fmt = "MMM d") {
   const date = parseDate(d);
   return date ? format(date, fmt) : "";
-}
-
-export function fmtRelative(d: string | Date | null | undefined) {
-  const date = parseDate(d);
-  return date ? formatDistanceToNow(date, { addSuffix: true }) : "";
 }
 
 export function smartDate(d: string | Date | null | undefined) {
@@ -40,13 +35,7 @@ export function smartDate(d: string | Date | null | undefined) {
 export function dateColor(d: string | Date | null | undefined): string {
   const date = parseDate(d);
   if (!date) return "";
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const target = new Date(date);
-  target.setHours(0, 0, 0, 0);
-  const diff = differenceInCalendarDays(target, today);
-  if (diff === 0) return "text-foreground font-medium";
-  return "text-muted-foreground";
+  return isToday(date) ? "text-foreground font-medium" : "text-muted-foreground";
 }
 
 /**
@@ -60,10 +49,6 @@ export function isPastCalendarDay(
   if (!date) return false;
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   return date.getTime() < todayStart;
-}
-
-export function toISODate(d: Date) {
-  return d.toISOString();
 }
 
 export function fromDateInput(v: string): string | undefined {
@@ -96,10 +81,13 @@ export function todayDateInput(now: Date = new Date()): string {
 }
 
 export function toUtcDateInput(d: string | Date | null | undefined): string {
-  if (!d) return "";
-  const date = typeof d === "string" ? new Date(d) : d;
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 10);
+  return d ? (toStoredDateKey(d) ?? "") : "";
+}
+
+export function parseDateOrNull(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 export function fmtUtcDayMonth(d: string | Date | null | undefined): string {

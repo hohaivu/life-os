@@ -10,14 +10,26 @@ import type {
   FinanceAccount,
   FinanceBudget,
 } from "@prisma/client";
-import type { DomainKey, ItemStatus, ItemType, ItemTypeMeta } from "@/lib/constants";
+import type { ItemStatus, ItemType } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
-import type { CommitmentState, FinanceAccountType } from "@/lib/validators";
+import type {
+  CommitmentState,
+  FinanceAccountType,
+  FinanceTransactionKind,
+  PendingActionPayload,
+  PendingActionPayloadEntry,
+} from "@/lib/validators";
 
-export type { CommitmentState, DomainKey, ItemType, ItemStatus, ItemTypeMeta };
+export type {
+  CommitmentState,
+  ItemType,
+  ItemStatus,
+  PendingActionPayload,
+  PendingActionPayloadEntry,
+};
 export type BackupPayload = BackupPayloadInput;
 
 export type JsonPrimitive = string | number | boolean | null;
@@ -573,90 +585,6 @@ export interface FinanceSummaryDTO {
   accounts: FinanceAccountDTO[];
 }
 
-export interface PendingActionPayloadEntry {
-  id?: string;
-  itemId?: string;
-  title?: string;
-  name?: string;
-  summary?: string;
-  content?: string | null;
-  type?: string;
-  status?: string;
-  domainKey?: string;
-  domainId?: string | null;
-  projectId?: string | null;
-  priority?: number;
-  energy?: number;
-  timeBlockStart?: string | null;
-  timeBlockEnd?: string | null;
-  start?: string | null;
-  end?: string | null;
-  scheduledAt?: string | null;
-  dueDate?: string | null;
-  newDueDate?: string | null;
-  currentDueDate?: string | null;
-  hardDeadline?: boolean;
-  promisedTo?: string | null;
-  durationMinutes?: number | null;
-  lastSlipReason?: string | null;
-  month?: string;
-  category?: string;
-  limitAmount?: number;
-  currency?: string;
-}
-
-export interface PendingActionPayload {
-  title?: string;
-  goalTitle?: string;
-  projectName?: string;
-  description?: string | null;
-  content?: string | null;
-  domainKey?: string;
-  domain?: string;
-  domainId?: string | null;
-  projectId?: string | null;
-  status?: string;
-  priority?: number;
-  energy?: number;
-  date?: string | null;
-  targetDate?: string | null;
-  dueDate?: string | null;
-  scheduledAt?: string | null;
-  startDate?: string | null;
-  timeBlockStart?: string | null;
-  timeBlockEnd?: string | null;
-  durationMinutes?: number | null;
-  itemId?: string;
-  kind?: string;
-  amount?: number;
-  limitAmount?: number;
-  currency?: CurrencyCode | string;
-  category?: string;
-  note?: string;
-  month?: string;
-  occurredAt?: string | null;
-  recurringRule?: string | null;
-  reason?: string;
-  slipReason?: string;
-  wins?: string | null;
-  challenges?: string | null;
-  learnings?: string | null;
-  gratitude?: string | null;
-  notes?: string | null;
-  priorities?: string[] | string | null;
-  mood?: number | null;
-  energyLevel?: number | null;
-  blocks?: Array<PendingActionPayloadEntry | string>;
-  timeBlocks?: Array<PendingActionPayloadEntry | string>;
-  schedule?: Array<PendingActionPayloadEntry | string>;
-  tasks?: Array<PendingActionPayloadEntry | string>;
-  steps?: Array<PendingActionPayloadEntry | string>;
-  items?: Array<PendingActionPayloadEntry | string>;
-  subtasks?: Array<PendingActionPayloadEntry | string>;
-  updates?: Array<PendingActionPayloadEntry | string>;
-  budgets?: PendingActionPayloadEntry[];
-}
-
 export type PendingActionServerExecutionResult =
   | { project: Project; items: Item[] }
   | { updatedItems: Item[] }
@@ -796,8 +724,6 @@ export interface CreateProjectPayload {
   completedAt?: string | Date | null;
 }
 
-export type UpdateProjectPayload = Partial<CreateProjectPayload>;
-
 export interface CreateReviewPayload {
   type: ReviewType;
   date?: string | Date;
@@ -824,7 +750,7 @@ export interface CreateLinkPayload {
 }
 
 export interface CreateFinanceTransactionPayload {
-  kind: "income" | "expense" | "transfer" | "saving";
+  kind: FinanceTransactionKind;
   amount: number;
   currency?: CurrencyCode;
   category: string;
@@ -834,8 +760,6 @@ export interface CreateFinanceTransactionPayload {
   projectId?: string | null;
   recurringRule?: RecurringRule;
 }
-
-export type UpdateFinanceTransactionPayload = Partial<CreateFinanceTransactionPayload>;
 
 export interface UpsertFinanceBudgetPayload {
   month: string;

@@ -1,4 +1,7 @@
+import { parseDateOrNull } from "@/lib/dates";
 import type { FinanceMetadata } from "@/types/life-os";
+
+export { parseDateOrNull };
 
 /** Maximum absolute amount supported by Prisma `@db.Decimal(14, 2)` finance columns. */
 export const MAX_FINANCE_DECIMAL_AMOUNT = 999_999_999_999.99;
@@ -50,7 +53,8 @@ export function addUtcMonths(date: Date, months: number): Date {
   );
 }
 
-export type FinanceNumericInput = number | string | { toNumber(): number } | null | undefined;
+export type FinanceNumericValue = number | string | { toNumber(): number };
+export type FinanceNumericInput = FinanceNumericValue | null | undefined;
 
 export function toFinanceNumber(value: FinanceNumericInput): number {
   if (typeof value === "number") {
@@ -122,18 +126,24 @@ export function isInstallmentMeta(meta: FinanceMetadata | null | undefined): boo
   return Boolean(meta && meta.kind === "installment");
 }
 
+export function roundForCurrency(value: number, currency = "VND"): number {
+  return currency.trim().toUpperCase() === "VND" ? Math.round(value) : roundCurrency(value);
+}
+
 export function defaultInstallmentAmount(total: number, months: number, currency = "VND"): number {
   const safeTotal = toFinanceNumber(total);
   const safeMonths = toFinanceNumber(months);
   if (safeTotal <= 0 || safeMonths <= 0) return 0;
-  const raw = safeTotal / safeMonths;
-  return currency.trim().toUpperCase() === "VND" ? Math.round(raw) : roundCurrency(raw);
+  return roundForCurrency(safeTotal / safeMonths, currency);
 }
 
-export function parseDateOrNull(value: Date | string | null | undefined): Date | null {
-  if (!value) return null;
-  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+function normalizeInstallmentCounts(
+  rawMonths: FinanceNumericInput,
+  rawPaidCount: FinanceNumericInput,
+): { months: number; paidCount: number } {
+  const months = Math.max(0, Math.floor(toFinanceNumber(rawMonths)));
+  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(rawPaidCount))));
+  return { months, paidCount };
 }
 
 /**
@@ -167,9 +177,7 @@ export function installmentState(
   startDate?: Date | string | null,
 ): InstallmentState {
   const total = Math.max(0, toFinanceNumber(meta?.total));
-  const months = Math.max(0, Math.floor(toFinanceNumber(meta?.months)));
-  const rawPaidCount = Math.floor(toFinanceNumber(meta?.paidCount));
-  const paidCount = Math.min(months, Math.max(0, rawPaidCount));
+  const { months, paidCount } = normalizeInstallmentCounts(meta?.months, meta?.paidCount);
   const remainingCount = months - paidCount;
   const finished = months === 0 || paidCount >= months;
 
@@ -214,8 +222,7 @@ export function countInstallmentPeriodsDueBefore(
   },
   before: Date,
 ): number {
-  const months = Math.max(0, Math.floor(toFinanceNumber(inst.months)));
-  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
+  const { months, paidCount } = normalizeInstallmentCounts(inst.months, inst.paidCount);
   const parsedStart = parseBillingDateOrNull(inst.startDate);
   const fallbackDue = parseBillingDateOrNull(inst.dueDate);
   if (!parsedStart && !fallbackDue) {
@@ -255,8 +262,7 @@ export function buildInstallmentFields(opts: {
   existing?: FinanceMetadata | null;
 }): InstallmentItemFields {
   const total = Math.max(0, toFinanceNumber(opts.total));
-  const months = Math.max(0, Math.floor(toFinanceNumber(opts.months)));
-  const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(opts.paidCount ?? 0))));
+  const { months, paidCount } = normalizeInstallmentCounts(opts.months, opts.paidCount ?? 0);
   const explicitCurrency = typeof opts.currency === "string" ? opts.currency.trim() : "";
   const effectiveCurrency = explicitCurrency || resolveFinanceCurrency(opts.existing);
   const explicitAmount = opts.amount !== undefined ? toFinanceNumber(opts.amount) : 0;
