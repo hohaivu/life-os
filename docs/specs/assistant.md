@@ -183,6 +183,29 @@ Reason: the owner rules for focus and for obligations.
 
 Reason: not stated in the code.
 
+## Slack input
+
+The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.
+
+- `src/routes/api/slack/events.ts` accepts a message from the allowed user when it has text or media. `hasSlackMedia` (`src/lib/slack/files.ts`) finds the media. Media is an image or audio file. A `slack_audio` file counts as audio.
+- The route passes the raw files to `runSlackAgentTurn` (`src/lib/slack/agent-turn.ts`). The route does not download files.
+- In the background, `prepareSlackMediaInput` (`src/lib/slack/files.ts`) downloads the media with the Slack bot token:
+  - It handles at most 4 media files. The other media files count as skipped.
+  - It skips a file whose declared size is over 10 MB. It stops adding files at a total of 20 MB.
+  - It skips a file whose response is not OK.
+  - It reads each response body in full, then checks the size again against the same limits.
+  - It skips a response whose type is HTML. Slack sends HTML when the bot lacks `files:read`, so HTML may mean that scope is missing. It does not prove it. It logs one warning per process. The check ignores letter case.
+  - A network error stops the turn, and the owner gets the error reply.
+- Skipped files add one note for all of them: `[Không mở được N tệp]`. When the message has no text and no file downloads, one placeholder replaces the note: `[Tin nhắn chỉ có tệp nhưng mình không mở được]`.
+- `buildUserContent` (`src/lib/ai/media-input.ts`) builds the model message from the downloaded files:
+  - Images become file parts for every provider.
+  - Voice becomes a file part for Google.
+  - Voice becomes a transcript for OpenAI. The OpenAI provider sets `transcriptionModel` to `whisper-1` (`src/lib/ai/provider.ts`). The prompt gets `[Tin nhắn thoại] <transcript>`.
+  - Any other provider, or a failed transcription, adds `[Tin nhắn thoại: chưa chuyển được thành chữ, hãy nhờ bạn gõ lại]`. The note tells the agent to ask the owner to type the message.
+- Chat history stores text only: the typed text, placeholders, transcripts, and the voice note. It never stores bytes. Placeholders are `[đã gửi N ảnh]` for images and `[đã gửi 1 tin nhắn thoại]` for each voice clip sent to Google.
+- Required Slack bot scope: `files:read`.
+- Reason: voice uses the configured provider, with no new paid service. See `docs/decisions/2026-12-14-slack-voice-input.md`.
+
 ## Invariants
 
 - A proposal tool never writes the target item. Reason: the owner confirms each change.
@@ -199,3 +222,4 @@ Reason: not stated in the code.
 ## Related decisions
 
 - `docs/decisions/2026-12-13-commitment-and-obligation-columns.md`
+- `docs/decisions/2026-12-14-slack-voice-input.md`
