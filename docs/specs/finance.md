@@ -26,37 +26,37 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 
 ## Entry points
 
-| Entry point                                         | Code                                                                                                                                           | Purpose                                                                    |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `GET /api/finance/summary?month=YYYY-MM`            | `src/routes/api/finance/summary.ts`                                                                                                            | Returns the monthly summary.                                               |
-| `GET`, `POST /api/finance/transactions`             | `src/routes/api/finance/transactions/index.ts`                                                                                                 | Lists or creates transactions.                                             |
-| `PATCH`, `DELETE /api/finance/transactions/:id`     | `src/routes/api/finance/transactions/$id.ts`                                                                                                   | Updates or deletes one transaction.                                        |
-| `POST /api/finance/installments/:id/pay`            | `src/routes/api/finance/installments/$id/pay.ts`                                                                                               | Marks one installment period paid.                                         |
-| `computeMonthlySummary`, `getMonthlyFinanceSummary` | `src/lib/services/finance.ts`                                                                                                                  | Build the monthly summary.                                                 |
-| `getMonthRange`, `getMonthBoundsInTimezone`         | `src/lib/services/finance.ts`, `src/lib/ai/timezone.ts`                                                                                        | Build the month range in the user's timezone.                              |
-| `payInstallmentItem`                                | `src/lib/services/finance-installments.ts`                                                                                                     | Pays one installment period in one database transaction.                   |
-| `normalizeInstallmentItemWrite`                     | `src/lib/services/finance-installments.ts`                                                                                                     | Validates installment metadata on generic Item writes.                     |
-| Commitment rules                                    | `src/lib/finance-commitments.ts`                                                                                                               | Pure rules for subscriptions and installments. The UI imports this module. |
-| `buildFinanceTools`                                 | `src/lib/ai/finance-tools.ts`                                                                                                                  | AI and MCP tools for savings goals, subscriptions, and installments.       |
-| `logFinanceTransaction`                             | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that logs one transaction.                                 |
-| `manageFinanceTransaction`                          | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that updates or deletes one transaction by id.             |
-| `buildFinanceTransactionTools`                      | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Registers `logFinanceTransaction` and `manageFinanceTransaction`.          |
-| `runScheduler`                                      | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items.                          |
-| `GET`, `POST /api/finance/accounts`                 | `src/routes/api/finance/accounts/index.ts`                                                                                                     | Lists or creates finance accounts.                                         |
-| `PATCH`, `DELETE /api/finance/accounts/:id`         | `src/routes/api/finance/accounts/$id.ts`                                                                                                       | Updates or deletes one finance account.                                    |
-| `GET /api/finance/safe-to-spend?purchase=`          | `src/routes/api/finance/safe-to-spend.ts`                                                                                                      | Returns the Safe-to-Spend result. `purchase` is an optional positive amount. |
-| `PATCH /api/preferences`                            | `src/routes/api/preferences.ts`                                                                                                                | Updates preferences, including the Safe-to-Spend keys.                     |
-| `computeSafeToSpend`, `formatSafeToSpendMessage`    | `src/lib/finance-safe-to-spend.ts`                                                                                                             | Pure Safe-to-Spend engine and the sentence builder. No database access.    |
-| `loadSafeToSpend`                                   | `src/lib/services/finance-safe-to-spend.ts`                                                                                                    | Loads the rows and calls the engine.                                       |
-| `loadStoredPrefs`, `updateStoredPrefs`              | `src/lib/services/preferences.ts`                                                                                                              | Read and write the `prefs-<userId>` setting.                               |
+| Entry point                                         | Code                                                                                                                                           | Purpose                                                                                                                              |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/finance/summary?month=YYYY-MM`            | `src/routes/api/finance/summary.ts`                                                                                                            | Returns the monthly summary.                                                                                                         |
+| `GET`, `POST /api/finance/transactions`             | `src/routes/api/finance/transactions/index.ts`                                                                                                 | Lists or creates transactions.                                                                                                       |
+| `PATCH`, `DELETE /api/finance/transactions/:id`     | `src/routes/api/finance/transactions/$id.ts`                                                                                                   | Updates or deletes one transaction.                                                                                                  |
+| `POST /api/finance/installments/:id/pay`            | `src/routes/api/finance/installments/$id/pay.ts`                                                                                               | Marks one installment period paid.                                                                                                   |
+| `computeMonthlySummary`, `getMonthlyFinanceSummary` | `src/lib/services/finance.ts`                                                                                                                  | Build the monthly summary.                                                                                                           |
+| `getMonthRange`, `getMonthBoundsInTimezone`         | `src/lib/services/finance.ts`, `src/lib/ai/timezone.ts`                                                                                        | Build the month range in the user's timezone.                                                                                        |
+| `payInstallmentItem`                                | `src/lib/services/finance-installments.ts`                                                                                                     | Pays one installment period in one database transaction.                                                                             |
+| `normalizeInstallmentItemWrite`                     | `src/lib/services/finance-installments.ts`                                                                                                     | Validates installment metadata on generic Item writes.                                                                               |
+| Commitment rules                                    | `src/lib/finance-commitments.ts`                                                                                                               | Pure rules for subscriptions and installments. The UI imports this module.                                                           |
+| `buildFinanceTools`                                 | `src/lib/ai/finance-tools.ts`                                                                                                                  | AI and MCP tools for savings goals, subscriptions, and installments.                                                                 |
+| `logFinanceTransaction`                             | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that logs one transaction.                                                                                           |
+| `manageFinanceTransaction`                          | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that updates or deletes one transaction by id.                                                                       |
+| `buildFinanceTransactionTools`                      | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Registers `logFinanceTransaction` and `manageFinanceTransaction`.                                                                    |
+| `runScheduler`                                      | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items.                                                                                    |
+| `GET`, `POST /api/finance/accounts`                 | `src/routes/api/finance/accounts/index.ts`                                                                                                     | Lists or creates finance accounts.                                                                                                   |
+| `PATCH`, `DELETE /api/finance/accounts/:id`         | `src/routes/api/finance/accounts/$id.ts`                                                                                                       | Updates or deletes one finance account.                                                                                              |
+| `GET /api/finance/safe-to-spend?purchase=`          | `src/routes/api/finance/safe-to-spend.ts`                                                                                                      | Returns the Safe-to-Spend result. `purchase` is an optional positive amount.                                                         |
+| `PATCH /api/preferences`                            | `src/routes/api/preferences.ts`                                                                                                                | Updates preferences, including the Safe-to-Spend keys.                                                                               |
+| `computeSafeToSpend`, `formatSafeToSpendMessage`    | `src/lib/finance-safe-to-spend.ts`                                                                                                             | Pure Safe-to-Spend engine and the sentence builder. No database access.                                                              |
+| `loadSafeToSpend`                                   | `src/lib/services/finance-safe-to-spend.ts`                                                                                                    | Loads the rows and calls the engine.                                                                                                 |
+| `loadStoredPrefs`, `updateStoredPrefs`              | `src/lib/services/preferences.ts`                                                                                                              | Read and write the `prefs-<userId>` setting.                                                                                         |
 | Account service                                     | `src/lib/services/finance-accounts.ts`                                                                                                         | `listFinanceAccounts`, `createFinanceAccount`, `updateFinanceAccount`, `deleteFinanceAccount`. Shared by the routes and the AI tool. |
-| `stepRecurrenceDate`, `normalizeRecurrenceRule`     | `src/lib/recurrence.ts`                                                                                                                        | Shared recurrence rules, used by the scheduler and Safe-to-Spend.          |
-| `getLocalDateStartInstant`                          | `src/lib/ai/timezone.ts`                                                                                                                       | First instant of a civil date in a timezone.                               |
-| `FinanceServiceError`                               | `src/lib/services/finance.ts`                                                                                                                  | Error class for finance service failures.                                  |
-| `buildSafeToSpendTools`                             | `src/lib/ai/safe-to-spend-tools.ts`                                                                                                            | Registers `getSafeToSpend` and `manageSafeToSpendSetup`.                   |
-| `findFinanceTransactions`                           | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Read-only search of finance transactions.                                  |
-| Safe-to-Spend UI                                    | `src/components/life-os/finance-safe-to-spend-card.tsx`, `finance-safe-to-spend-setup.tsx`, `finance-installment-row.tsx`                      | The card, the setup editor, and the installment rows with BNPL totals.     |
-| Finance UI                                          | `src/components/life-os/finance-overview.tsx`, `finance-recurring-card.tsx`, `finance-installments-card.tsx`, `finance-savings-goals-card.tsx` | Shows the month, subscriptions, installments, and savings goals.           |
+| `stepRecurrenceDate`, `normalizeRecurrenceRule`     | `src/lib/recurrence.ts`                                                                                                                        | Shared recurrence rules, used by the scheduler and Safe-to-Spend.                                                                    |
+| `getLocalDateStartInstant`                          | `src/lib/ai/timezone.ts`                                                                                                                       | First instant of a civil date in a timezone.                                                                                         |
+| `FinanceServiceError`                               | `src/lib/services/finance.ts`                                                                                                                  | Error class for finance service failures.                                                                                            |
+| `buildSafeToSpendTools`                             | `src/lib/ai/safe-to-spend-tools.ts`                                                                                                            | Registers `getSafeToSpend` and `manageSafeToSpendSetup`.                                                                             |
+| `findFinanceTransactions`                           | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Read-only search of finance transactions.                                                                                            |
+| Safe-to-Spend UI                                    | `src/components/life-os/finance-safe-to-spend-card.tsx`, `finance-safe-to-spend-setup.tsx`, `finance-installment-row.tsx`                      | The card, the setup editor, and the installment rows with BNPL totals.                                                               |
+| Finance UI                                          | `src/components/life-os/finance-overview.tsx`, `finance-recurring-card.tsx`, `finance-installments-card.tsx`, `finance-savings-goals-card.tsx` | Shows the month, subscriptions, installments, and savings goals.                                                                     |
 
 ## Monthly summary
 
@@ -137,12 +137,12 @@ Budgets whose categories differ only by case or spacing each show the same `spen
 
 ## Account routes
 
-| Route                                  | Behaviour                                                                                                                                  |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /api/finance/accounts`            | Lists accounts. Each account has `balanceAsOf` as an ISO string.                                                                           |
-| `POST /api/finance/accounts`           | Creates an account. `balanceAsOf` is the creation time.                                                                                    |
-| `PATCH /api/finance/accounts/:id`      | Validates the body with `updateFinanceAccountSchema`. Returns 404 when the account is missing. Sets `balanceAsOf` only when `balance` is sent. |
-| `DELETE /api/finance/accounts/:id`     | Returns 404 when the account is missing. Transactions keep their rows, and their `accountId` becomes null.                                 |
+| Route                              | Behaviour                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/finance/accounts`        | Lists accounts. Each account has `balanceAsOf` as an ISO string.                                                                               |
+| `POST /api/finance/accounts`       | Creates an account. `balanceAsOf` is the creation time.                                                                                        |
+| `PATCH /api/finance/accounts/:id`  | Validates the body with `updateFinanceAccountSchema`. Returns 404 when the account is missing. Sets `balanceAsOf` only when `balance` is sent. |
+| `DELETE /api/finance/accounts/:id` | Returns 404 when the account is missing. Transactions keep their rows, and their `accountId` becomes null.                                     |
 
 - A rename keeps `balanceAsOf`.
 - Reason: Safe-to-Spend uses `balanceAsOf` as the anchor. Only a balance write moves the anchor.
@@ -151,11 +151,11 @@ Budgets whose categories differ only by case or spacing each show the same `spen
 
 Safe-to-Spend settings are keys of the `prefs-<userId>` setting.
 
-| Key                 | Type               | Rule                                                              |
-| ------------------- | ------------------ | ----------------------------------------------------------------- |
-| `paydayDayOfMonth`  | integer or null    | From 1 to 31. Null means no payday is set.                        |
-| `essentialsPerDay`  | number             | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`.                 |
-| `minimumBuffer`     | number             | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`.                 |
+| Key                | Type            | Rule                                              |
+| ------------------ | --------------- | ------------------------------------------------- |
+| `paydayDayOfMonth` | integer or null | From 1 to 31. Null means no payday is set.        |
+| `essentialsPerDay` | number          | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`. |
+| `minimumBuffer`    | number          | Zero or more, up to `MAX_FINANCE_DECIMAL_AMOUNT`. |
 
 - `src/lib/services/preferences.ts` owns the read and write of the setting.
 - `loadStoredPrefs(userId?)` reads the setting. A missing id or `api-token` means the earliest user.
@@ -181,11 +181,11 @@ The pure engine `computeSafeToSpend` (`src/lib/finance-safe-to-spend.ts`) reads 
 
 ### Account signs
 
-| Account type    | Effect on the balance                                                                  |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `cash`, `bank`  | Adds `balance`.                                                                        |
-| `credit`, `debt`| Subtracts the absolute value of `balance`. The user can enter the owed amount with either sign. |
-| `savings`       | Excluded. Goal money is not spendable.                                                 |
+| Account type     | Effect on the balance                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `cash`, `bank`   | Adds `balance`.                                                                                 |
+| `credit`, `debt` | Subtracts the absolute value of `balance`. The user can enter the owed amount with either sign. |
+| `savings`        | Excluded. Goal money is not spendable.                                                          |
 
 - An account in another currency than the user currency is skipped. The result counts it in `skipped.otherCurrencyAccounts`.
 
@@ -211,7 +211,8 @@ The since-update net sums the transactions in the user currency that occur after
 - `commitmentsTotal` is the subscriptions due and the installment periods due before payday.
 - `essentialsTotal` is `essentialsPerDay` times `daysUntilPayday`.
 - `safeToSpend` is `available` minus `commitmentsTotal`, minus `essentialsTotal`, minus `minimumBuffer`.
-- `perDay` is `max(0, safeToSpend)` divided by `daysUntilPayday`. It is rounded with `roundCurrency`.
+- `perDay` is `max(0, safeToSpend)` divided by `daysUntilPayday`.
+- For `VND`, `perDay` rounds to a whole đồng with `Math.round`. For other currencies, it rounds with `roundCurrency`.
 - With a purchase, `afterPurchase` is `safeToSpend` minus the purchase amount.
 
 ### Payday
@@ -227,15 +228,16 @@ The since-update net sums the transactions in the user currency that occur after
 - A subscription counts each occurrence in `[todayStart, paydayStart)`. The steps use `stepRecurrenceDate`, at most 400 steps.
 - An occurrence before today is assumed paid. The scheduler advances it.
 - A subscription with no `dueDate` is skipped. The result counts it in `skipped.undatedSubscriptions`.
+- A date-only `dueDate` counts as UTC noon. An explicit timestamp keeps its instant.
 - A `one-time` rule counts at most once.
 - An installment period counts when it is due before payday. An overdue unpaid period counts too.
 
 ### Statuses
 
-| Status        | Rule                                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok`          | `safeToSpend` is zero or more.                                                                                                        |
-| `short`       | `safeToSpend` is below zero. Scheduled amounts exceed the money available before payday.                                             |
+| Status        | Rule                                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`          | `safeToSpend` is zero or more.                                                                                                                                   |
+| `short`       | `safeToSpend` is below zero. Scheduled amounts exceed the money available before payday.                                                                         |
 | `needs_setup` | The payday is null, or no account is in the user currency. `missing` names `payday`, `accounts`, or both. `safeToSpend`, `perDay`, and `afterPurchase` are null. |
 
 ### Copy
@@ -270,7 +272,8 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 
 - A subscription has `metadata.kind` set to `subscription`. Its metadata holds `amount`, `currency`, `recurring`, and `category`.
 - `Item.dueDate` holds the next payment date. The scheduler advances it when the rule is recognized.
-- `manageRecurringExpense` input `nextDueDate` sets `Item.dueDate` to the instant the date string parses to. A date with no time parses as UTC midnight. Without a date, the due date is the current instant.
+- `manageRecurringExpense` input `nextDueDate` sets `Item.dueDate` to the instant the date string parses to. A date with no time (`YYYY-MM-DD`) parses as UTC noon. An explicit timestamp keeps its exact instant. Without a date, the due date is the current instant.
+- Reason: UTC noon keeps the same civil day for offsets from UTC-12 to UTC+11. UTC midnight moves the day back for users west of UTC.
 - The scheduler advances `dueDate` from the previous due date, one period at a time. A short month clamps the day to its last day.
 - The scheduler does not restore the original day. A monthly due date of January 31 becomes February 28, then March 28.
 - Reason: the scheduler adds one period to the stored date, so a clamped day carries forward.
@@ -330,6 +333,7 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - A BNPL purchase is an installment with `provider` set. Examples are SPayLater, Kredivo, and Home PayLater.
 - A BNPL purchase is logged only as an installment. It is never also logged as a full expense.
 - `fee` is `months` times the explicit `amount`, minus `total`, and never below 0. It is 0 when `amount` is not explicit.
+- `fee` is also 0 when the explicit `amount` equals the rounded default. The rounded default is `total` divided by `months`, rounded as the currency requires.
 - Reason: the default monthly amount is `total` divided by `months`. The default never creates a fee.
 - `obligationTotal` is `total` plus `fee`. It is the full cost of the purchase.
 - The installment has three separate amounts:
@@ -509,24 +513,33 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - Loading and error states use `getFinanceQueryState`, as the other finance cards do.
 - The setup editor (`src/components/life-os/finance-safe-to-spend-setup.tsx`) opens from the card. It lists accounts with name, type, balance, and "cập nhật lúc" from `balanceAsOf`. It also edits the three Safe-to-Spend settings.
 - One save sends a PATCH only for each account whose balance or name changed. It then sends the settings PATCH.
+- The editor compares each draft with the snapshot it was seeded from, not with the live list. A refetch never turns an untouched balance into a write.
 - Reason: a PATCH without a balance does not move `balanceAsOf`. A repeated save changes no anchor.
-- The editor checks payday from 1 to 31, and checks amounts as zero or more.
+- Each row uses the account's stored currency for its input step and unit. The display currency is only the default for a new account.
+- Bank and cash rows accept a signed balance. Credit and debt rows accept zero or more, and show the absolute value.
+- A delete is staged until Save. The row names the account and says that its transactions keep their rows and lose the account link. Undo restores the account before Save.
+- Reason: a sent DELETE cannot be undone by Cancel.
+- The editor checks payday from 1 to 31.
+- A 401 response shows a sign-in prompt and keeps the drafts open. Other failures show a short Vietnamese message, never raw JSON.
+- The pure planner `src/components/life-os/finance-safe-to-spend-setup-plan.ts` builds the creates, patches, staged deletes, and settings patch. It holds no React state.
+- The card's "Xem các khoản này" action moves focus to the `#finance-commitments` region.
 - The Safe-to-Spend mutations invalidate `["finance"]`, so the card refreshes after a save.
 - `FinanceInstallmentRow` (`src/components/life-os/finance-installment-row.tsx`) shows "N kỳ × X = tổng". It adds "(gồm phí Y)" when `fee` is above 0.
 - The row shows "Đã giữ X cho kỳ này" when `dueBeforePayday` is above 0. It shows nothing when the Safe-to-Spend data has no row for the installment.
 
 ## Module ownership
 
-| Module                                      | Owns                                                                                  |
-| ------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `src/lib/finance-safe-to-spend.ts`          | The pure engine, the result types, and `formatSafeToSpendMessage`. Client-safe.       |
-| `src/lib/services/finance-safe-to-spend.ts` | Loads the rows for the engine. Server only.                                           |
-| `src/lib/services/finance-accounts.ts`      | Account validation, writes, and `balanceAsOf`. The route and the AI tool both call it. |
-| `src/lib/services/preferences.ts`           | Reads and writes the `prefs-<userId>` setting.                                        |
-| `src/lib/recurrence.ts`                     | Recurrence rules and date steps, shared by the scheduler and the engine.              |
-| `src/lib/finance-commitments.ts`            | Installment state, `fee`, and `obligationTotal`.                                      |
-| `src/lib/services/finance.ts`               | The monthly summary and `FinanceServiceError`.                                        |
-| `src/lib/ai/safe-to-spend-tools.ts`         | The Safe-to-Spend AI and MCP tools.                                                   |
+| Module                                                       | Owns                                                                                   |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `src/lib/finance-safe-to-spend.ts`                           | The pure engine, the result types, and `formatSafeToSpendMessage`. Client-safe.        |
+| `src/lib/services/finance-safe-to-spend.ts`                  | Loads the rows for the engine. Server only.                                            |
+| `src/lib/services/finance-accounts.ts`                       | Account validation, writes, and `balanceAsOf`. The route and the AI tool both call it. |
+| `src/lib/services/preferences.ts`                            | Reads and writes the `prefs-<userId>` setting.                                         |
+| `src/lib/recurrence.ts`                                      | Recurrence rules and date steps, shared by the scheduler and the engine.               |
+| `src/lib/finance-commitments.ts`                             | Installment state, `fee`, and `obligationTotal`.                                       |
+| `src/lib/services/finance.ts`                                | The monthly summary and `FinanceServiceError`.                                         |
+| `src/lib/ai/safe-to-spend-tools.ts`                          | The Safe-to-Spend AI and MCP tools.                                                    |
+| `src/components/life-os/finance-safe-to-spend-setup-plan.ts` | The setup editor's pure save planner and mutation error text. No React state.          |
 
 ## Invariants
 
@@ -547,6 +560,8 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `manageRecurringExpense` never updates or deletes a `FinanceTransaction` row.
 - A transfer never changes Safe-to-Spend.
 - A transaction at or before the anchor never changes Safe-to-Spend.
+- A date-only billing date stores UTC noon. An explicit timestamp keeps its exact instant.
+- A setup editor account delete runs only on Save.
 - Paying an installment period that logs an expense leaves Safe-to-Spend unchanged.
 - `obligationTotal` is at least `remainingAmount`, `remainingAmount` is at least `dueBeforePayday`, and `dueBeforePayday` is at least 0.
 - `perDay` is never below 0. `status` is `short` exactly when `safeToSpend` is below 0.
