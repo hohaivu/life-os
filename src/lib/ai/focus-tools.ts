@@ -1,0 +1,271 @@
+import { tool } from "ai";
+import { z } from "zod";
+import { db } from "@/lib/db";
+import { toIsoOrNull } from "@/lib/services/life";
+import {
+  type EnergyLevel,
+  loadNextTaskCandidates,
+  type NextTaskCandidate,
+  pickMainAndLight,
+  type TaskIntensity,
+} from "@/lib/services/next-task";
+
+export const STUCK_REASON_VALUES = [
+  "dont_know_start",
+  "too_big",
+  "fear_bad",
+  "missing_info",
+  "low_energy",
+  "not_important",
+] as const;
+
+export type StuckReason = (typeof STUCK_REASON_VALUES)[number];
+
+const STUCK_REASON_ENUM = z.enum(STUCK_REASON_VALUES);
+
+const UNSTICK_QUESTION = "Điều gì đang làm việc này khó bắt đầu?";
+
+const UNSTICK_OPTIONS: ReadonlyArray<{ reason: StuckReason; label: string }> = [
+  { reason: "dont_know_start", label: "Chưa biết bắt đầu từ đâu" },
+  { reason: "too_big", label: "Việc nghe hơi lớn hoặc dài" },
+  { reason: "fear_bad", label: "Ngại làm chưa đủ tốt" },
+  { reason: "missing_info", label: "Thiếu thông tin hoặc đang chờ ai đó" },
+  { reason: "low_energy", label: "Hôm nay hơi mệt / đuối sức" },
+  { reason: "not_important", label: "Không chắc việc này còn đáng làm" },
+];
+
+const UNSTICK_STRATEGY_TABLE: Record<
+  StuckReason,
+  { timeboxMinutes: number; buildInstruction: (title: string) => string }
+> = {
+  dont_know_start: {
+    timeboxMinutes: 2,
+    buildInstruction: (title) =>
+      `Chọn đúng 1 thao tác đầu tiên thật cụ thể cho "${title}" (ví dụ mở đúng tài liệu hoặc viết 1 dòng mở đầu) và làm trong 2 phút, không cần làm trọn vẹn.`,
+  },
+  too_big: {
+    timeboxMinutes: 2,
+    buildInstruction: (title) =>
+      `Thu nhỏ "${title}" xuống chỉ còn 1 mẩu nhỏ làm được ngay lúc này trong 2 phút; xong mẩu đó rồi mới tính tiếp.`,
+  },
+  fear_bad: {
+    timeboxMinutes: 1,
+    buildInstruction: (title) =>
+      `Cho phép mình làm bản nháp thật xấu cho "${title}": viết 3 gạch đầu dòng xấu nhất trong 60 giây, tuyệt đối chưa chỉnh sửa.`,
+  },
+  missing_info: {
+    timeboxMinutes: 5,
+    buildInstruction: (title) =>
+      `Gọi tên chính xác 1 thông tin đang thiếu hoặc 1 người cần hỏi để mở nút cho "${title}", rồi nhắn hỏi hoặc tra cứu trong 5 phút.`,
+  },
+  low_energy: {
+    timeboxMinutes: 2,
+    buildInstruction: (title) =>
+      `Làm phiên bản nhẹ nhất của "${title}" trong 2 phút (chỉ mở ra xem hoặc ghi 1 dòng giữ chỗ), hoặc cho phép mình nghỉ ngơi thật sự một chút mà không áy náy.`,
+  },
+  not_important: {
+    timeboxMinutes: 1,
+    buildInstruction: (title) =>
+      `Cân nhắc xem có nên bỏ qua hoặc lưu trữ "${title}" không; hỏi người dùng xác nhận trước khi lưu trữ và không tự ý thay đổi trạng thái việc này.`,
+  },
+};
+
+const UNSTICK_ITEM_SELECT = {
+  id: true,
+  type: true,
+  title: true,
+  status: true,
+  dueDate: true,
+  durationMinutes: true,
+  rescheduleCount: true,
+  lastSlipReason: true,
+} as const;
+
+function toEnergyLevel(value?: number): EnergyLevel | undefined {
+  if (value === 1 || value === 2 || value === 3) {
+    return value;
+  }
+  return undefined;
+}
+
+function serializeSuggestedTask(task: NextTaskCandidate | null) {
+  if (!task) return null;
+  return {
+    id: task.id,
+    title: task.title,
+    dueDate: toIsoOrNull(task.dueDate),
+    durationMinutes: task.durationMinutes,
+    rescheduleCount: task.rescheduleCount,
+    domain: task.domain ?? null,
+  };
+}
+
+function buildSuggestNote(hasMain: boolean, hasLight: boolean, intensity: TaskIntensity): string {
+  if (!hasMain) {
+    return "Không có việc nào đang mở lúc này. Bạn có thể nghỉ ngơi hoặc ghi nhanh một việc nhỏ khi sẵn sàng.";
+  }
+  if (hasLight) {
+    return intensity === "light"
+      ? 'Chỉ gợi ý đúng hai việc này, không liệt kê thêm danh sách. Đưa việc chính trước với nhịp nhẹ nhàng vì năng lượng đang thấp, kèm phương án nhẹ như "nếu hôm nay hơi đuối".'
+      : 'Chỉ gợi ý đúng hai việc này, không liệt kê thêm danh sách. Đưa việc chính trước, kèm phương án nhẹ như "nếu hôm nay hơi đuối".';
+  }
+  return intensity === "light"
+    ? "Chỉ gợi ý đúng việc chính này, không liệt kê thêm danh sách. Gợi ý bắt đầu với nhịp nhẹ nhàng vì năng lượng đang thấp; hiện không có phương án nhẹ phù hợp."
+    : "Chỉ gợi ý đúng việc chính này, không liệt kê thêm danh sách; hiện không có phương án nhẹ phù hợp.";
+}
+
+function buildUnstickStrategy(reason: StuckReason, title: string, stillWorthIt: boolean) {
+  const entry = UNSTICK_STRATEGY_TABLE[reason];
+  const baseInstruction = entry.buildInstruction(title);
+  const instruction = stillWorthIt
+    ? `${baseInstruction} Việc này còn đáng làm không?`
+    : baseInstruction;
+  return {
+    reason,
+    instruction,
+    timeboxMinutes: entry.timeboxMinutes,
+  };
+}
+
+/**
+ * Builds AI/MCP focus tools: `suggestNextTask` (one main + at most one light option)
+ * and `unstickMe` (diagnose stuck cause and return one small timeboxed first step).
+ */
+export function buildFocusTools({ timezone }: { timezone: string }) {
+  return {
+    suggestNextTask: tool({
+      description:
+        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Optional energy adjusts intensity only without changing the main task.",
+      inputSchema: z.object({
+        energy: z
+          .number()
+          .int()
+          .min(1)
+          .max(3)
+          .optional()
+          .describe(
+            "Optional current energy level (1=low, 2=medium, 3=high). Never required; user does not need to check in. Adjusts intensity only without changing the main task.",
+          ),
+      }),
+      execute: async ({ energy }) => {
+        const { candidates, todayStart, todayEnd } = await loadNextTaskCandidates(db, {
+          now: new Date(),
+          timezone,
+        });
+        const picked = pickMainAndLight(candidates, {
+          todayStart,
+          todayEnd,
+          energy: toEnergyLevel(energy),
+        });
+
+        const main = serializeSuggestedTask(picked.main);
+        const light = serializeSuggestedTask(picked.light);
+        const note = buildSuggestNote(main !== null, light !== null, picked.intensity);
+
+        return {
+          main,
+          light,
+          intensity: picked.intensity,
+          note,
+        };
+      },
+    }),
+
+    unstickMe: tool({
+      description:
+        "Help the user start a task they keep putting off: diagnose the stuck cause with at most one question, or return one small timeboxed first step and record lastSlipReason.",
+      inputSchema: z
+        .object({
+          itemId: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .describe("Task item ID to unstick (provide itemId or query)"),
+          query: z
+            .string()
+            .trim()
+            .min(1)
+            .optional()
+            .describe(
+              "Case-insensitive title substring to find an active task (provide itemId or query)",
+            ),
+          reason: STUCK_REASON_ENUM.optional().describe(
+            "Optional stuck cause. Omit on the first turn to get one short diagnostic question with 6 options.",
+          ),
+        })
+        .refine((val) => Boolean(val.itemId || val.query), {
+          message: "Provide at least one of itemId or query.",
+        }),
+      execute: async (input) => {
+        const item = input.itemId
+          ? await db.item
+              .findUnique({
+                where: { id: input.itemId },
+                select: UNSTICK_ITEM_SELECT,
+              })
+              .then((found) =>
+                found &&
+                found.type === "task" &&
+                found.status !== "archived" &&
+                found.status !== "done"
+                  ? found
+                  : null,
+              )
+          : input.query
+            ? await db.item
+                .findMany({
+                  where: {
+                    type: "task",
+                    status: "active",
+                    title: { contains: input.query, mode: "insensitive" },
+                  },
+                  select: UNSTICK_ITEM_SELECT,
+                  orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+                  take: 1,
+                })
+                .then((matches) => matches[0] ?? null)
+            : null;
+
+        if (!item) {
+          return { found: false as const };
+        }
+
+        const serialized = {
+          id: item.id,
+          title: item.title,
+          dueDate: toIsoOrNull(item.dueDate),
+          durationMinutes: item.durationMinutes,
+          rescheduleCount: item.rescheduleCount,
+        };
+        const stillWorthIt = item.rescheduleCount >= 3;
+
+        if (!input.reason) {
+          return {
+            found: true as const,
+            item: serialized,
+            ...(stillWorthIt ? { stillWorthIt: true as const } : {}),
+            ask: {
+              question: UNSTICK_QUESTION,
+              options: UNSTICK_OPTIONS.map((opt) => ({ ...opt })),
+            },
+          };
+        }
+
+        await db.item.update({
+          where: { id: item.id },
+          data: { lastSlipReason: input.reason },
+        });
+
+        const strategy = buildUnstickStrategy(input.reason, item.title, stillWorthIt);
+
+        return {
+          found: true as const,
+          item: serialized,
+          ...(stillWorthIt ? { stillWorthIt: true as const } : {}),
+          strategy,
+        };
+      },
+    }),
+  };
+}

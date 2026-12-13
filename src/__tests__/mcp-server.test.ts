@@ -189,7 +189,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 28 tools via tools/list", async () => {
+  it("lists all 30 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
@@ -199,7 +199,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       inputSchema?: { properties?: { kind?: { enum?: string[] } } };
     }>;
     const toolNames = tools.map((t) => t.name);
-    expect(toolNames).toHaveLength(28);
+    expect(toolNames).toHaveLength(30);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
@@ -222,6 +222,8 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageTask",
         "manageItem",
         "manageProject",
+        "suggestNextTask",
+        "unstickMe",
         "saveUserMemory",
         "proposeGoalDecomposition",
         "proposeDailyTimeBlocks",
@@ -267,15 +269,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     );
   });
 
-  it("lists all 3 prompts via prompts/list", async () => {
+  it("lists all 4 prompts via prompts/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 4, method: "prompts/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const promptNames = (json.result.prompts as Array<{ name: string }>).map((p) => p.name);
-    expect(promptNames).toHaveLength(3);
+    expect(promptNames).toHaveLength(4);
     expect(promptNames).toEqual(
-      expect.arrayContaining(["morning_briefing", "evening_checkin", "goal_breakdown"]),
+      expect.arrayContaining([
+        "morning_briefing",
+        "evening_checkin",
+        "goal_breakdown",
+        "procrastination_rescue",
+      ]),
     );
   });
 
@@ -4901,6 +4908,123 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         taskCount: 1,
       });
       expect(mockDb.pendingAction.create).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("retrieves procrastination_rescue prompt and executes suggestNextTask and unstickMe via tools/call", async () => {
+    const promptRes = await POST(
+      makeJsonRpcPost({
+        id: 950,
+        method: "prompts/get",
+        params: {
+          name: "procrastination_rescue",
+          arguments: { task: "viết báo cáo" },
+        },
+      }),
+    );
+    const promptJson = await promptRes.json();
+    expect(promptRes.status).toBe(200);
+    expect(promptJson.result.messages[0].content.text).toContain("unstickMe");
+    expect(promptJson.result.messages[0].content.text).toContain("viết báo cáo");
+
+    mockDb.item.findMany.mockResolvedValueOnce([
+      {
+        id: "task-main",
+        title: "Viết báo cáo tuần",
+        dueDate: new Date("2026-12-13T09:00:00.000Z"),
+        priority: 3,
+        energy: 2,
+        durationMinutes: 45,
+        rescheduleCount: 1,
+        domain: { key: "work" },
+      },
+      {
+        id: "task-light",
+        title: "Dọn inbox",
+        dueDate: null,
+        priority: 1,
+        energy: 1,
+        durationMinutes: 10,
+        rescheduleCount: 0,
+        domain: { key: "life" },
+      },
+    ]);
+
+    const suggestRes = await POST(
+      makeJsonRpcPost({
+        id: 951,
+        method: "tools/call",
+        params: {
+          name: "suggestNextTask",
+          arguments: { energy: 1 },
+        },
+      }),
+    );
+    const suggestJson = await suggestRes.json();
+    expect(suggestRes.status).toBe(200);
+    expect(suggestJson.result.isError).not.toBe(true);
+    const suggestPayload = JSON.parse(suggestJson.result.content[0].text);
+    expect(suggestPayload).toMatchObject({
+      main: { id: "task-main", title: "Viết báo cáo tuần" },
+      light: { id: "task-light", title: "Dọn inbox" },
+      intensity: "light",
+    });
+
+    const unstickRow = {
+      id: "task-main",
+      type: "task",
+      title: "Viết báo cáo tuần",
+      status: "active",
+      dueDate: new Date("2026-12-13T09:00:00.000Z"),
+      durationMinutes: 45,
+      rescheduleCount: 3,
+      lastSlipReason: null,
+    };
+    mockDb.item.findMany.mockResolvedValueOnce([unstickRow]);
+
+    const askRes = await POST(
+      makeJsonRpcPost({
+        id: 952,
+        method: "tools/call",
+        params: {
+          name: "unstickMe",
+          arguments: { query: "báo cáo" },
+        },
+      }),
+    );
+    const askJson = await askRes.json();
+    expect(askRes.status).toBe(200);
+    expect(askJson.result.isError).not.toBe(true);
+    const askPayload = JSON.parse(askJson.result.content[0].text);
+    expect(askPayload.found).toBe(true);
+    expect(askPayload.stillWorthIt).toBe(true);
+    expect(askPayload.ask.options).toHaveLength(6);
+    expect(mockDb.item.update).not.toHaveBeenCalled();
+
+    mockDb.item.findUnique.mockResolvedValueOnce(unstickRow);
+    mockDb.item.update.mockResolvedValueOnce({ ...unstickRow, lastSlipReason: "too_big" });
+
+    const resolveRes = await POST(
+      makeJsonRpcPost({
+        id: 953,
+        method: "tools/call",
+        params: {
+          name: "unstickMe",
+          arguments: { itemId: "task-main", reason: "too_big" },
+        },
+      }),
+    );
+    const resolveJson = await resolveRes.json();
+    expect(resolveRes.status).toBe(200);
+    expect(resolveJson.result.isError).not.toBe(true);
+    const resolvePayload = JSON.parse(resolveJson.result.content[0].text);
+    expect(resolvePayload.found).toBe(true);
+    expect(resolvePayload.stillWorthIt).toBe(true);
+    expect(resolvePayload.strategy.reason).toBe("too_big");
+    expect(resolvePayload.strategy.instruction.endsWith("Việc này còn đáng làm không?")).toBe(true);
+    expect(mockDb.item.update).toHaveBeenCalledWith({
+      where: { id: "task-main" },
+      data: { lastSlipReason: "too_big" },
     });
   });
 });
