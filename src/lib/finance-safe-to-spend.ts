@@ -82,27 +82,22 @@ function resolvePaydayWindow(
   paydayDayOfMonth: number | null,
   timeZone: string,
 ): {
-  todayStart: Date;
+  todayStart: Date | null;
   nextPayday: string | null;
   paydayStart: Date | null;
   daysUntilPayday: number | null;
 } {
-  const { year: todayYear, month: todayMonth, day: todayDay } = parseDateKeyParts(todayKey);
-  const todayStart = getLocalDateStartInstant(todayYear, todayMonth, todayDay, timeZone);
-
-  if (
-    paydayDayOfMonth === null ||
-    !Number.isInteger(paydayDayOfMonth) ||
-    paydayDayOfMonth < 1 ||
-    paydayDayOfMonth > 31
-  ) {
+  if (paydayDayOfMonth === null) {
     return {
-      todayStart,
+      todayStart: null,
       nextPayday: null,
       paydayStart: null,
       daysUntilPayday: null,
     };
   }
+
+  const { year: todayYear, month: todayMonth, day: todayDay } = parseDateKeyParts(todayKey);
+  const todayStart = getLocalDateStartInstant(todayYear, todayMonth, todayDay, timeZone);
 
   const clampedThisMonth = Math.min(paydayDayOfMonth, daysInCivilMonth(todayYear, todayMonth));
   let paydayYear = todayYear;
@@ -227,25 +222,28 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
   const anchorIso = anchorDate ? anchorDate.toISOString() : null;
 
   let sinceUpdateSum = 0;
-  for (const tx of input.transactionsSinceAnchor) {
-    const occurredAt = parseDateOrNull(tx.occurredAt);
-    if (!occurredAt || !anchorDate || occurredAt.getTime() <= anchorDate.getTime()) {
-      continue;
-    }
+  if (anchorDate) {
+    const anchorMs = anchorDate.getTime();
+    for (const tx of input.transactionsSinceAnchor) {
+      const occurredAt = parseDateOrNull(tx.occurredAt);
+      if (!occurredAt || occurredAt.getTime() <= anchorMs) {
+        continue;
+      }
 
-    const txCurrency = normalizeCurrencyCode(tx.currency, currency);
-    if (txCurrency !== currency) {
-      skipped.otherCurrencyTransactions++;
-      continue;
-    }
+      const txCurrency = normalizeCurrencyCode(tx.currency, currency);
+      if (txCurrency !== currency) {
+        skipped.otherCurrencyTransactions++;
+        continue;
+      }
 
-    const amount = toFinanceNumber(tx.amount);
-    if (tx.kind === "income") {
-      sinceUpdateSum += amount;
-    } else if (tx.kind === "expense" || tx.kind === "saving") {
-      sinceUpdateSum -= amount;
+      const amount = toFinanceNumber(tx.amount);
+      if (tx.kind === "income") {
+        sinceUpdateSum += amount;
+      } else if (tx.kind === "expense" || tx.kind === "saving") {
+        sinceUpdateSum -= amount;
+      }
+      // `transfer` moves money between own accounts and is ignored
     }
-    // `transfer` moves money between own accounts and is ignored
   }
   const sinceUpdateNet = roundCurrency(sinceUpdateSum);
   const availableTotal = roundCurrency(accountsTotal + sinceUpdateNet);
@@ -256,6 +254,8 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
     paydayDayOfMonth,
     timeZone,
   );
+  const todayStartMs = todayStart?.getTime() ?? null;
+  const paydayStartMs = paydayStart?.getTime() ?? null;
 
   const dueSubscriptions: SafeToSpendSubscriptionItem[] = [];
   let subscriptionsSum = 0;
@@ -273,7 +273,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
       continue;
     }
 
-    if (!paydayStart) {
+    if (todayStartMs === null || paydayStartMs === null) {
       continue;
     }
 
@@ -282,21 +282,19 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
     let firstDueInWindow: Date | null = null;
 
     if (!period) {
-      if (dueDate.getTime() >= todayStart.getTime() && dueDate.getTime() < paydayStart.getTime()) {
+      const dueMs = dueDate.getTime();
+      if (dueMs >= todayStartMs && dueMs < paydayStartMs) {
         occurrences = 1;
         firstDueInWindow = dueDate;
       }
     } else {
-      let current = new Date(dueDate.getTime());
+      let current = dueDate;
       let steps = 0;
-      while (
-        current.getTime() < paydayStart.getTime() &&
-        steps < MAX_SUBSCRIPTION_OCCURRENCE_STEPS
-      ) {
-        if (current.getTime() >= todayStart.getTime()) {
+      while (current.getTime() < paydayStartMs && steps < MAX_SUBSCRIPTION_OCCURRENCE_STEPS) {
+        if (current.getTime() >= todayStartMs) {
           occurrences++;
           if (!firstDueInWindow) {
-            firstDueInWindow = new Date(current.getTime());
+            firstDueInWindow = current;
           }
         }
         current = stepRecurrenceDate(current, period);
@@ -304,7 +302,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
       }
     }
 
-    if (occurrences > 0) {
+    if (occurrences > 0 && firstDueInWindow) {
       const amount = toFinanceNumber(sub.amount);
       const dueBeforePayday = roundCurrency(occurrences * amount);
       subscriptionsSum += dueBeforePayday;
@@ -316,7 +314,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
         recurringRule: sub.recurringRule,
         occurrences,
         dueBeforePayday,
-        nextDueDate: firstDueInWindow ? firstDueInWindow.toISOString() : sub.dueDate,
+        nextDueDate: firstDueInWindow.toISOString(),
       });
     }
   }

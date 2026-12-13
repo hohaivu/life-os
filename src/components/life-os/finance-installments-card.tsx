@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useCreateItem,
   usePayInstallment,
@@ -61,10 +61,14 @@ export function FinanceInstallmentsCard({
   const payInstallmentMutation = usePayInstallment();
   const { data: safeToSpend } = useSafeToSpend();
 
-  const dueBeforePaydayById = new Map(
-    safeToSpend && safeToSpend.status !== "needs_setup"
-      ? safeToSpend.commitments.installments.map((item) => [item.id, item.dueBeforePayday])
-      : [],
+  const dueBeforePaydayById = useMemo(
+    () =>
+      new Map(
+        safeToSpend && safeToSpend.status !== "needs_setup"
+          ? safeToSpend.commitments.installments.map((item) => [item.id, item.dueBeforePayday])
+          : [],
+      ),
+    [safeToSpend],
   );
 
   const [createOpen, setCreateOpen] = useState(false);

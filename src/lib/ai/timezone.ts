@@ -1,12 +1,18 @@
 const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
+const VALID_TIMEZONE_CACHE = new Set<string>();
+const DATE_KEY_FORMATTER_CACHE = new Map<string, Intl.DateTimeFormat>();
 
 export function isValidIanaTimezone(timeZone: string): boolean {
   if (!IANA_TIMEZONE_RE.test(timeZone)) {
     return false;
   }
+  if (VALID_TIMEZONE_CACHE.has(timeZone)) {
+    return true;
+  }
   try {
     Intl.DateTimeFormat("en-US", { timeZone });
+    VALID_TIMEZONE_CACHE.add(timeZone);
     return true;
   } catch {
     return false;
@@ -52,6 +58,20 @@ export function getLocalAnchorUtcDate(
   return { todayKey, todayUtc, sevenDayWindowStartUtc };
 }
 
+function getDateKeyFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = DATE_KEY_FORMATTER_CACHE.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    DATE_KEY_FORMATTER_CACHE.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /**
  * Returns YYYY-MM-DD in the given IANA timezone.
  */
@@ -59,12 +79,7 @@ export function formatDateKeyInTimezone(
   date: Date = new Date(),
   timeZone = getEffectiveTimezone(),
 ): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return getDateKeyFormatter(timeZone).format(date);
 }
 
 /**

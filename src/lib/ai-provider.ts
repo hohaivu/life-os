@@ -1,6 +1,10 @@
 // AI Provider abstraction — supports z-ai-sdk, OpenAI-compatible, and custom endpoints
 import ZAI, { type ChatMessage } from "z-ai-web-dev-sdk";
-import { loadStoredPrefs } from "@/lib/services/preferences";
+import {
+  DEFAULT_STORED_PREFERENCES,
+  loadStoredPrefs,
+  type StoredPreferences,
+} from "@/lib/services/preferences";
 import { getUserFromRequest } from "./auth-utils";
 
 export interface AIPrefs {
@@ -19,19 +23,7 @@ interface ChatCompletionResponse {
   }>;
 }
 
-const DEFAULT_PREFS: AIPrefs = {
-  aiEnabled: true,
-  aiProvider: "z-ai-sdk",
-  aiApiKey: "",
-  aiBaseUrl: "",
-  aiModel: "",
-};
-
-export async function getAIPrefs(req: Request): Promise<AIPrefs> {
-  const session = await getUserFromRequest(req);
-  if (!session) return DEFAULT_PREFS;
-
-  const prefs = await loadStoredPrefs(session.userId);
+function toAIPrefs(prefs: StoredPreferences): AIPrefs {
   return {
     aiEnabled: prefs.aiEnabled,
     aiProvider: prefs.aiProvider as AIPrefs["aiProvider"],
@@ -39,6 +31,13 @@ export async function getAIPrefs(req: Request): Promise<AIPrefs> {
     aiBaseUrl: prefs.aiBaseUrl,
     aiModel: prefs.aiModel,
   };
+}
+
+export async function getAIPrefs(req: Request): Promise<AIPrefs> {
+  const session = await getUserFromRequest(req);
+  if (!session) return toAIPrefs(DEFAULT_STORED_PREFERENCES);
+
+  return toAIPrefs(await loadStoredPrefs(session.userId));
 }
 
 export async function aiChatCompletion(prefs: AIPrefs, messages: ChatMessage[]): Promise<string> {

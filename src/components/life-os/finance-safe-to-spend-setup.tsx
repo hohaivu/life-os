@@ -46,7 +46,7 @@ import {
 import {
   FinanceAmountInput,
   FinanceCommitmentListState,
-  type FinanceQueryState,
+  getFinanceQueryState,
 } from "./finance-commitment-shared";
 
 export type SafeToSpendButtonTone = "primary" | "outline" | "ghost";
@@ -109,22 +109,25 @@ export interface SafeToSpendSavePlan {
   settingsPatch: UpdateSafeToSpendSettingsPayload | null;
 }
 
+function isFinanceAccountType(type: string): type is FinanceAccountType {
+  return (FINANCE_ACCOUNT_TYPES as readonly string[]).includes(type);
+}
+
 function normalizeAccountType(type: string): FinanceAccountType {
-  return (FINANCE_ACCOUNT_TYPES as readonly string[]).includes(type)
-    ? (type as FinanceAccountType)
-    : "bank";
+  return isFinanceAccountType(type) ? type : "bank";
+}
+
+function comparableAccountBalance(type: string, balance: number): number {
+  return isLiabilityAccountType(type) ? Math.abs(balance) : balance;
 }
 
 export function draftFromFinanceAccount(account: FinanceAccountDTO): SafeToSpendAccountDraft {
   const type = normalizeAccountType(account.type);
-  const comparableBalance = isLiabilityAccountType(type)
-    ? Math.abs(account.balance)
-    : account.balance;
   return {
     id: account.id,
     name: account.name,
     type,
-    balance: String(comparableBalance),
+    balance: String(comparableAccountBalance(type, account.balance)),
     balanceAsOf: account.balanceAsOf,
   };
 }
@@ -168,7 +171,7 @@ export function buildSafeToSpendSavePlan(params: {
     if (!name || name.length > 100) {
       return { ok: false, error: "Nhập tên tài khoản (1–100 ký tự)." };
     }
-    if (!(FINANCE_ACCOUNT_TYPES as readonly string[]).includes(draft.type)) {
+    if (!isFinanceAccountType(draft.type)) {
       return { ok: false, error: "Chọn loại tài khoản hợp lệ." };
     }
 
@@ -208,7 +211,7 @@ export function buildSafeToSpendSavePlan(params: {
     const orig = initialById.get(draft.id);
     if (!orig) continue;
 
-    const origBalance = isLiabilityAccountType(orig.type) ? Math.abs(orig.balance) : orig.balance;
+    const origBalance = comparableAccountBalance(orig.type, orig.balance);
     const body: UpdateFinanceAccountPayload = {};
 
     if (name !== orig.name) {
@@ -316,12 +319,11 @@ export function FinanceSafeToSpendSetup({
     setDraftAccounts(serverAccounts.map(draftFromFinanceAccount));
   }, [open, serverAccounts]);
 
-  const accountsState: FinanceQueryState =
-    accountsQuery.isLoading && !serverAccounts
-      ? "loading"
-      : accountsQuery.isError && !serverAccounts
-        ? "error"
-        : "ready";
+  const accountsState = getFinanceQueryState(
+    accountsQuery.isLoading,
+    accountsQuery.isError,
+    Boolean(serverAccounts),
+  );
 
   const isBusy = saving || deletingId !== null;
 
@@ -329,6 +331,11 @@ export function FinanceSafeToSpendSetup({
     dirtyRef.current = true;
     setFormError(null);
     setDraftAccounts((prev) => prev.map((acc) => (acc.id === id ? { ...acc, ...patch } : acc)));
+  }
+
+  function updateSettingsDraft(field: keyof SafeToSpendSettingsDraft, value: string) {
+    setFormError(null);
+    setDraftSettings((prev) => ({ ...prev, [field]: value }));
   }
 
   function handleAddAccount() {
@@ -405,12 +412,15 @@ export function FinanceSafeToSpendSetup({
         }
       }
 
-      for (const patch of patches) {
-        await updateAccount.mutateAsync({ id: patch.id, ...patch.body });
-      }
-
-      if (settingsPatch) {
-        await updateSettings.mutateAsync(settingsPatch);
+      const settled = await Promise.allSettled([
+        ...patches.map((patch) => updateAccount.mutateAsync({ id: patch.id, ...patch.body })),
+        ...(settingsPatch ? [updateSettings.mutateAsync(settingsPatch)] : []),
+      ]);
+      const failed = settled.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      if (failed) {
+        throw failed.reason;
       }
 
       dirtyRef.current = false;
@@ -451,12 +461,9 @@ export function FinanceSafeToSpendSetup({
             ) : (
               draftAccounts.map((draft) => {
                 const isLiability = isLiabilityAccountType(draft.type);
-                const hintText =
-                  draft.type === "credit"
-                    ? "Thẻ tín dụng: nhập số tiền bạn đang nợ."
-                    : draft.type === "debt"
-                      ? "Khoản nợ: nhập số tiền bạn đang nợ."
-                      : ACCOUNT_TYPE_LABELS[draft.type];
+                const hintText = isLiability
+                  ? `${ACCOUNT_TYPE_LABELS[draft.type]}: nhập số tiền bạn đang nợ.`
+                  : ACCOUNT_TYPE_LABELS[draft.type];
 
                 return (
                   <div
@@ -562,10 +569,7 @@ export function FinanceSafeToSpendSetup({
                 step="1"
                 inputMode="numeric"
                 value={draftSettings.paydayDayOfMonth}
-                onChange={(e) => {
-                  setFormError(null);
-                  setDraftSettings((prev) => ({ ...prev, paydayDayOfMonth: e.target.value }));
-                }}
+                onChange={(e) => updateSettingsDraft("paydayDayOfMonth", e.target.value)}
                 placeholder="25"
                 disabled={isBusy}
                 className="h-11 tabular-nums"
@@ -582,10 +586,7 @@ export function FinanceSafeToSpendSetup({
                   currency={currency}
                   min="0"
                   value={draftSettings.essentialsPerDay}
-                  onChange={(e) => {
-                    setFormError(null);
-                    setDraftSettings((prev) => ({ ...prev, essentialsPerDay: e.target.value }));
-                  }}
+                  onChange={(e) => updateSettingsDraft("essentialsPerDay", e.target.value)}
                   placeholder="0"
                   disabled={isBusy}
                   className="h-11 tabular-nums"
@@ -604,10 +605,7 @@ export function FinanceSafeToSpendSetup({
                   currency={currency}
                   min="0"
                   value={draftSettings.minimumBuffer}
-                  onChange={(e) => {
-                    setFormError(null);
-                    setDraftSettings((prev) => ({ ...prev, minimumBuffer: e.target.value }));
-                  }}
+                  onChange={(e) => updateSettingsDraft("minimumBuffer", e.target.value)}
                   placeholder="0"
                   disabled={isBusy}
                   className="h-11 tabular-nums"

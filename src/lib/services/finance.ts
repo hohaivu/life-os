@@ -411,15 +411,19 @@ export function classifyFinanceItems(
   return { subscriptions, installments, savingsGoals };
 }
 
-export async function listActiveCommitments(defaultCurrency = "VND"): Promise<{
-  subscriptions: FinanceSubscriptionItem[];
-  installments: FinanceInstallmentItem[];
-}> {
-  const items = await db.item.findMany({
+export async function findActiveFinanceItems() {
+  return db.item.findMany({
     where: { type: "finance", status: "active" },
     orderBy: { createdAt: "asc" },
     select: FINANCE_ITEM_SELECT,
   });
+}
+
+export async function listActiveCommitments(defaultCurrency = "VND"): Promise<{
+  subscriptions: FinanceSubscriptionItem[];
+  installments: FinanceInstallmentItem[];
+}> {
+  const items = await findActiveFinanceItems();
   const { subscriptions, installments } = classifyFinanceItems(items, defaultCurrency);
   return { subscriptions, installments };
 }

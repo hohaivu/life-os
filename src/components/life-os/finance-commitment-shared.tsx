@@ -21,6 +21,16 @@ import { Icon } from "./icon";
 
 export type FinanceQueryState = "loading" | "error" | "ready";
 
+export function getFinanceQueryState(
+  isLoading: boolean,
+  isError: boolean,
+  hasData: boolean,
+): FinanceQueryState {
+  if (isLoading && !hasData) return "loading";
+  if (isError && !hasData) return "error";
+  return "ready";
+}
+
 interface FinanceAmountInputProps extends Omit<
   ComponentProps<"input">,
   "type" | "step" | "inputMode"

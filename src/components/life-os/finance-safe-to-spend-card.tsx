@@ -5,7 +5,7 @@ import { formatCurrency } from "@/lib/currency";
 import { formatSafeToSpendMessage } from "@/lib/finance-safe-to-spend";
 import { useSafeToSpend } from "@/lib/hooks";
 import type { SafeToSpendSettings } from "@/types/life-os";
-import type { FinanceQueryState } from "./finance-commitment-shared";
+import { getFinanceQueryState } from "./finance-commitment-shared";
 import { FinanceSafeToSpendSetup, SafeToSpendActionButton } from "./finance-safe-to-spend-setup";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
@@ -29,8 +29,7 @@ export function FinanceSafeToSpendCard() {
   const { data, isLoading, isError, refetch } = useSafeToSpend();
   const [setupOpen, setSetupOpen] = useState(false);
 
-  const queryState: FinanceQueryState =
-    isLoading && !data ? "loading" : isError && !data ? "error" : "ready";
+  const queryState = getFinanceQueryState(isLoading, isError, Boolean(data));
 
   const editorCurrency = data?.currency === "USD" ? "USD" : "VND";
   const editorSettings = data?.settings ?? DEFAULT_SETTINGS;

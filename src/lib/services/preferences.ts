@@ -85,10 +85,11 @@ export async function updateStoredPrefs(
 
   const next = update(current);
 
+  const value = JSON.stringify(next);
   await db.setting.upsert({
     where: { id: prefsId },
-    update: { value: JSON.stringify(next) },
-    create: { id: prefsId, value: JSON.stringify(next) },
+    update: { value },
+    create: { id: prefsId, value },
   });
 
   return next;

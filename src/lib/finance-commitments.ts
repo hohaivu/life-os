@@ -205,17 +205,21 @@ export function countInstallmentPeriodsDueBefore(
   const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
   const parsedStart = parseDateOrNull(inst.startDate);
   const fallbackDue = parseDateOrNull(inst.dueDate);
+  if (!parsedStart && !fallbackDue) {
+    return 0;
+  }
+
+  const beforeMs = before.getTime();
   let periodsDue = 0;
 
   for (let j = paidCount; j < months; j++) {
     const due = parsedStart
       ? addUtcMonths(parsedStart, j)
-      : fallbackDue
-        ? addUtcMonths(fallbackDue, j - paidCount)
-        : null;
-    if (due && due.getTime() < before.getTime()) {
-      periodsDue++;
+      : addUtcMonths(fallbackDue!, j - paidCount);
+    if (due.getTime() >= beforeMs) {
+      break;
     }
+    periodsDue++;
   }
 
   return periodsDue;

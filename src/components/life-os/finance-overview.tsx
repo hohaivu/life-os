@@ -19,7 +19,7 @@ import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
 import {
   FinanceCommitmentListState,
   FinanceKpiTile,
-  type FinanceQueryState,
+  getFinanceQueryState,
 } from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,8 +104,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
   const [budgetLimit, setBudgetLimit] = useState("");
 
   const displayCurrency = (summary?.currency || storeCurrency || "VND") as "VND" | "USD";
-  const summaryStatus: FinanceQueryState =
-    isLoading && !summary ? "loading" : isSummaryError && !summary ? "error" : "ready";
+  const summaryStatus = getFinanceQueryState(isLoading, isSummaryError, Boolean(summary));
   const totals = summary?.totals || { income: 0, expense: 0, saving: 0, net: 0, fixedMonthly: 0 };
   const budgets = summary?.budgets || [];
   const subscriptions = summary?.subscriptions || [];
