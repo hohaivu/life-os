@@ -1,0 +1,325 @@
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
+  mockDb: {
+    user: { findFirst: vi.fn() },
+    setting: { findUnique: vi.fn() },
+    domain: { findUnique: vi.fn(), findMany: vi.fn() },
+    item: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    project: { findMany: vi.fn() },
+    habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn() },
+    financeTransaction: { findMany: vi.fn() },
+    financeBudget: { findMany: vi.fn() },
+    financeAccount: { findMany: vi.fn() },
+    pendingAction: { findMany: vi.fn() },
+  },
+  mockRequireAuth: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({ db: mockDb }));
+vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
+
+import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
+import { POST } from "@/routes/api/mcp";
+
+const T0 = new Date("2026-12-01T02:00:00.000Z");
+const T1 = new Date("2026-12-10T03:00:00.000Z");
+const LIFE = { id: "dom-life", key: "life", name: "Life" };
+
+// A full Prisma Item row with DOMAIN_PROJECT_INCLUDE relations.
+function itemRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "item-1",
+    type: "task",
+    title: "Call the bank",
+    content: null,
+    domainId: LIFE.id,
+    domain: LIFE,
+    projectId: null,
+    project: null,
+    status: "active",
+    commitment: "commit",
+    hardDeadline: false,
+    promisedTo: null,
+    priority: 2,
+    energy: 1,
+    startDate: null,
+    dueDate: T1,
+    scheduledAt: null,
+    completedAt: null,
+    durationMinutes: 30,
+    timeBlockStart: null,
+    timeBlockEnd: null,
+    rescheduleCount: 0,
+    lastSlipReason: null,
+    recurrenceRule: null,
+    externalEventId: null,
+    externalCalendarId: null,
+    externalEtag: null,
+    metadata: null,
+    createdAt: T0,
+    updatedAt: T1,
+    ...overrides,
+  };
+}
+
+const ACCOUNT_ROW = {
+  id: "acc-1",
+  name: "Vietcombank",
+  type: "bank",
+  balance: 12_000_000,
+  currency: "VND",
+  balanceAsOf: T0,
+  createdAt: T0,
+  updatedAt: T0,
+};
+
+async function rpc(id: number, method: string, params: Record<string, unknown>) {
+  const res = await POST(
+    new Request("http://localhost:3000/api/mcp", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        Authorization: "Bearer lifeos_test_token",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    }),
+  );
+  expect(res.status).toBe(200);
+  return (await res.json()).result;
+}
+
+type ListedTool = {
+  name: McpToolName;
+  outputSchema?: { type?: string };
+  annotations?: unknown;
+};
+
+function authAs(scope: "full" | "read") {
+  mockRequireAuth.mockResolvedValue({
+    userId: "api-token",
+    tokenId: "tok-out-1",
+    twoFactorVerified: true,
+    via: "api-token",
+    scope,
+  });
+}
+
+describe("MCP output schemas and structuredContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authAs("full");
+    mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
+    mockDb.setting.findUnique.mockResolvedValue({
+      id: "prefs-user-1",
+      value: JSON.stringify({
+        currency: "VND",
+        timezone: "Asia/Ho_Chi_Minh",
+        paydayDayOfMonth: 25,
+        essentialsPerDay: 100_000,
+        minimumBuffer: 500_000,
+      }),
+    });
+    mockDb.domain.findUnique.mockResolvedValue({ id: LIFE.id });
+  });
+
+  it("lists 31 tools, each with an object outputSchema and its annotations", async () => {
+    const { tools } = (await rpc(1, "tools/list", {})) as { tools: ListedTool[] };
+
+    expect(tools).toHaveLength(31);
+    for (const t of tools) {
+      expect(t.outputSchema?.type, t.name).toBe("object");
+      expect(t.annotations, t.name).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
+    }
+  });
+
+  it("lists exactly the 8 read-only tools, with output schemas, for a read token", async () => {
+    authAs("read");
+    const { tools } = (await rpc(2, "tools/list", {})) as { tools: ListedTool[] };
+
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "findFinanceTransactions",
+      "getFinanceSummary",
+      "getSafeToSpend",
+      "getTodayContext",
+      "listGoalsAndProjects",
+      "listPendingActions",
+      "searchItems",
+      "suggestNextTask",
+    ]);
+    for (const t of tools) expect(t.outputSchema?.type, t.name).toBe("object");
+  });
+
+  const cases: Array<{ name: McpToolName; args: Record<string, unknown>; arrange: () => void }> = [
+    {
+      name: "searchItems",
+      args: { query: "bank" },
+      arrange: () => {
+        mockDb.item.findMany.mockResolvedValue([itemRow()]);
+        mockDb.project.findMany.mockResolvedValue([
+          { id: "proj-1", name: "Bank paperwork", status: "active", progress: 40, domain: LIFE },
+        ]);
+      },
+    },
+    {
+      name: "toggleHabit",
+      args: { itemId: "habit-1", date: "2026-12-10" },
+      arrange: () => {
+        mockDb.habitLog.deleteMany.mockResolvedValue({ count: 0 });
+        mockDb.habitLog.create.mockResolvedValue({
+          id: "log-1",
+          itemId: "habit-1",
+          date: T1,
+          value: 1,
+          note: null,
+          createdAt: T1,
+        });
+        mockDb.habitLog.findMany.mockResolvedValue([{ id: "log-1", itemId: "habit-1", date: T1 }]);
+      },
+    },
+    {
+      name: "manageTask",
+      args: { action: "get", taskId: "item-1" },
+      arrange: () => mockDb.item.findUnique.mockResolvedValue(itemRow()),
+    },
+    {
+      name: "manageTask",
+      args: { action: "create", title: "Call the bank", priority: 2 },
+      arrange: () => mockDb.item.create.mockResolvedValue(itemRow()),
+    },
+    {
+      name: "findFinanceTransactions",
+      args: { query: "food" },
+      arrange: () =>
+        mockDb.financeTransaction.findMany.mockResolvedValue([
+          {
+            id: "tx-1",
+            kind: "expense",
+            amount: 150_000,
+            currency: "VND",
+            category: "Food",
+            note: "Lunch",
+            occurredAt: T1,
+          },
+        ]),
+    },
+    {
+      name: "getSafeToSpend",
+      args: { purchaseAmount: 200_000 },
+      arrange: () => {
+        mockDb.financeAccount.findMany.mockResolvedValue([ACCOUNT_ROW]);
+        mockDb.item.findMany.mockResolvedValue([]);
+        mockDb.financeTransaction.findMany.mockResolvedValue([
+          { kind: "expense", amount: 150_000, currency: "VND", occurredAt: T1 },
+        ]);
+      },
+    },
+    {
+      name: "getFinanceSummary",
+      args: { month: "2026-12" },
+      arrange: () => {
+        mockDb.financeTransaction.findMany.mockResolvedValue([
+          {
+            id: "tx-1",
+            kind: "expense",
+            amount: 150_000,
+            currency: "VND",
+            category: "Food",
+            note: "Lunch",
+            occurredAt: T1,
+            accountId: ACCOUNT_ROW.id,
+            account: { id: ACCOUNT_ROW.id, name: "Vietcombank", type: "bank", currency: "VND" },
+            projectId: null,
+            recurringRule: null,
+            createdAt: T1,
+            updatedAt: T1,
+          },
+        ]);
+        mockDb.financeBudget.findMany.mockResolvedValue([
+          {
+            id: "bud-1",
+            month: "2026-12",
+            category: "Food",
+            limitAmount: 1_000_000,
+            currency: "VND",
+          },
+        ]);
+        mockDb.item.findMany.mockResolvedValue([]);
+        mockDb.financeAccount.findMany.mockResolvedValue([ACCOUNT_ROW]);
+      },
+    },
+    {
+      name: "listPendingActions",
+      args: { status: "pending" },
+      arrange: () =>
+        mockDb.pendingAction.findMany.mockResolvedValue([
+          {
+            id: "pa-1",
+            source: "mcp",
+            channelRef: { tokenId: "tok-out-1" },
+            actionType: "budget_update",
+            summary: "Set Food budget",
+            payload: { month: "2026-12", category: "Food", limitAmount: 5_000_000 },
+            status: "pending",
+            expiresAt: T1,
+            resolvedAt: null,
+            resolvedBy: null,
+            error: null,
+            createdAt: T0,
+            updatedAt: T0,
+          },
+        ]),
+    },
+    {
+      name: "listGoalsAndProjects",
+      args: { domainKey: "life" },
+      arrange: () => {
+        mockDb.project.findMany.mockResolvedValue([
+          {
+            id: "proj-1",
+            name: "Bank paperwork",
+            description: null,
+            color: "#71717a",
+            icon: null,
+            domainId: LIFE.id,
+            domain: LIFE,
+            status: "active",
+            progress: 40,
+            startDate: null,
+            targetDate: T1,
+            completedAt: null,
+            createdAt: T0,
+            updatedAt: T1,
+            _count: { items: 3 },
+          },
+        ]);
+        mockDb.item.findMany.mockResolvedValue([itemRow({ id: "goal-1", type: "goal" })]);
+      },
+    },
+  ];
+
+  it.each(cases)(
+    "returns structuredContent equal to the text for $name $args.action",
+    async (c) => {
+      c.arrange();
+      const result = await rpc(10, "tools/call", { name: c.name, arguments: c.args });
+
+      expect(result.isError, result.content[0].text).not.toBe(true);
+      expect(result.structuredContent).toBeDefined();
+      expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    },
+  );
+
+  it("returns a thrown tool error as isError text without structuredContent", async () => {
+    mockDb.item.findUnique.mockResolvedValue(null);
+    const result = await rpc(20, "tools/call", {
+      name: "manageTask",
+      arguments: { action: "get", taskId: "missing" },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("Task not found.");
+    expect(result.structuredContent).toBeUndefined();
+  });
+});
