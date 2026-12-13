@@ -32,7 +32,7 @@ export interface PickMainAndLightResult {
 }
 
 // A gap shorter than this before the next calendar event only fits a light task.
-const LIGHT_FREE_MINUTES = 30;
+export const LIGHT_FREE_MINUTES = 30;
 
 export type CalendarEventRow = {
   id: string;

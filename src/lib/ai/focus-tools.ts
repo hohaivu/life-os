@@ -8,6 +8,7 @@ import {
   computeFreeMinutes,
   type EnergyLevel,
   type FreeMinutesResult,
+  LIGHT_FREE_MINUTES,
   loadNextTaskCandidates,
   loadTodayEvents,
   type NextTaskCandidate,
@@ -125,7 +126,7 @@ function buildSuggestNote(
   if (!hasMain) {
     return "Không có việc nào đang mở lúc này. Bạn có thể nghỉ ngơi hoặc ghi nhanh một việc nhỏ khi sẵn sàng.";
   }
-  if (typeof freeMinutes === "number" && freeMinutes < 30 && nextEvent) {
+  if (typeof freeMinutes === "number" && freeMinutes < LIGHT_FREE_MINUTES && nextEvent) {
     const gap =
       freeMinutes === 0
         ? `Bạn đang trong lịch "${nextEvent.title}"`
