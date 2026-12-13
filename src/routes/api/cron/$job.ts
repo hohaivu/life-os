@@ -7,12 +7,14 @@ import { loadStoredPrefs } from "@/lib/services/preferences";
 import {
   formatDateKeyInTimezone,
   formatMonthKeyInTimezone,
+  formatTimeInTimezone,
   formatWeekKeyInTimezone,
   getDayBoundsInTimezone,
   getEffectiveTimezone,
   getMonthBoundsInTimezone,
   toStoredDateKey,
 } from "@/lib/ai/timezone";
+import { findDueReminders, markRemindersSent } from "@/lib/services/reminders";
 import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
 import { pendingActionListWhere } from "@/lib/services/pending-actions";
 import {
@@ -55,13 +57,7 @@ function buildDateKeyForJob(job: string, now: Date, timezone: string): string {
   if (job === "reminders") {
     // Minute-bucketed idempotency so reminders can fire periodically throughout the day
     const dayKey = formatDateKeyInTimezone(now, timezone);
-    const hhmm = new Intl.DateTimeFormat("en-GB", {
-      timeZone: timezone,
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).format(now);
-    return `${dayKey}T${hhmm}`;
+    return `${dayKey}T${formatTimeInTimezone(now, timezone)}`;
   }
   return formatDateKeyInTimezone(now, timezone);
 }
@@ -139,6 +135,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const {
     start: todayStart,
     end: todayEnd,
+    nextStart: nextDayStart,
     dateKey: todayKey,
   } = getDayBoundsInTimezone(now, timezone);
 
@@ -147,40 +144,42 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     const { start: monthStart, end: monthEnd } = getMonthBoundsInTimezone(monthKey, timezone);
     const sevenDaysAgo = new Date(Date.now() - 7 * 86400_000);
 
-    const [tasks, overdueTasks, habits, monthExpenses, pendingActions] = await Promise.all([
-      db.item.findMany({
-        where: {
-          type: "task",
-          status: "active",
-          OR: [
-            { dueDate: { gte: todayStart, lte: todayEnd } },
-            { scheduledAt: { gte: todayStart, lte: todayEnd } },
-            { timeBlockStart: { gte: todayStart, lte: todayEnd } },
-          ],
-        },
-        orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
-        take: 10,
-      }),
-      db.item.findMany({
-        where: { type: "task", status: "active", dueDate: { lt: todayStart } },
-        orderBy: { dueDate: "asc" },
-        take: 10,
-      }),
-      db.item.findMany({
-        where: { type: "habit", status: "active" },
-        include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
-        take: 10,
-      }),
-      db.financeTransaction.aggregate({
-        where: { kind: "expense", occurredAt: { gte: monthStart, lt: monthEnd } },
-        _sum: { amount: true },
-      }),
-      db.pendingAction.findMany({
-        where: pendingActionListWhere("pending", now),
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      }),
-    ]);
+    const [tasks, overdueTasks, habits, monthExpenses, pendingActions, dueReminders] =
+      await Promise.all([
+        db.item.findMany({
+          where: {
+            type: "task",
+            status: "active",
+            OR: [
+              { dueDate: { gte: todayStart, lte: todayEnd } },
+              { scheduledAt: { gte: todayStart, lte: todayEnd } },
+              { timeBlockStart: { gte: todayStart, lte: todayEnd } },
+            ],
+          },
+          orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
+          take: 10,
+        }),
+        db.item.findMany({
+          where: { type: "task", status: "active", dueDate: { lt: todayStart } },
+          orderBy: { dueDate: "asc" },
+          take: 10,
+        }),
+        db.item.findMany({
+          where: { type: "habit", status: "active" },
+          include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
+          take: 10,
+        }),
+        db.financeTransaction.aggregate({
+          where: { kind: "expense", occurredAt: { gte: monthStart, lt: monthEnd } },
+          _sum: { amount: true },
+        }),
+        db.pendingAction.findMany({
+          where: pendingActionListWhere("pending", now),
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        }),
+        findDueReminders(nextDayStart, { exclusive: true }),
+      ]);
 
     const spent = Number(monthExpenses._sum.amount ?? 0);
     const cashflowNote = `Đã chi ${formatCurrency(spent, currency)} trong tháng ${monthKey}`;
@@ -188,6 +187,14 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     const blocks = buildMorningBriefingBlocks({
       dateLabel: todayKey,
       tasks: tasks.map((t) => ({ id: t.id, title: t.title, durationMinutes: t.durationMinutes })),
+      reminders: dueReminders.map((r) => {
+        const dayKey = formatDateKeyInTimezone(r.remindAt, timezone);
+        const time = formatTimeInTimezone(r.remindAt, timezone);
+        return {
+          title: r.item.title,
+          timeLabel: dayKey === todayKey ? time : `${dayKey} ${time}`,
+        };
+      }),
       overdueTasks: overdueTasks.map((t) => ({ id: t.id, title: t.title })),
       habits: habits.map((h) => ({
         id: h.id,
@@ -203,11 +210,18 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       blocks,
     });
 
+    let remindersSent = 0;
+    if (sent?.ok && dueReminders.length > 0) {
+      const marked = await markRemindersSent(dueReminders.map((r) => r.id));
+      remindersSent = marked.count;
+    }
+
     return ok({
       ok: true,
       job,
       dateKey,
       sent: Boolean(sent?.ok),
+      remindersSent,
       ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
     });
   }
@@ -357,12 +371,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   }
 
   // job === "reminders"
-  const dueReminders = await db.reminder.findMany({
-    where: { sent: false, remindAt: { lte: now } },
-    include: { item: true },
-    orderBy: { remindAt: "asc" },
-    take: 20,
-  });
+  const dueReminders = await findDueReminders(now);
 
   let sentCount = 0;
   for (const rem of dueReminders) {
@@ -370,10 +379,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       text: `⏰ Nhắc nhẹ: *${rem.item.title}*`,
     });
     if (res?.ok) {
-      await db.reminder.update({
-        where: { id: rem.id },
-        data: { sent: true, sentAt: new Date() },
-      });
+      await markRemindersSent([rem.id]);
       sentCount++;
     }
   }

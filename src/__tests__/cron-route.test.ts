@@ -33,6 +33,10 @@ const { mockDb, mockIsSlackConfigured, mockPostSlackMessage, mockRunScheduler } 
       pendingAction: {
         findMany: vi.fn(),
       },
+      reminder: {
+        findMany: vi.fn(),
+        updateMany: vi.fn(),
+      },
     },
     mockIsSlackConfigured: vi.fn(),
     mockPostSlackMessage: vi.fn(),
@@ -103,6 +107,8 @@ describe("Cron route habit day checks", () => {
     mockDb.item.count.mockResolvedValue(0);
     mockDb.financeTransaction.aggregate.mockResolvedValue({ _sum: { amount: 0 } });
     mockDb.pendingAction.findMany.mockResolvedValue([]);
+    mockDb.reminder.findMany.mockResolvedValue([]);
+    mockDb.reminder.updateMany.mockResolvedValue({ count: 0 });
     mockDb.item.findMany.mockImplementation(
       async (args: {
         where?: { type?: string };
