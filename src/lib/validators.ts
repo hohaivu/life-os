@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
-import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
+import { DOMAIN_KEYS, HABIT_LEVELS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
-import { HABIT_LEVELS } from "@/lib/habit-momentum";
 import { HHMM_REGEX } from "@/lib/notification-policy";
 
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;

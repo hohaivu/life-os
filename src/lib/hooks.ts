@@ -5,7 +5,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { extractJsonErrorMessage } from "@/lib/api";
 import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
-import type { HabitLevel } from "@/lib/habit-momentum";
+import type { HabitLevel } from "@/lib/constants";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
 import type { UpdatePreferencesInput } from "@/lib/validators";
 import { useLifeOS } from "@/store/life-os";

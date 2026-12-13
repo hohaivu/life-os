@@ -5,7 +5,7 @@ import { parseItemMetadata } from "@/lib/api";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
-import { HABIT_LEVELS } from "@/lib/habit-momentum";
+import { HABIT_LEVELS } from "@/lib/constants";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {

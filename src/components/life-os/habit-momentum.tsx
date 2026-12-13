@@ -2,7 +2,8 @@
 
 import { Button } from "@/components/ui/button";
 import { dateKeyToStoredDate } from "@/lib/ai/timezone";
-import { computeHabitMomentum, type HabitLevel } from "@/lib/habit-momentum";
+import type { HabitLevel } from "@/lib/constants";
+import { computeHabitMomentum, habitDayKeys } from "@/lib/habit-momentum";
 import { useTodayKey, useToggleHabit } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -12,7 +13,6 @@ import { Icon } from "./icon";
 
 type Momentum = Array<HabitLevel | null>;
 
-const DAY_MS = 86_400_000;
 const WEEKDAY = new Intl.DateTimeFormat("vi-VN", { weekday: "long", timeZone: "UTC" });
 const DAY_MONTH = new Intl.DateTimeFormat("vi-VN", {
   day: "2-digit",
@@ -25,7 +25,8 @@ const LEVEL_TEXT: Record<HabitLevel | "none", string> = {
   none: "chưa ghi",
 };
 
-function cellLabel(date: Date, level: HabitLevel | null, withDate: boolean) {
+function cellLabel(dayKey: string, level: HabitLevel | null, withDate: boolean) {
+  const date = dateKeyToStoredDate(dayKey);
   const day = withDate ? `${WEEKDAY.format(date)} ${DAY_MONTH.format(date)}` : WEEKDAY.format(date);
   return `${day}: ${LEVEL_TEXT[level ?? "none"]}`;
 }
@@ -69,8 +70,7 @@ export function HabitMomentumBar({
   compact?: boolean;
   className?: string;
 }) {
-  const todayMs = dateKeyToStoredDate(todayKey).getTime();
-  const last = momentum.length - 1;
+  const keys = habitDayKeys(todayKey, momentum.length);
   return (
     <span
       role="group"
@@ -82,8 +82,8 @@ export function HabitMomentumBar({
           key={i}
           level={level}
           dot={compact}
-          today={i === last}
-          label={cellLabel(new Date(todayMs - (last - i) * DAY_MS), level, false)}
+          today={i === keys.length - 1}
+          label={cellLabel(keys[i], level, false)}
         />
       ))}
     </span>
@@ -156,7 +156,7 @@ export function HabitRow({
   onOpen: () => void;
 }) {
   const { run, pending } = useLevelToggle(habit.id, habit.title);
-  const todayLevel = habit.momentum7d[habit.momentum7d.length - 1] ?? null;
+  const todayLevel = habit.momentum7d.at(-1) ?? null;
   const normalDone = todayLevel === "normal";
   return (
     <div className="flex items-center gap-3 border-b border-border py-4 last:border-b-0">
@@ -221,7 +221,7 @@ export function HabitDetailSection({
   const todayKey = useTodayKey(timezone);
   const weeks = computeHabitMomentum(logs, todayKey, 35);
   const week = weeks.slice(-7);
-  const todayMs = dateKeyToStoredDate(todayKey).getTime();
+  const keys = habitDayKeys(todayKey, weeks.length);
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-border/50 bg-card/30 p-4">
       <div className="flex flex-col gap-2">
@@ -237,7 +237,7 @@ export function HabitDetailSection({
               dot
               level={level}
               today={i === weeks.length - 1}
-              label={cellLabel(new Date(todayMs - (weeks.length - 1 - i) * DAY_MS), level, true)}
+              label={cellLabel(keys[i], level, true)}
             />
           ))}
         </div>
@@ -246,7 +246,7 @@ export function HabitDetailSection({
         itemId={itemId}
         title={title}
         minLabel={minLabel}
-        todayLevel={week[6] ?? null}
+        todayLevel={week.at(-1) ?? null}
       />
     </div>
   );

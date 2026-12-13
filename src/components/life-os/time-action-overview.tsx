@@ -1,14 +1,13 @@
 "use client";
 
 import { useItems, useStats, useTodayKey } from "@/lib/hooks";
-import type { HabitLevel } from "@/lib/habit-momentum";
 import type { ItemDTO } from "@/types/life-os";
 import { useLifeOS } from "@/store/life-os";
 import { HabitMomentumBar } from "./habit-momentum";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
 import { smartDate, dateColor } from "@/lib/dates";
-import { PRIORITY_META } from "@/lib/constants";
+import { PRIORITY_META, type HabitLevel } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 
 const EMPTY_WEEK: Array<HabitLevel | null> = Array(7).fill(null);

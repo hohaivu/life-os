@@ -10,8 +10,7 @@ import type {
   FinanceAccount,
   FinanceBudget,
 } from "@prisma/client";
-import type { HabitLevel } from "@/lib/habit-momentum";
-import type { ItemStatus, ItemType } from "@/lib/constants";
+import type { HabitLevel, ItemStatus, ItemType } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";

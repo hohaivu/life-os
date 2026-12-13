@@ -148,6 +148,15 @@ export const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snooz
 
 export type ItemStatus = (typeof ITEM_STATUS_VALUES)[number];
 
+export const HABIT_LEVELS = ["normal", "minimum"] as const;
+
+export type HabitLevel = (typeof HABIT_LEVELS)[number];
+
+/** A HabitLog level; a missing or unknown value is a normal log. */
+export function toHabitLevel(value: string | null | undefined): HabitLevel {
+  return value === "minimum" ? "minimum" : "normal";
+}
+
 export function isItemStatus(value: string | null | undefined): value is ItemStatus {
   return typeof value === "string" && value in STATUS_META;
 }

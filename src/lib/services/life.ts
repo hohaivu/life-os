@@ -8,12 +8,17 @@ import {
   toStoredDateKey,
 } from "@/lib/ai/timezone";
 export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
-import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
+import {
+  DEFAULT_CONTACT_CADENCE_DAYS,
+  RELATIONSHIP_CADENCE_DAYS,
+  toHabitLevel,
+  type HabitLevel,
+} from "@/lib/constants";
 import { db } from "@/lib/db";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
 import { getPrefsTimezone, loadStoredPrefs } from "@/lib/services/preferences";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
-import { computeHabitMomentum, type HabitLevel } from "@/lib/habit-momentum";
+import { computeHabitMomentum } from "@/lib/habit-momentum";
 import type { ItemMetadata } from "@/types/life-os";
 
 export const ITEM_REST_DOMAIN_PROJECT_INCLUDE = {
@@ -527,7 +532,7 @@ export function serializeHabit(
       date: toIsoOrNull(l.date),
       value: l.value ?? 1,
       note: l.note ?? null,
-      level: l.level === "minimum" ? "minimum" : "normal",
+      level: toHabitLevel(l.level),
     })),
   };
 }

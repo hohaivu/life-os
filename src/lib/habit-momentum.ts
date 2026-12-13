@@ -1,9 +1,15 @@
 import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/ai/timezone";
-
-export const HABIT_LEVELS = ["normal", "minimum"] as const;
-export type HabitLevel = (typeof HABIT_LEVELS)[number];
+import { toHabitLevel, type HabitLevel } from "@/lib/constants";
 
 const DAY_MS = 86_400_000;
+
+/** `days` stored-day keys (`YYYY-MM-DD`) oldest first, ending at `todayKey`. */
+export function habitDayKeys(todayKey: string, days = 7): string[] {
+  const todayMs = dateKeyToStoredDate(todayKey).getTime();
+  return Array.from({ length: days }, (_, i) =>
+    new Date(todayMs - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10),
+  );
+}
 
 /** `days` local days (default 7) ending at `todayKey` (last index), each the best level logged that day or null. */
 export function computeHabitMomentum(
@@ -14,13 +20,7 @@ export function computeHabitMomentum(
   const byDay = new Map<string, HabitLevel>();
   for (const log of logs) {
     const key = toStoredDateKey(log.date);
-    if (!key) continue;
-    const level: HabitLevel = log.level === "minimum" ? "minimum" : "normal";
-    if (byDay.get(key) !== "normal") byDay.set(key, level);
+    if (key && byDay.get(key) !== "normal") byDay.set(key, toHabitLevel(log.level));
   }
-  const todayMs = dateKeyToStoredDate(todayKey).getTime();
-  return Array.from({ length: days }, (_, i) => {
-    const key = new Date(todayMs - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10);
-    return byDay.get(key) ?? null;
-  });
+  return habitDayKeys(todayKey, days).map((key) => byDay.get(key) ?? null);
 }

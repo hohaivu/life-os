@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
-import { getEffectiveTimezone, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
+import { getEffectiveTimezone, getLocalAnchorUtcDate } from "@/lib/ai/timezone";
+import { computeHabitMomentum } from "@/lib/habit-momentum";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import { advanceRecurringDate, normalizeRecurrenceRule } from "@/lib/recurrence";
@@ -14,21 +15,12 @@ export function computeSevenDayConsistency(
   logDates: (Date | string)[],
   now: Date = new Date(),
 ): number {
-  const validDays = new Set<string>();
-  for (let i = 0; i < 7; i++) {
-    const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
-    validDays.add(day.toISOString().slice(0, 10));
-  }
-
-  const loggedDays = new Set<string>();
-  for (const raw of logDates) {
-    const key = toStoredDateKey(raw);
-    if (key && validDays.has(key)) {
-      loggedDays.add(key);
-    }
-  }
-
-  return Math.min(100, Math.round((loggedDays.size / 7) * 100));
+  const todayKey = now.toISOString().slice(0, 10);
+  const days = computeHabitMomentum(
+    logDates.map((date) => ({ date })),
+    todayKey,
+  ).filter(Boolean).length;
+  return Math.round((days / 7) * 100);
 }
 
 export interface SchedulerResult {

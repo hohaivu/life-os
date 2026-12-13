@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { HABIT_LEVELS } from "@/lib/habit-momentum";
+import { HABIT_LEVELS } from "@/lib/constants";
 
 const backupDateSchema = z
   .union([z.string().min(1), z.date()])
