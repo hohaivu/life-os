@@ -96,12 +96,13 @@ export interface CalendarEventsDbClient {
 
 /**
  * Loads today's remaining active/inbox calendar events (type "event" only; a task's own time block
- * is a plan, not a conflict).
+ * is a plan, not a conflict) and returns the free minutes until the next one.
  */
-export async function loadTodayEvents(
+export async function loadFreeMinutes(
   dbClient: CalendarEventsDbClient,
-  { now, todayEnd }: { now: Date; todayEnd: Date },
-): Promise<CalendarEventRow[]> {
+  { now, timezone }: { now: Date; timezone: string },
+): Promise<FreeMinutesResult> {
+  const { end: todayEnd } = getDayBoundsInTimezone(now, timezone);
   const rows = await dbClient.item.findMany({
     where: {
       type: "event",
@@ -113,9 +114,10 @@ export async function loadTodayEvents(
     orderBy: { timeBlockStart: "asc" },
     take: 20,
   });
-  return rows.flatMap((row) =>
+  const events = rows.flatMap((row) =>
     row.timeBlockStart ? [{ ...row, timeBlockStart: row.timeBlockStart }] : [],
   );
+  return computeFreeMinutes(events, now);
 }
 
 const NEXT_TASK_SELECT = {

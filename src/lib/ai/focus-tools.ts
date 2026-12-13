@@ -1,6 +1,5 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import {
@@ -15,12 +14,11 @@ import {
   unstickMeOutputSchema,
 } from "./output-schemas/core";
 import {
-  computeFreeMinutes,
   type EnergyLevel,
   type FreeMinutesResult,
   LIGHT_FREE_MINUTES,
+  loadFreeMinutes,
   loadNextTaskCandidates,
-  loadTodayEvents,
   type NextTaskCandidate,
   pickMainAndLight,
   type TaskIntensity,
@@ -197,12 +195,10 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
       outputSchema: suggestNextTaskOutputSchema,
       execute: async ({ energy }): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
         const now = new Date();
-        const { end: todayEnd } = getDayBoundsInTimezone(now, timezone);
-        const [{ candidates, todayStart }, events] = await Promise.all([
+        const [{ candidates, todayStart, todayEnd }, calendar] = await Promise.all([
           loadNextTaskCandidates(db, { now, timezone }),
-          loadTodayEvents(db, { now, todayEnd }),
+          loadFreeMinutes(db, { now, timezone }),
         ]);
-        const calendar = computeFreeMinutes(events, now);
         const picked = pickMainAndLight(candidates, {
           todayStart,
           todayEnd,
@@ -351,21 +347,14 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           return { action, ...(await undoCleanSlate(db)) };
         }
         const now = new Date();
-        const preview = await getCleanSlatePreview(db, now, timezone, { idleDays });
         if (action === "preview") {
-          return { action, idleDays, ...preview };
+          return {
+            action,
+            idleDays,
+            ...(await getCleanSlatePreview(db, now, timezone, { idleDays })),
+          };
         }
-        const result = await applyCleanSlate(
-          db,
-          now,
-          timezone,
-          {
-            snooze: preview.snooze.map((t) => t.id),
-            clearDate: preview.clearDate.map((t) => t.id),
-            expireActions: preview.expireActions.map((a) => a.id),
-          },
-          { idleDays },
-        );
+        const result = await applyCleanSlate(db, now, timezone, "all", { idleDays });
         return { action, idleDays, ...result };
       },
     }),

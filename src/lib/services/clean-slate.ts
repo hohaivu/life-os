@@ -345,14 +345,14 @@ export async function getCleanSlatePreview(
 
 /**
  * Applies Clean Slate changes inside a single transaction after re-checking every submitted ID
- * against current eligibility rules so real obligations, recurring items, or modified items
- * are never touched even if a preview went stale.
+ * against current eligibility rules ("all" takes every eligible row) so real obligations, recurring
+ * items, or modified items are never touched even if a preview went stale.
  */
 export async function applyCleanSlate(
   prisma: PrismaClient,
   now: Date,
   timezone: string,
-  ids: CleanSlateApplyPayload,
+  ids: CleanSlateApplyPayload | "all",
   opts: CleanSlateOptions = {},
 ): Promise<CleanSlateApplyResponse> {
   return prisma.$transaction(async (tx) => {
@@ -363,10 +363,12 @@ export async function applyCleanSlate(
       opts,
     );
 
-    const snoozeTargets = pickEligibleById(ids.snooze, snoozeTasks);
+    const snoozeTargets = ids === "all" ? snoozeTasks : pickEligibleById(ids.snooze, snoozeTasks);
     const snoozeSet = new Set(snoozeTargets.map((t) => t.id));
-    const clearDateTargets = pickEligibleById(ids.clearDate, clearDateTasks, snoozeSet);
-    const actionTargets = pickEligibleById(ids.expireActions, expireActionRows);
+    const clearDateTargets =
+      ids === "all" ? clearDateTasks : pickEligibleById(ids.clearDate, clearDateTasks, snoozeSet);
+    const actionTargets =
+      ids === "all" ? expireActionRows : pickEligibleById(ids.expireActions, expireActionRows);
 
     if (snoozeTargets.length === 0 && clearDateTargets.length === 0 && actionTargets.length === 0) {
       return {

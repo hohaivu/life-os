@@ -4,8 +4,8 @@ import {
   type CalendarEventRow,
   type CalendarEventsDbClient,
   computeFreeMinutes,
+  loadFreeMinutes,
   loadNextTaskCandidates,
-  loadTodayEvents,
   type NextTaskCandidate,
   type NextTaskDbClient,
   type NextTaskDbRow,
@@ -440,7 +440,7 @@ describe("computeFreeMinutes", () => {
   });
 });
 
-describe("loadTodayEvents", () => {
+describe("loadFreeMinutes", () => {
   it("queries only active/inbox events with a time block left today", async () => {
     const now = new Date("2026-12-13T03:00:00.000Z");
     const todayEnd = new Date("2026-12-13T16:59:59.999Z");
@@ -449,7 +449,10 @@ describe("loadTodayEvents", () => {
       { id: "ev-bad", title: "No start", timeBlockStart: null, timeBlockEnd: null },
     ]);
 
-    const rows = await loadTodayEvents({ item: { findMany } }, { now, todayEnd });
+    const result = await loadFreeMinutes(
+      { item: { findMany } },
+      { now, timezone: "Asia/Ho_Chi_Minh" },
+    );
 
     expect(findMany).toHaveBeenCalledWith({
       where: {
@@ -462,7 +465,10 @@ describe("loadTodayEvents", () => {
       orderBy: { timeBlockStart: "asc" },
       take: 20,
     });
-    expect(rows).toEqual([{ id: "ev-1", title: "Họp", timeBlockStart: now, timeBlockEnd: null }]);
+    expect(result).toEqual({
+      freeMinutes: 0,
+      nextEvent: { id: "ev-1", title: "Họp", startsAt: now.toISOString() },
+    });
   });
 });
 
