@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
   mockDb: {
-    focusSession: { create: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
+    focusSession: { create: vi.fn(), aggregate: vi.fn() },
     setting: { findUnique: vi.fn().mockResolvedValue(null), findFirst: vi.fn() },
   },
   mockRequireAuth: vi.fn(),
@@ -34,8 +34,7 @@ describe("focus sessions", () => {
     vi.clearAllMocks();
     mockRequireAuth.mockResolvedValue({ userId: "user-1", via: "session" });
     mockDb.focusSession.create.mockImplementation(async ({ data }) => ({ id: "fs-1", ...data }));
-    mockDb.focusSession.count.mockResolvedValue(0);
-    mockDb.focusSession.aggregate.mockResolvedValue({ _sum: { durationMinutes: null } });
+    mockDb.focusSession.aggregate.mockResolvedValue({ _count: 0, _sum: { durationMinutes: null } });
   });
 
   it("recordFocusSession ends now, starts duration earlier and stores itemId null when absent", async () => {
@@ -66,16 +65,15 @@ describe("focus sessions", () => {
       },
     };
     expect(stats).toEqual({ sessions: 0, minutes: 0 });
-    expect(mockDb.focusSession.count).toHaveBeenCalledWith({ where });
     expect(mockDb.focusSession.aggregate).toHaveBeenCalledWith({
       where,
+      _count: true,
       _sum: { durationMinutes: true },
     });
   });
 
   it("POST records the session and returns the fresh day totals", async () => {
-    mockDb.focusSession.count.mockResolvedValue(2);
-    mockDb.focusSession.aggregate.mockResolvedValue({ _sum: { durationMinutes: 50 } });
+    mockDb.focusSession.aggregate.mockResolvedValue({ _count: 2, _sum: { durationMinutes: 50 } });
 
     const res = await post({ itemId: "item-1", durationMinutes: 25 });
 

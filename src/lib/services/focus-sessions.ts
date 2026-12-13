@@ -18,10 +18,10 @@ export async function recordFocusSession(
 
 export async function getTodayFocusStats(timezone: string, now = new Date()) {
   const { start, nextStart } = getDayBoundsInTimezone(now, timezone);
-  const where = { startedAt: { gte: start, lt: nextStart } };
-  const [sessions, agg] = await Promise.all([
-    db.focusSession.count({ where }),
-    db.focusSession.aggregate({ where, _sum: { durationMinutes: true } }),
-  ]);
-  return { sessions, minutes: agg._sum.durationMinutes ?? 0 };
+  const agg = await db.focusSession.aggregate({
+    where: { startedAt: { gte: start, lt: nextStart } },
+    _count: true,
+    _sum: { durationMinutes: true },
+  });
+  return { sessions: agg._count, minutes: agg._sum.durationMinutes ?? 0 };
 }
