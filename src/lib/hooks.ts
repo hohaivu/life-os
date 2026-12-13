@@ -96,6 +96,7 @@ export const qk = {
   aiChat: (threadId = "web-main") => ["aiChat", threadId] as const,
   slackStatus: ["slackStatus"] as const,
   financeSummary: (month: string) => ["finance", "summary", month] as const,
+  financeAccounts: ["finance", "accounts"] as const,
   safeToSpend: (purchaseAmount?: number) =>
     purchaseAmount !== undefined
       ? (["finance", "safe-to-spend", purchaseAmount] as const)
@@ -753,6 +754,14 @@ export function useSafeToSpend(purchaseAmount?: number) {
   return useQuery({
     queryKey: qk.safeToSpend(purchaseAmount),
     queryFn: () => jfetch<SafeToSpendResult>(`/api/finance/safe-to-spend${qs}`),
+  });
+}
+
+export function useFinanceAccounts(enabled = true) {
+  return useQuery({
+    queryKey: qk.financeAccounts,
+    queryFn: () => jfetch<{ accounts: FinanceAccountDTO[] }>("/api/finance/accounts"),
+    enabled,
   });
 }
 

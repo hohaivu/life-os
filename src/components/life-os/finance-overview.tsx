@@ -15,6 +15,7 @@ import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
+import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
 import {
   FinanceCommitmentListState,
   FinanceKpiTile,
@@ -190,6 +191,15 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   return (
     <div className="space-y-4">
+      <FinanceSafeToSpendCard
+        onReviewCommitments={() =>
+          document.getElementById("finance-commitments")?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          })
+        }
+      />
+
       {/* Month switcher & Quick Log Bar */}
       <SectionCard className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-transparent">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -510,7 +520,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       </div>
 
       {/* Subscriptions & Installments */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div id="finance-commitments" className="grid gap-4 lg:grid-cols-2">
         {/* Recurring Expenses (Subscriptions) */}
         <FinanceRecurringCard
           subscriptions={subscriptions}
