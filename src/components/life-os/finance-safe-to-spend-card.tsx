@@ -25,6 +25,18 @@ const DEFAULT_SETTINGS: SafeToSpendSettings = {
   minimumBuffer: 0,
 };
 
+export function focusFinanceCommitmentsRegion(
+  doc: Pick<Document, "getElementById"> | null | undefined = typeof document !== "undefined"
+    ? document
+    : undefined,
+): boolean {
+  const target = doc?.getElementById("finance-commitments");
+  if (!target) return false;
+  target.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  target.focus?.({ preventScroll: true });
+  return true;
+}
+
 export function FinanceSafeToSpendCard() {
   const { data, isLoading, isError, refetch } = useSafeToSpend();
   const [setupOpen, setSetupOpen] = useState(false);
@@ -35,11 +47,7 @@ export function FinanceSafeToSpendCard() {
   const editorSettings = data?.settings ?? DEFAULT_SETTINGS;
 
   function handleReviewCommitments() {
-    if (typeof document !== "undefined") {
-      document
-        .getElementById("finance-commitments")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    focusFinanceCommitmentsRegion();
   }
 
   return (

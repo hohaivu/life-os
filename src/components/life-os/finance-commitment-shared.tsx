@@ -35,14 +35,19 @@ interface FinanceAmountInputProps extends Omit<
   ComponentProps<"input">,
   "type" | "step" | "inputMode"
 > {
-  currency: "VND" | "USD";
+  currency: string;
+  allowNegative?: boolean;
 }
 
-export function FinanceAmountInput({ currency, min, ...props }: FinanceAmountInputProps) {
+export function FinanceAmountInput({
+  currency,
+  min,
+  allowNegative = false,
+  ...props
+}: FinanceAmountInputProps) {
   const { min: defaultMin, step, inputMode } = financeAmountInputConstraints(currency);
-  return (
-    <Input type="number" min={min ?? defaultMin} step={step} inputMode={inputMode} {...props} />
-  );
+  const resolvedMin = min ?? (allowNegative ? undefined : defaultMin);
+  return <Input type="number" min={resolvedMin} step={step} inputMode={inputMode} {...props} />;
 }
 
 export function FinanceCommitmentHeaderTotal({

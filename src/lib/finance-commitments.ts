@@ -136,6 +136,19 @@ export function parseDateOrNull(value: Date | string | null | undefined): Date |
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * Parse a billing date or ISO timestamp, normalizing date-only `YYYY-MM-DD` strings to UTC noon
+ * so the civil billing day is preserved across UTC-12..UTC+11 while keeping explicit timestamps intact.
+ */
+export function parseBillingDateOrNull(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+  }
+  const iso = parseDateInputToIso(value);
+  return iso ? new Date(iso) : null;
+}
+
 export interface InstallmentState {
   total: number;
   months: number;
@@ -203,8 +216,8 @@ export function countInstallmentPeriodsDueBefore(
 ): number {
   const months = Math.max(0, Math.floor(toFinanceNumber(inst.months)));
   const paidCount = Math.min(months, Math.max(0, Math.floor(toFinanceNumber(inst.paidCount))));
-  const parsedStart = parseDateOrNull(inst.startDate);
-  const fallbackDue = parseDateOrNull(inst.dueDate);
+  const parsedStart = parseBillingDateOrNull(inst.startDate);
+  const fallbackDue = parseBillingDateOrNull(inst.dueDate);
   if (!parsedStart && !fallbackDue) {
     return 0;
   }

@@ -1,16 +1,27 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { FinanceInstallmentsCard } from "@/components/life-os/finance-installments-card";
-import { FinanceSafeToSpendCard } from "@/components/life-os/finance-safe-to-spend-card";
+import { FinanceOverview } from "@/components/life-os/finance-overview";
+import {
+  FinanceSafeToSpendCard,
+  focusFinanceCommitmentsRegion,
+} from "@/components/life-os/finance-safe-to-spend-card";
 import {
   buildSafeToSpendSavePlan,
   draftFromFinanceAccount,
   draftFromSafeToSpendSettings,
+  formatSafeToSpendMutationError,
+  SafeToSpendAccountRow,
 } from "@/components/life-os/finance-safe-to-spend-setup";
 import { formatCurrency } from "@/lib/currency";
 import { formatSafeToSpendMessage, type SafeToSpendResult } from "@/lib/finance-safe-to-spend";
-import { qk, type FinanceAccountDTO, type FinanceInstallmentItem } from "@/lib/hooks";
+import {
+  ApiFetchError,
+  qk,
+  type FinanceAccountDTO,
+  type FinanceInstallmentItem,
+} from "@/lib/hooks";
 
 function makeSafeToSpendFixture(overrides: Partial<SafeToSpendResult> = {}): SafeToSpendResult {
   return {
@@ -320,6 +331,7 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
       plan: {
         creates: [],
         patches: [],
+        deletes: [],
         settingsPatch: null,
       },
     });
@@ -342,6 +354,7 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
       plan: {
         creates: [],
         patches: [{ id: "acc-cash", body: { name: "Ví cá nhân" } }],
+        deletes: [],
         settingsPatch: null,
       },
     });
@@ -354,6 +367,7 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
         id: "new-1",
         name: "Ngân hàng",
         type: "bank" as const,
+        currency: "VND",
         balance: "5000000",
         isNew: true,
       },
@@ -378,19 +392,23 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
       plan: {
         creates: [
           {
-            name: "Ngân hàng",
-            type: "bank",
-            balance: 5_000_000,
-            currency: "VND",
+            draftId: "new-1",
+            body: {
+              name: "Ngân hàng",
+              type: "bank",
+              balance: 5_000_000,
+              currency: "VND",
+            },
           },
         ],
         patches: [{ id: "acc-credit", body: { balance: 2_000_000 } }],
+        deletes: [],
         settingsPatch: { minimumBuffer: 1_500_000 },
       },
     });
   });
 
-  it("enforces zod bounds for payday (1-31) and non-negative amounts", () => {
+  it("enforces zod bounds for payday (1-31), non-negative liability/settings amounts, and signed bank balances", () => {
     const baseDraftAccounts = initialAccounts.map(draftFromFinanceAccount);
     const baseSettings = draftFromSafeToSpendSettings(initialSettings);
 
@@ -425,10 +443,11 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
       }).ok,
     ).toBe(false);
 
+    // Liability rows still enforce >= 0
     expect(
       buildSafeToSpendSavePlan({
         initialAccounts,
-        draftAccounts: [{ ...baseDraftAccounts[0], balance: "-500" }],
+        draftAccounts: [{ ...baseDraftAccounts[1], balance: "-500" }],
         initialSettings,
         draftSettings: baseSettings,
         currency: "VND",
@@ -452,6 +471,7 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
       plan: {
         creates: [],
         patches: [{ id: "acc-cash", body: { balance: 0 } }],
+        deletes: [],
         settingsPatch: {
           paydayDayOfMonth: null,
           essentialsPerDay: 0,
@@ -459,5 +479,277 @@ describe("buildSafeToSpendSavePlan idempotency and validation", () => {
         },
       },
     });
+  });
+
+  it("preserves per-account currency and negative bank/cash balances during payday-only and signed edits", () => {
+    const mixedAccounts: FinanceAccountDTO[] = [
+      {
+        id: "acc-usd",
+        name: "USD Checking",
+        type: "bank",
+        balance: 12.34,
+        currency: "USD",
+        balanceAsOf: "2026-12-14T10:00:00.000Z",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-14T10:00:00.000Z",
+      },
+      {
+        id: "acc-overdraft",
+        name: "Tài khoản thấu chi",
+        type: "bank",
+        balance: -500_000,
+        currency: "VND",
+        balanceAsOf: "2026-12-14T10:00:00.000Z",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-14T10:00:00.000Z",
+      },
+    ];
+
+    const drafts = mixedAccounts.map(draftFromFinanceAccount);
+    expect(drafts[0]).toMatchObject({ currency: "USD", balance: "12.34" });
+    expect(drafts[1]).toMatchObject({ currency: "VND", balance: "-500000" });
+
+    const paydayOnly = buildSafeToSpendSavePlan({
+      initialAccounts: mixedAccounts,
+      draftAccounts: drafts,
+      initialSettings,
+      draftSettings: {
+        ...draftFromSafeToSpendSettings(initialSettings),
+        paydayDayOfMonth: "28",
+      },
+      currency: "VND",
+    });
+    expect(paydayOnly).toEqual({
+      ok: true,
+      plan: {
+        creates: [],
+        patches: [],
+        deletes: [],
+        settingsPatch: { paydayDayOfMonth: 28 },
+      },
+    });
+
+    const signedEdit = buildSafeToSpendSavePlan({
+      initialAccounts: mixedAccounts,
+      draftAccounts: [drafts[0], { ...drafts[1], balance: "-250000" }],
+      initialSettings,
+      draftSettings: draftFromSafeToSpendSettings(initialSettings),
+      currency: "VND",
+    });
+    expect(signedEdit).toEqual({
+      ok: true,
+      plan: {
+        creates: [],
+        patches: [{ id: "acc-overdraft", body: { balance: -250_000 } }],
+        deletes: [],
+        settingsPatch: null,
+      },
+    });
+  });
+
+  it("diffs against seeded snapshot without leaking stale balances and stages deletions for save", () => {
+    const seededSnapshot: FinanceAccountDTO[] = [
+      {
+        id: "acc-a",
+        name: "Ngân hàng A",
+        type: "bank",
+        balance: 1_000_000,
+        currency: "VND",
+        balanceAsOf: "2026-12-14T10:00:00.000Z",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-14T10:00:00.000Z",
+      },
+      {
+        id: "acc-b",
+        name: "Ví B",
+        type: "cash",
+        balance: 500_000,
+        currency: "VND",
+        balanceAsOf: "2026-12-14T10:00:00.000Z",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-14T10:00:00.000Z",
+      },
+    ];
+
+    const drafts = seededSnapshot.map(draftFromFinanceAccount);
+    drafts[0] = { ...drafts[0], name: "Ngân hàng A mới" };
+    // Even if a user cleared balance before marking delete, staged deletion skips validation
+    drafts[1] = { ...drafts[1], balance: "", pendingDelete: true };
+
+    const plan = buildSafeToSpendSavePlan({
+      initialAccounts: seededSnapshot,
+      draftAccounts: drafts,
+      initialSettings,
+      draftSettings: draftFromSafeToSpendSettings(initialSettings),
+      currency: "VND",
+    });
+
+    expect(plan).toEqual({
+      ok: true,
+      plan: {
+        creates: [],
+        patches: [{ id: "acc-a", body: { name: "Ngân hàng A mới" } }],
+        deletes: ["acc-b"],
+        settingsPatch: null,
+      },
+    });
+  });
+});
+
+describe("SafeToSpendAccountRow per-currency, signed inputs, and staged delete", () => {
+  const noop = () => {};
+
+  it("renders stored USD currency step/unit/aria-label even when card currency is VND, and allows negative bank balances", () => {
+    const usdBankHtml = renderToStaticMarkup(
+      <SafeToSpendAccountRow
+        draft={{
+          id: "acc-usd",
+          name: "US Bank",
+          type: "bank",
+          currency: "USD",
+          balance: "12.34",
+        }}
+        fallbackCurrency="VND"
+        isBusy={false}
+        onUpdate={noop}
+        onDelete={noop}
+        onUndoDelete={noop}
+      />,
+    );
+
+    expect(usdBankHtml).toContain('step="0.01"');
+    expect(usdBankHtml).toContain('inputMode="decimal"');
+    expect(usdBankHtml).not.toContain('min="0"');
+    expect(usdBankHtml).toContain('aria-label="Số dư US Bank (USD)"');
+    expect(usdBankHtml).toContain(">USD<");
+    expect(usdBankHtml).not.toContain(">VND<");
+
+    const vndNegativeBankHtml = renderToStaticMarkup(
+      <SafeToSpendAccountRow
+        draft={{
+          id: "acc-neg",
+          name: "Thấu chi",
+          type: "bank",
+          currency: "VND",
+          balance: "-500000",
+        }}
+        fallbackCurrency="VND"
+        isBusy={false}
+        onUpdate={noop}
+        onDelete={noop}
+        onUndoDelete={noop}
+      />,
+    );
+
+    expect(vndNegativeBankHtml).toContain('step="1"');
+    expect(vndNegativeBankHtml).not.toContain('min="0"');
+    expect(vndNegativeBankHtml).toContain(">VND<");
+
+    const creditHtml = renderToStaticMarkup(
+      <SafeToSpendAccountRow
+        draft={{
+          id: "acc-credit",
+          name: "Thẻ tín dụng",
+          type: "credit",
+          currency: "VND",
+          balance: "1500000",
+        }}
+        fallbackCurrency="VND"
+        isBusy={false}
+        onUpdate={noop}
+        onDelete={noop}
+        onUndoDelete={noop}
+      />,
+    );
+
+    expect(creditHtml).toContain('min="0"');
+    expect(creditHtml).toContain('aria-label="Số dư Thẻ tín dụng (VND nợ)"');
+    expect(creditHtml).toContain("VND nợ");
+  });
+
+  it("renders calm staged-delete confirmation with account name, transaction-link notice, and undo action", () => {
+    const deleteHtml = renderToStaticMarkup(
+      <SafeToSpendAccountRow
+        draft={{
+          id: "acc-1",
+          name: "Ví phụ",
+          type: "cash",
+          currency: "VND",
+          balance: "100000",
+          pendingDelete: true,
+        }}
+        fallbackCurrency="VND"
+        isBusy={false}
+        onUpdate={noop}
+        onDelete={noop}
+        onUndoDelete={noop}
+      />,
+    );
+
+    expect(deleteHtml).toContain("Ví phụ");
+    expect(deleteHtml).toContain("Các giao dịch đã ghi vẫn được giữ nguyên nhưng sẽ bỏ liên kết");
+    expect(deleteHtml).toContain("Hoàn tác");
+    assertNoDestructiveOrBannedCopy(deleteHtml);
+  });
+});
+
+describe("formatSafeToSpendMutationError", () => {
+  it("maps 401 and raw JSON Unauthorized responses to a calm Vietnamese sign-in prompt without raw JSON", () => {
+    const fromFetch = formatSafeToSpendMutationError(
+      new ApiFetchError(401, '{"error":"Unauthorized"}', "Unauthorized"),
+    );
+    expect(fromFetch.needsSignIn).toBe(true);
+    expect(fromFetch.message).toContain("đăng nhập lại");
+    expect(fromFetch.message).not.toContain("{");
+    assertNoDestructiveOrBannedCopy(fromFetch.message);
+
+    const fromRawJson = formatSafeToSpendMutationError(new Error('{"error":"Unauthorized"}'));
+    expect(fromRawJson).toEqual(fromFetch);
+
+    const badRequest = formatSafeToSpendMutationError(
+      new ApiFetchError(400, '{"error":"Invalid input"}', "Bad Request"),
+    );
+    expect(badRequest.needsSignIn).toBeUndefined();
+    expect(badRequest.message).not.toContain("{");
+    assertNoDestructiveOrBannedCopy(badRequest.message);
+
+    const serverError = formatSafeToSpendMutationError(
+      new ApiFetchError(500, '{"error":"Internal error"}', "Internal Server Error"),
+    );
+    expect(serverError.message).not.toContain("{");
+    assertNoDestructiveOrBannedCopy(serverError.message);
+
+    const networkError = formatSafeToSpendMutationError(new TypeError("Failed to fetch"));
+    expect(networkError.message).not.toContain("fetch");
+    assertNoDestructiveOrBannedCopy(networkError.message);
+  });
+});
+
+describe("Shortfall commitments navigation focus", () => {
+  it("scrolls to #finance-commitments and moves keyboard focus to the commitments region", () => {
+    const calls: string[] = [];
+    const scrollIntoView = vi.fn(() => {
+      calls.push("scrollIntoView");
+    });
+    const focus = vi.fn(() => {
+      calls.push("focus");
+    });
+    const region = { scrollIntoView, focus } as unknown as HTMLElement;
+    const mockDoc = {
+      getElementById: vi.fn((id: string) => (id === "finance-commitments" ? region : null)),
+    };
+
+    expect(focusFinanceCommitmentsRegion(mockDoc)).toBe(true);
+    expect(mockDoc.getElementById).toHaveBeenCalledWith("finance-commitments");
+    expect(calls).toEqual(["scrollIntoView", "focus"]);
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it("renders #finance-commitments as a named focusable region in FinanceOverview", () => {
+    const html = renderWithSeededSafeToSpend(<FinanceOverview />, makeSafeToSpendFixture());
+    expect(html).toContain('id="finance-commitments"');
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('aria-label="Các khoản cố định và trả góp"');
   });
 });

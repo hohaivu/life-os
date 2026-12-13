@@ -6,6 +6,7 @@ import {
 import { formatCurrency } from "@/lib/currency";
 import {
   countInstallmentPeriodsDueBefore,
+  parseBillingDateOrNull,
   parseDateOrNull,
   roundCurrency,
   toFinanceNumber,
@@ -267,7 +268,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
       continue;
     }
 
-    const dueDate = parseDateOrNull(sub.dueDate);
+    const dueDate = parseBillingDateOrNull(sub.dueDate);
     if (!dueDate) {
       skipped.undatedSubscriptions++;
       continue;
@@ -333,8 +334,7 @@ export function computeSafeToSpend(input: ComputeSafeToSpendInput): SafeToSpendR
     const monthlyAmount = toFinanceNumber(inst.monthlyAmount);
     const remainingAmount = toFinanceNumber(inst.remainingAmount);
     const fee = toFinanceNumber(inst.fee);
-    const obligationTotal =
-      toFinanceNumber(inst.obligationTotal) || roundCurrency(inst.total + fee);
+    const obligationTotal = toFinanceNumber(inst.obligationTotal);
 
     const periodsDue = paydayStart ? countInstallmentPeriodsDueBefore(inst, paydayStart) : 0;
 

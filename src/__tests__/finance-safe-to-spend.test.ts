@@ -555,4 +555,97 @@ describe("computeSafeToSpend pure engine", () => {
       assertFaceSafeMessage(formatSafeToSpendMessage(sample));
     }
   });
+
+  it("normalizes date-only billing dates to the civil day in negative-offset timezones while preserving explicit timestamps", () => {
+    const result = computeSafeToSpend({
+      now: new Date("2026-12-15T15:00:00.000Z"), // 2026-12-15 10:00 America/New_York
+      timeZone: "America/New_York", // todayStart = 2026-12-15T05:00:00Z, paydayStart = 2026-12-25T05:00:00Z
+      currency: "USD",
+      settings: { paydayDayOfMonth: 25, essentialsPerDay: 0, minimumBuffer: 0 },
+      accounts: [
+        {
+          type: "bank",
+          balance: 1_000,
+          currency: "USD",
+          balanceAsOf: "2026-12-14T15:00:00.000Z",
+        },
+      ],
+      transactionsSinceAnchor: [],
+      subscriptions: [
+        makeSubscription({
+          id: "sub-date-only-today",
+          title: "Date-only Today",
+          amount: 15,
+          currency: "USD",
+          recurringRule: "one-time",
+          dueDate: "2026-12-15",
+        }),
+        makeSubscription({
+          id: "sub-utc-noon-today",
+          title: "UTC-noon Today",
+          amount: 20,
+          currency: "USD",
+          recurringRule: "one-time",
+          dueDate: "2026-12-15T12:00:00.000Z",
+        }),
+        makeSubscription({
+          id: "sub-date-only-yesterday",
+          title: "Date-only Yesterday",
+          amount: 50,
+          currency: "USD",
+          recurringRule: "one-time",
+          dueDate: "2026-12-14",
+        }),
+        makeSubscription({
+          id: "sub-date-only-payday",
+          title: "Date-only Payday",
+          amount: 60,
+          currency: "USD",
+          recurringRule: "monthly",
+          dueDate: "2026-12-25",
+        }),
+        makeSubscription({
+          id: "sub-explicit-past-est",
+          title: "Explicit Dec 14 23:59 EST",
+          amount: 70,
+          currency: "USD",
+          recurringRule: "one-time",
+          dueDate: "2026-12-15T04:59:59.000Z",
+        }),
+        makeSubscription({
+          id: "sub-explicit-start-est",
+          title: "Explicit Dec 15 00:00 EST",
+          amount: 25,
+          currency: "USD",
+          recurringRule: "one-time",
+          dueDate: "2026-12-15T05:00:00.000Z",
+        }),
+      ],
+      installments: [
+        makeInstallment({
+          id: "inst-date-only-payday",
+          title: "Starts on Payday",
+          total: 300,
+          months: 3,
+          monthlyAmount: 100,
+          remainingAmount: 300,
+          obligationTotal: 300,
+          currency: "USD",
+          startDate: "2026-12-25",
+          dueDate: "2026-12-25",
+        }),
+      ],
+    });
+
+    expect(
+      result.commitments.subscriptions.map((s) => [s.id, s.occurrences, s.dueBeforePayday]),
+    ).toEqual([
+      ["sub-date-only-today", 1, 15],
+      ["sub-utc-noon-today", 1, 20],
+      ["sub-explicit-start-est", 1, 25],
+    ]);
+    expect(result.commitments.installments[0]?.periodsDue).toBe(0);
+    expect(result.commitments.total).toBe(60);
+    expect(result.safeToSpend).toBe(940);
+  });
 });

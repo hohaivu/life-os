@@ -1370,6 +1370,35 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       });
       expect(store.items.get(defaultDueId)?.dueDate?.getTime()).toBe(defaultDueMs);
 
+      const createDateOnlyJson = await callMcpTool(1540, "manageRecurringExpense", {
+        action: "create",
+        title: "NYT",
+        amount: 10,
+        currency: "USD",
+        recurringRule: "monthly",
+        nextDueDate: "2026-12-15",
+      });
+      expect(createDateOnlyJson.result.isError).not.toBe(true);
+      const createdDateOnlyBody = JSON.parse(createDateOnlyJson.result.content[0].text);
+      const dateOnlySubId = createdDateOnlyBody.subscription.id as string;
+      expect(createdDateOnlyBody.subscription.dueDate).toBe("2026-12-15T12:00:00.000Z");
+      expect(store.items.get(dateOnlySubId)?.dueDate?.toISOString()).toBe(
+        "2026-12-15T12:00:00.000Z",
+      );
+
+      const updateDateOnlyJson = await callMcpTool(1541, "manageRecurringExpense", {
+        action: "update",
+        subscriptionId: dateOnlySubId,
+        nextDueDate: "2027-01-15",
+      });
+      expect(updateDateOnlyJson.result.isError).not.toBe(true);
+      expect(JSON.parse(updateDateOnlyJson.result.content[0].text).subscription.dueDate).toBe(
+        "2027-01-15T12:00:00.000Z",
+      );
+      expect(store.items.get(dateOnlySubId)?.dueDate?.toISOString()).toBe(
+        "2027-01-15T12:00:00.000Z",
+      );
+
       const deleteByAliasJson = await callMcpTool(155, "manageRecurringExpense", {
         action: "delete",
         transactionId: subId,

@@ -1,13 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ComponentProps } from "react";
-import { getErrorMessage } from "@/lib/api";
 import { fmtDate } from "@/lib/dates";
-import {
-  hasLedgerDecimalPrecision,
-  MAX_FINANCE_DECIMAL_AMOUNT,
-  parseFinanceInputNumber,
-} from "@/lib/finance-commitments";
 import { isLiabilityAccountType } from "@/lib/finance-safe-to-spend";
 import {
   useCreateFinanceAccount,
@@ -20,13 +14,7 @@ import {
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { FINANCE_ACCOUNT_TYPES, type FinanceAccountType } from "@/lib/validators";
-import type {
-  CreateFinanceAccountPayload,
-  CurrencyCode,
-  SafeToSpendSettings,
-  UpdateFinanceAccountPayload,
-  UpdateSafeToSpendSettingsPayload,
-} from "@/types/life-os";
+import type { CurrencyCode, SafeToSpendSettings } from "@/types/life-os";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -48,6 +36,27 @@ import {
   FinanceCommitmentListState,
   getFinanceQueryState,
 } from "./finance-commitment-shared";
+import {
+  buildSafeToSpendSavePlan,
+  draftFromFinanceAccount,
+  draftFromSafeToSpendSettings,
+  formatSafeToSpendMutationError,
+  type SafeToSpendAccountDraft,
+  type SafeToSpendFormError,
+  type SafeToSpendSavePlan,
+  type SafeToSpendSettingsDraft,
+} from "./finance-safe-to-spend-setup-plan";
+
+export {
+  buildSafeToSpendSavePlan,
+  draftFromFinanceAccount,
+  draftFromSafeToSpendSettings,
+  formatSafeToSpendMutationError,
+  type SafeToSpendAccountDraft,
+  type SafeToSpendFormError,
+  type SafeToSpendSavePlan,
+  type SafeToSpendSettingsDraft,
+};
 
 export type SafeToSpendButtonTone = "primary" | "outline" | "ghost";
 
@@ -88,188 +97,116 @@ const ACCOUNT_TYPE_LABELS: Record<FinanceAccountType, string> = {
   debt: "Khoản nợ",
 };
 
-export interface SafeToSpendAccountDraft {
-  id: string;
-  name: string;
-  type: FinanceAccountType;
-  balance: string;
-  isNew?: boolean;
-  balanceAsOf?: string | null;
+export interface SafeToSpendAccountRowProps {
+  draft: SafeToSpendAccountDraft;
+  fallbackCurrency: CurrencyCode;
+  isBusy: boolean;
+  onUpdate: (patch: Partial<SafeToSpendAccountDraft>) => void;
+  onDelete: () => void;
+  onUndoDelete: () => void;
 }
 
-export interface SafeToSpendSettingsDraft {
-  paydayDayOfMonth: string;
-  essentialsPerDay: string;
-  minimumBuffer: string;
-}
-
-export interface SafeToSpendSavePlan {
-  creates: CreateFinanceAccountPayload[];
-  patches: Array<{ id: string; body: UpdateFinanceAccountPayload }>;
-  settingsPatch: UpdateSafeToSpendSettingsPayload | null;
-}
-
-function isFinanceAccountType(type: string): type is FinanceAccountType {
-  return (FINANCE_ACCOUNT_TYPES as readonly string[]).includes(type);
-}
-
-function normalizeAccountType(type: string): FinanceAccountType {
-  return isFinanceAccountType(type) ? type : "bank";
-}
-
-function comparableAccountBalance(type: string, balance: number): number {
-  return isLiabilityAccountType(type) ? Math.abs(balance) : balance;
-}
-
-export function draftFromFinanceAccount(account: FinanceAccountDTO): SafeToSpendAccountDraft {
-  const type = normalizeAccountType(account.type);
-  return {
-    id: account.id,
-    name: account.name,
-    type,
-    balance: String(comparableAccountBalance(type, account.balance)),
-    balanceAsOf: account.balanceAsOf,
-  };
-}
-
-export function draftFromSafeToSpendSettings(
-  settings: SafeToSpendSettings,
-): SafeToSpendSettingsDraft {
-  return {
-    paydayDayOfMonth: settings.paydayDayOfMonth !== null ? String(settings.paydayDayOfMonth) : "",
-    essentialsPerDay: String(settings.essentialsPerDay ?? 0),
-    minimumBuffer: String(settings.minimumBuffer ?? 0),
-  };
-}
-
-function parseSettingsNonNegativeAmount(
-  raw: string,
-  label: string,
-): { ok: true; value: number } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { ok: true, value: 0 };
-  const parsed = parseFinanceInputNumber(trimmed);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_FINANCE_DECIMAL_AMOUNT) {
-    return { ok: false, error: `${label} cần là số từ 0 trở lên.` };
-  }
-  return { ok: true, value: parsed };
-}
-
-export function buildSafeToSpendSavePlan(params: {
-  initialAccounts: ReadonlyArray<FinanceAccountDTO>;
-  draftAccounts: ReadonlyArray<SafeToSpendAccountDraft>;
-  initialSettings: SafeToSpendSettings;
-  draftSettings: SafeToSpendSettingsDraft;
-  currency: CurrencyCode;
-}): { ok: true; plan: SafeToSpendSavePlan } | { ok: false; error: string } {
-  const initialById = new Map(params.initialAccounts.map((acc) => [acc.id, acc]));
-  const creates: CreateFinanceAccountPayload[] = [];
-  const patches: Array<{ id: string; body: UpdateFinanceAccountPayload }> = [];
-
-  for (const draft of params.draftAccounts) {
-    const name = draft.name.trim();
-    if (!name || name.length > 100) {
-      return { ok: false, error: "Nhập tên tài khoản (1–100 ký tự)." };
-    }
-    if (!isFinanceAccountType(draft.type)) {
-      return { ok: false, error: "Chọn loại tài khoản hợp lệ." };
-    }
-
-    const trimmedBalance = draft.balance.trim();
-    let parsedBalance: number;
-    if (!trimmedBalance) {
-      if (!draft.isNew) {
-        return { ok: false, error: `Nhập số dư hợp lệ cho tài khoản "${name}".` };
-      }
-      parsedBalance = 0;
-    } else {
-      parsedBalance = parseFinanceInputNumber(trimmedBalance);
-    }
-
-    if (
-      !Number.isFinite(parsedBalance) ||
-      parsedBalance < 0 ||
-      parsedBalance > MAX_FINANCE_DECIMAL_AMOUNT ||
-      !hasLedgerDecimalPrecision(parsedBalance)
-    ) {
-      return {
-        ok: false,
-        error: `Số dư của "${name}" phải từ 0 trở lên và tối đa 2 chữ số thập phân.`,
-      };
-    }
-
-    if (draft.isNew) {
-      creates.push({
-        name,
-        type: draft.type,
-        balance: parsedBalance,
-        currency: params.currency,
-      });
-      continue;
-    }
-
-    const orig = initialById.get(draft.id);
-    if (!orig) continue;
-
-    const origBalance = comparableAccountBalance(orig.type, orig.balance);
-    const body: UpdateFinanceAccountPayload = {};
-
-    if (name !== orig.name) {
-      body.name = name;
-    }
-    if (draft.type !== orig.type) {
-      body.type = draft.type;
-    }
-    if (parsedBalance !== origBalance) {
-      body.balance = parsedBalance;
-    }
-
-    if (Object.keys(body).length > 0) {
-      patches.push({ id: orig.id, body });
-    }
+export function SafeToSpendAccountRow({
+  draft,
+  fallbackCurrency,
+  isBusy,
+  onUpdate,
+  onDelete,
+  onUndoDelete,
+}: SafeToSpendAccountRowProps) {
+  if (draft.pendingDelete) {
+    return (
+      <div className="flex flex-col gap-3 border-b border-border bg-muted/30 px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="font-medium text-foreground">
+            Sẽ xóa tài khoản &ldquo;{draft.name.trim() || "này"}&rdquo; khi lưu
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Các giao dịch đã ghi vẫn được giữ nguyên nhưng sẽ bỏ liên kết với tài khoản này.
+          </p>
+        </div>
+        <SafeToSpendActionButton tone="outline" disabled={isBusy} onClick={onUndoDelete}>
+          Hoàn tác
+        </SafeToSpendActionButton>
+      </div>
+    );
   }
 
-  const paydayTrimmed = params.draftSettings.paydayDayOfMonth.trim();
-  let paydayDayOfMonth: number | null = null;
-  if (paydayTrimmed !== "") {
-    const parsedPayday = Number(paydayTrimmed);
-    if (!Number.isInteger(parsedPayday) || parsedPayday < 1 || parsedPayday > 31) {
-      return { ok: false, error: "Ngày nhận lương cần là số nguyên từ 1 đến 31." };
-    }
-    paydayDayOfMonth = parsedPayday;
-  }
+  const isLiability = isLiabilityAccountType(draft.type);
+  const rowCurrency = draft.currency || fallbackCurrency;
+  const hintText = isLiability
+    ? `${ACCOUNT_TYPE_LABELS[draft.type]}: nhập số tiền bạn đang nợ.`
+    : ACCOUNT_TYPE_LABELS[draft.type];
 
-  const essentialsParsed = parseSettingsNonNegativeAmount(
-    params.draftSettings.essentialsPerDay,
-    "Chi thiết yếu mỗi ngày",
+  return (
+    <div className="flex flex-col gap-3 border-b border-border py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            value={draft.name}
+            onChange={(e) => onUpdate({ name: e.target.value })}
+            placeholder="Tên tài khoản (vd: Ví tiền mặt)"
+            aria-label="Tên tài khoản"
+            maxLength={100}
+            disabled={isBusy}
+            className="h-9 font-medium"
+          />
+          <Select
+            value={draft.type}
+            onValueChange={(value) => onUpdate({ type: value as FinanceAccountType })}
+            disabled={isBusy}
+          >
+            <SelectTrigger
+              aria-label={`Loại tài khoản ${draft.name || "mới"}`}
+              className="h-9 w-full sm:w-[150px]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FINANCE_ACCOUNT_TYPES.map((accountType) => (
+                <SelectItem key={accountType} value={accountType}>
+                  {ACCOUNT_TYPE_LABELS[accountType]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {hintText}
+          {draft.balanceAsOf ? ` · cập nhật lúc ${fmtDate(draft.balanceAsOf, "dd/MM HH:mm")}` : ""}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex items-center gap-2">
+          <FinanceAmountInput
+            currency={rowCurrency}
+            min={isLiability ? "0" : undefined}
+            allowNegative={!isLiability}
+            value={draft.balance}
+            onChange={(e) => onUpdate({ balance: e.target.value })}
+            placeholder="0"
+            aria-label={`Số dư ${draft.name || "tài khoản mới"} (${rowCurrency}${isLiability ? " nợ" : ""})`}
+            disabled={isBusy}
+            className="h-9 w-full text-right tabular-nums sm:w-[150px]"
+          />
+          <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+            {rowCurrency}
+            {isLiability ? " nợ" : ""}
+          </span>
+        </div>
+
+        <SafeToSpendActionButton
+          tone="ghost"
+          disabled={isBusy}
+          onClick={onDelete}
+          className="justify-start px-0 sm:px-3"
+        >
+          Xóa tài khoản
+        </SafeToSpendActionButton>
+      </div>
+    </div>
   );
-  if (!essentialsParsed.ok) return essentialsParsed;
-
-  const bufferParsed = parseSettingsNonNegativeAmount(
-    params.draftSettings.minimumBuffer,
-    "Khoản đệm tối thiểu",
-  );
-  if (!bufferParsed.ok) return bufferParsed;
-
-  const settingsBody: UpdateSafeToSpendSettingsPayload = {};
-  if (paydayDayOfMonth !== params.initialSettings.paydayDayOfMonth) {
-    settingsBody.paydayDayOfMonth = paydayDayOfMonth;
-  }
-  if (essentialsParsed.value !== params.initialSettings.essentialsPerDay) {
-    settingsBody.essentialsPerDay = essentialsParsed.value;
-  }
-  if (bufferParsed.value !== params.initialSettings.minimumBuffer) {
-    settingsBody.minimumBuffer = bufferParsed.value;
-  }
-
-  return {
-    ok: true,
-    plan: {
-      creates,
-      patches,
-      settingsPatch: Object.keys(settingsBody).length > 0 ? settingsBody : null,
-    },
-  };
 }
 
 export interface FinanceSafeToSpendSetupProps {
@@ -295,27 +232,34 @@ export function FinanceSafeToSpendSetup({
   const [draftSettings, setDraftSettings] = useState<SafeToSpendSettingsDraft>(() =>
     draftFromSafeToSpendSettings(settings),
   );
-  const [formError, setFormError] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<SafeToSpendFormError | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const dirtyRef = useRef(false);
+  const accountsDirtyRef = useRef(false);
+  const settingsDirtyRef = useRef(false);
+  const seededAccountsRef = useRef<FinanceAccountDTO[]>([]);
+  const seededSettingsRef = useRef<SafeToSpendSettings>(settings);
   const nextDraftSeqRef = useRef(1);
 
   const serverAccounts = accountsQuery.data?.accounts;
 
   useEffect(() => {
     if (!open) {
-      dirtyRef.current = false;
+      accountsDirtyRef.current = false;
+      settingsDirtyRef.current = false;
+      seededAccountsRef.current = [];
       setFormError(null);
       return;
     }
-    setDraftSettings(draftFromSafeToSpendSettings(settings));
-    setFormError(null);
+    if (!settingsDirtyRef.current) {
+      seededSettingsRef.current = settings;
+      setDraftSettings(draftFromSafeToSpendSettings(settings));
+    }
   }, [open, settings]);
 
   useEffect(() => {
-    if (!open || !serverAccounts || dirtyRef.current) return;
+    if (!open || !serverAccounts || accountsDirtyRef.current) return;
+    seededAccountsRef.current = serverAccounts;
     setDraftAccounts(serverAccounts.map(draftFromFinanceAccount));
   }, [open, serverAccounts]);
 
@@ -325,21 +269,20 @@ export function FinanceSafeToSpendSetup({
     Boolean(serverAccounts),
   );
 
-  const isBusy = saving || deletingId !== null;
-
   function updateAccountDraft(id: string, patch: Partial<SafeToSpendAccountDraft>) {
-    dirtyRef.current = true;
+    accountsDirtyRef.current = true;
     setFormError(null);
     setDraftAccounts((prev) => prev.map((acc) => (acc.id === id ? { ...acc, ...patch } : acc)));
   }
 
   function updateSettingsDraft(field: keyof SafeToSpendSettingsDraft, value: string) {
+    settingsDirtyRef.current = true;
     setFormError(null);
     setDraftSettings((prev) => ({ ...prev, [field]: value }));
   }
 
   function handleAddAccount() {
-    dirtyRef.current = true;
+    accountsDirtyRef.current = true;
     setFormError(null);
     const seq = nextDraftSeqRef.current++;
     setDraftAccounts((prev) => [
@@ -348,31 +291,30 @@ export function FinanceSafeToSpendSetup({
         id: `new-${seq}`,
         name: "",
         type: "bank",
+        currency,
         balance: "",
         isNew: true,
       },
     ]);
   }
 
-  async function handleDeleteAccount(draft: SafeToSpendAccountDraft) {
+  function handleDeleteAccount(draft: SafeToSpendAccountDraft) {
+    accountsDirtyRef.current = true;
     setFormError(null);
     if (draft.isNew) {
-      dirtyRef.current = true;
       setDraftAccounts((prev) => prev.filter((item) => item.id !== draft.id));
       return;
     }
+    setDraftAccounts((prev) =>
+      prev.map((item) => (item.id === draft.id ? { ...item, pendingDelete: true } : item)),
+    );
+  }
 
-    setDeletingId(draft.id);
-    try {
-      await deleteAccount.mutateAsync(draft.id);
-      dirtyRef.current = true;
-      setDraftAccounts((prev) => prev.filter((item) => item.id !== draft.id));
-      notify.success("Đã xóa tài khoản", draft.name);
-    } catch (err) {
-      setFormError(getErrorMessage(err, "Không thể xóa tài khoản"));
-    } finally {
-      setDeletingId(null);
-    }
+  function handleUndoDeleteAccount(id: string) {
+    setFormError(null);
+    setDraftAccounts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, pendingDelete: false } : item)),
+    );
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -380,42 +322,60 @@ export function FinanceSafeToSpendSetup({
     setFormError(null);
 
     if (accountsState !== "ready") {
-      setFormError("Đợi danh sách tài khoản tải xong trước khi lưu.");
+      setFormError({ message: "Đợi danh sách tài khoản tải xong trước khi lưu." });
       return;
     }
 
     const planned = buildSafeToSpendSavePlan({
-      initialAccounts: serverAccounts ?? [],
+      initialAccounts: seededAccountsRef.current,
       draftAccounts,
-      initialSettings: settings,
+      initialSettings: seededSettingsRef.current,
       draftSettings,
       currency,
     });
 
     if (!planned.ok) {
-      setFormError(planned.error);
+      setFormError({ message: planned.error });
       return;
     }
 
-    const newDraftIds = draftAccounts.filter((d) => d.isNew).map((d) => d.id);
-    const { creates, patches, settingsPatch } = planned.plan;
+    const { creates, patches, deletes, settingsPatch } = planned.plan;
 
     setSaving(true);
     try {
-      for (let i = 0; i < creates.length; i++) {
-        const res = await createAccount.mutateAsync(creates[i]);
-        const targetDraftId = newDraftIds[i];
-        if (targetDraftId) {
-          setDraftAccounts((prev) =>
-            prev.map((d) => (d.id === targetDraftId ? draftFromFinanceAccount(res.account) : d)),
-          );
-        }
+      for (const create of creates) {
+        const res = await createAccount.mutateAsync(create.body);
+        seededAccountsRef.current = [...seededAccountsRef.current, res.account];
+        setDraftAccounts((prev) =>
+          prev.map((d) => (d.id === create.draftId ? draftFromFinanceAccount(res.account) : d)),
+        );
       }
 
-      const settled = await Promise.allSettled([
-        ...patches.map((patch) => updateAccount.mutateAsync({ id: patch.id, ...patch.body })),
-        ...(settingsPatch ? [updateSettings.mutateAsync(settingsPatch)] : []),
-      ]);
+      const mutationTasks: Array<Promise<void>> = [
+        ...patches.map(async (patch) => {
+          const res = await updateAccount.mutateAsync({ id: patch.id, ...patch.body });
+          seededAccountsRef.current = seededAccountsRef.current.map((acc) =>
+            acc.id === res.account.id ? res.account : acc,
+          );
+          setDraftAccounts((prev) =>
+            prev.map((d) => (d.id === res.account.id ? draftFromFinanceAccount(res.account) : d)),
+          );
+        }),
+        ...deletes.map(async (id) => {
+          await deleteAccount.mutateAsync(id);
+          seededAccountsRef.current = seededAccountsRef.current.filter((acc) => acc.id !== id);
+          setDraftAccounts((prev) => prev.filter((d) => d.id !== id));
+        }),
+        ...(settingsPatch
+          ? [
+              updateSettings.mutateAsync(settingsPatch).then(() => {
+                seededSettingsRef.current = { ...seededSettingsRef.current, ...settingsPatch };
+              }),
+            ]
+          : []),
+      ];
+
+      const settled = await Promise.allSettled(mutationTasks);
       const failed = settled.find(
         (result): result is PromiseRejectedResult => result.status === "rejected",
       );
@@ -423,15 +383,21 @@ export function FinanceSafeToSpendSetup({
         throw failed.reason;
       }
 
-      dirtyRef.current = false;
+      accountsDirtyRef.current = false;
+      settingsDirtyRef.current = false;
       notify.success("Đã lưu thiết lập chi tiêu linh hoạt");
       onOpenChange(false);
     } catch (err) {
-      setFormError(getErrorMessage(err, "Không thể lưu thiết lập chi tiêu linh hoạt"));
+      setFormError(formatSafeToSpendMutationError(err));
     } finally {
       setSaving(false);
     }
   }
+
+  const accountsErrorLabel = accountsQuery.isError
+    ? formatSafeToSpendMutationError(accountsQuery.error, "Không thể tải danh sách tài khoản.")
+        .message
+    : "Không thể tải danh sách tài khoản.";
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -449,7 +415,7 @@ export function FinanceSafeToSpendSetup({
               <FinanceCommitmentListState
                 state={accountsState}
                 loadingLabel="Đang tải danh sách tài khoản..."
-                errorLabel="Không thể tải danh sách tài khoản."
+                errorLabel={accountsErrorLabel}
                 emptyLabel="Chưa có tài khoản nào."
                 onRetry={() => void accountsQuery.refetch()}
               />
@@ -459,97 +425,24 @@ export function FinanceSafeToSpendSetup({
                 đầu tính.
               </p>
             ) : (
-              draftAccounts.map((draft) => {
-                const isLiability = isLiabilityAccountType(draft.type);
-                const hintText = isLiability
-                  ? `${ACCOUNT_TYPE_LABELS[draft.type]}: nhập số tiền bạn đang nợ.`
-                  : ACCOUNT_TYPE_LABELS[draft.type];
-
-                return (
-                  <div
-                    key={draft.id}
-                    className="flex flex-col gap-3 border-b border-border py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <Input
-                          value={draft.name}
-                          onChange={(e) => updateAccountDraft(draft.id, { name: e.target.value })}
-                          placeholder="Tên tài khoản (vd: Ví tiền mặt)"
-                          aria-label="Tên tài khoản"
-                          maxLength={100}
-                          disabled={isBusy}
-                          className="h-9 font-medium"
-                        />
-                        <Select
-                          value={draft.type}
-                          onValueChange={(value) =>
-                            updateAccountDraft(draft.id, { type: value as FinanceAccountType })
-                          }
-                          disabled={isBusy}
-                        >
-                          <SelectTrigger
-                            aria-label={`Loại tài khoản ${draft.name || "mới"}`}
-                            className="h-9 w-full sm:w-[150px]"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {FINANCE_ACCOUNT_TYPES.map((accountType) => (
-                              <SelectItem key={accountType} value={accountType}>
-                                {ACCOUNT_TYPE_LABELS[accountType]}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {hintText}
-                        {draft.balanceAsOf
-                          ? ` · cập nhật lúc ${fmtDate(draft.balanceAsOf, "dd/MM HH:mm")}`
-                          : ""}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-                      <div className="flex items-center gap-2">
-                        <FinanceAmountInput
-                          currency={currency}
-                          min="0"
-                          value={draft.balance}
-                          onChange={(e) =>
-                            updateAccountDraft(draft.id, { balance: e.target.value })
-                          }
-                          placeholder="0"
-                          aria-label={`Số dư ${draft.name || "tài khoản mới"}`}
-                          disabled={isBusy}
-                          className="h-9 w-full text-right tabular-nums sm:w-[150px]"
-                        />
-                        <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
-                          {currency}
-                          {isLiability ? " nợ" : ""}
-                        </span>
-                      </div>
-
-                      <SafeToSpendActionButton
-                        tone="ghost"
-                        disabled={isBusy}
-                        onClick={() => void handleDeleteAccount(draft)}
-                        className="justify-start px-0 sm:px-3"
-                      >
-                        {deletingId === draft.id ? "Đang xóa..." : "Xóa tài khoản"}
-                      </SafeToSpendActionButton>
-                    </div>
-                  </div>
-                );
-              })
+              draftAccounts.map((draft) => (
+                <SafeToSpendAccountRow
+                  key={draft.id}
+                  draft={draft}
+                  fallbackCurrency={currency}
+                  isBusy={saving}
+                  onUpdate={(patch) => updateAccountDraft(draft.id, patch)}
+                  onDelete={() => handleDeleteAccount(draft)}
+                  onUndoDelete={() => handleUndoDeleteAccount(draft.id)}
+                />
+              ))
             )}
           </div>
 
           <div className="mt-3">
             <SafeToSpendActionButton
               tone="outline"
-              disabled={isBusy || accountsState !== "ready"}
+              disabled={saving || accountsState !== "ready"}
               onClick={handleAddAccount}
             >
               Thêm tài khoản
@@ -571,7 +464,7 @@ export function FinanceSafeToSpendSetup({
                 value={draftSettings.paydayDayOfMonth}
                 onChange={(e) => updateSettingsDraft("paydayDayOfMonth", e.target.value)}
                 placeholder="25"
-                disabled={isBusy}
+                disabled={saving}
                 className="h-11 tabular-nums"
               />
             </div>
@@ -588,7 +481,7 @@ export function FinanceSafeToSpendSetup({
                   value={draftSettings.essentialsPerDay}
                   onChange={(e) => updateSettingsDraft("essentialsPerDay", e.target.value)}
                   placeholder="0"
-                  disabled={isBusy}
+                  disabled={saving}
                   className="h-11 tabular-nums"
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">{currency}</span>
@@ -607,7 +500,7 @@ export function FinanceSafeToSpendSetup({
                   value={draftSettings.minimumBuffer}
                   onChange={(e) => updateSettingsDraft("minimumBuffer", e.target.value)}
                   placeholder="0"
-                  disabled={isBusy}
+                  disabled={saving}
                   className="h-11 tabular-nums"
                 />
                 <span className="shrink-0 text-xs text-muted-foreground">{currency}</span>
@@ -620,21 +513,31 @@ export function FinanceSafeToSpendSetup({
           </p>
 
           {formError && (
-            <p
+            <div
               role="alert"
               className="mt-3 rounded-md border border-border bg-muted/50 px-3 py-2 text-xs text-foreground"
             >
-              {formError}
-            </p>
+              <span>{formError.message}</span>
+              {formError.needsSignIn && (
+                <a
+                  href="/login"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-1.5 font-medium underline underline-offset-2"
+                >
+                  Đăng nhập lại
+                </a>
+              )}
+            </div>
           )}
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse sm:justify-start">
-            <SafeToSpendActionButton tone="primary" type="submit" disabled={isBusy}>
+            <SafeToSpendActionButton tone="primary" type="submit" disabled={saving}>
               {saving ? "Đang lưu..." : "Lưu tất cả số dư"}
             </SafeToSpendActionButton>
             <SafeToSpendActionButton
               tone="outline"
-              disabled={isBusy}
+              disabled={saving}
               onClick={() => onOpenChange(false)}
             >
               Hủy

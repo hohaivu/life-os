@@ -512,7 +512,12 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       </div>
 
       {/* Subscriptions & Installments */}
-      <div id="finance-commitments" className="grid gap-4 lg:grid-cols-2">
+      <section
+        id="finance-commitments"
+        aria-label="Các khoản cố định và trả góp"
+        tabIndex={-1}
+        className="grid gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:grid-cols-2"
+      >
         {/* Recurring Expenses (Subscriptions) */}
         <FinanceRecurringCard
           subscriptions={subscriptions}
@@ -534,7 +539,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           onRetry={() => void refetchSummary()}
           onOpenDetail={openItemDetail}
         />
-      </div>
+      </section>
 
       {/* Monthly Transactions List */}
       <SectionCard

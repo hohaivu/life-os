@@ -105,6 +105,32 @@ export const qk = {
   apiTokens: ["api-tokens"] as const,
 };
 
+export class ApiFetchError extends Error {
+  readonly status: number;
+  readonly serverMessage: string | null;
+
+  constructor(status: number, rawBody: string, statusText: string) {
+    let serverMessage: string | null = null;
+    const trimmed = rawBody.trim();
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as { error?: unknown; message?: unknown };
+        if (typeof parsed.error === "string" && parsed.error.trim()) {
+          serverMessage = parsed.error.trim();
+        } else if (typeof parsed.message === "string" && parsed.message.trim()) {
+          serverMessage = parsed.message.trim();
+        }
+      } catch {
+        serverMessage = null;
+      }
+    }
+    super(serverMessage || trimmed || statusText || `HTTP ${status}`);
+    this.name = "ApiFetchError";
+    this.status = status;
+    this.serverMessage = serverMessage;
+  }
+}
+
 async function jfetch<T>(url: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { "Content-Type": "application/json", ...opts?.headers },
@@ -112,7 +138,7 @@ async function jfetch<T>(url: string, opts?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "");
-    throw new Error(txt || res.statusText);
+    throw new ApiFetchError(res.status, txt, res.statusText);
   }
   return res.json() as Promise<T>;
 }

@@ -3,7 +3,7 @@
 import type { FinanceInstallmentItem } from "@/lib/hooks";
 import { formatCurrency } from "@/lib/currency";
 import { fmtUtcDayMonth, todayDateInput, toUtcDateInput } from "@/lib/dates";
-import { roundCurrency, type InstallmentFormDraft } from "@/lib/finance-commitments";
+import type { InstallmentFormDraft } from "@/lib/finance-commitments";
 import { Icon } from "./icon";
 import { FinanceAmountInput, FinanceArchiveDialog } from "./finance-commitment-shared";
 import { Button } from "@/components/ui/button";
@@ -12,17 +12,10 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 
 export function formatInstallmentObligationLine(
-  inst: Pick<
-    FinanceInstallmentItem,
-    "months" | "monthlyAmount" | "obligationTotal" | "fee" | "total"
-  >,
+  inst: Pick<FinanceInstallmentItem, "months" | "monthlyAmount" | "obligationTotal" | "fee">,
   currency: string,
 ): string {
-  const obligationTotal =
-    inst.obligationTotal > 0
-      ? inst.obligationTotal
-      : roundCurrency(inst.total + Math.max(0, inst.fee));
-  const base = `${inst.months} kỳ × ${formatCurrency(inst.monthlyAmount, currency)} = ${formatCurrency(obligationTotal, currency)}`;
+  const base = `${inst.months} kỳ × ${formatCurrency(inst.monthlyAmount, currency)} = ${formatCurrency(inst.obligationTotal, currency)}`;
   return inst.fee > 0 ? `${base} (gồm phí ${formatCurrency(inst.fee, currency)})` : base;
 }
 
