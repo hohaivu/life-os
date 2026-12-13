@@ -88,9 +88,10 @@ describe("Slack media input", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     fetchMock
       .mockResolvedValueOnce(okResponse("text/html; charset=utf-8"))
+      .mockResolvedValueOnce(okResponse("Text/HTML; charset=utf-8"))
       .mockResolvedValueOnce(new Response("nope", { status: 403 }));
     const result = await prepareSlackMediaInput(
-      [file("F1", "image/png"), file("F2", "audio/mp4")],
+      [file("F1", "image/png"), file("F3", "image/jpeg"), file("F2", "audio/mp4")],
       "",
     );
     expect(result.attachments).toEqual([]);

@@ -62,7 +62,7 @@ export async function prepareSlackMediaInput(
 
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) continue;
-    if (res.headers.get("content-type")?.startsWith("text/html")) {
+    if (res.headers.get("content-type")?.toLowerCase().startsWith("text/html")) {
       if (!warnedMissingScope) {
         warnedMissingScope = true;
         console.warn(
