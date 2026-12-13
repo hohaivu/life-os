@@ -401,7 +401,8 @@ describe("runManagerAgent tool-error handling", () => {
     );
     const content = String(systemMessage?.content);
     const ruleNumbers = [...content.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
-    expect(ruleNumbers).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    // Rules 1–14 stay the ordered prefix; later waves may append rules after 14.
+    expect(ruleNumbers.slice(0, 14)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
     expect(content).toMatch(
       /^9\. \*\*Gỡ kẹt trì hoãn\*\*:.*`ifThen`.*không lưu, không nhắc lại\.$/m,
     );
