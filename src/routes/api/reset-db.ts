@@ -6,7 +6,7 @@ import { requireAuth } from "@/lib/auth";
 export const Route = createFileRoute("/api/reset-db")({
   server: {
     handlers: {
-      // POST /api/reset-db — clears all data except users (dev only)
+      // POST /api/reset-db — clears all user data in one FK-safe transaction (dev only)
       POST: async ({ request }) => {
         const auth = await requireAuth(request, { allowApiToken: true });
         if (!auth) return bad("Unauthorized", 401);
@@ -16,16 +16,26 @@ export const Route = createFileRoute("/api/reset-db")({
         }
 
         try {
-          await db.habitLog.deleteMany();
-          await db.reviewItem.deleteMany();
-          await db.review.deleteMany();
-          await db.link.deleteMany();
-          await db.tagOnItem.deleteMany();
-          await db.tag.deleteMany();
-          await db.item.deleteMany();
-          await db.project.deleteMany();
-          await db.domain.deleteMany();
-          await db.setting.deleteMany();
+          // Keep User, ApiToken, CalendarSyncState, QrLoginToken, NotificationLog (auth, connected integrations, cron idempotency log).
+          await db.$transaction([
+            db.habitLog.deleteMany(),
+            db.reminder.deleteMany(),
+            db.reviewItem.deleteMany(),
+            db.review.deleteMany(),
+            db.link.deleteMany(),
+            db.tagOnItem.deleteMany(),
+            db.tag.deleteMany(),
+            db.item.deleteMany(),
+            db.project.deleteMany(),
+            db.domain.deleteMany(),
+            db.financeTransaction.deleteMany(),
+            db.financeAccount.deleteMany(),
+            db.financeBudget.deleteMany(),
+            db.userMemory.deleteMany(),
+            db.pendingAction.deleteMany(),
+            db.agentMessage.deleteMany(),
+            db.setting.deleteMany(),
+          ]);
 
           return ok({ success: true, message: "All data cleared. Users preserved." });
         } catch (e) {
