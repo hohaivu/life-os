@@ -49,10 +49,19 @@ function installFakeDb() {
     },
   );
   mockDb.habitLog.findFirst.mockImplementation(
-    async ({ where }: { where: { itemId: string; date: { gte: Date; lt: Date } } }) =>
-      logs.find(
-        (l) => l.itemId === where.itemId && l.date >= where.date.gte && l.date < where.date.lt,
-      ) ?? null,
+    async ({
+      where,
+      orderBy,
+    }: {
+      where: { itemId: string; date: { gte: Date; lt: Date } };
+      orderBy: { date: "asc" | "desc" };
+    }) =>
+      logs
+        .filter(
+          (l) => l.itemId === where.itemId && l.date >= where.date.gte && l.date < where.date.lt,
+        )
+        .sort((a, b) => (a.date.getTime() - b.date.getTime()) * (orderBy.date === "desc" ? -1 : 1))
+        .at(0) ?? null,
   );
   mockDb.habitLog.findMany.mockImplementation(
     async ({ where, take }: { where: { itemId: string }; take: number }) =>
@@ -161,10 +170,43 @@ describe("logPractice", () => {
     expect(logs[0]).toMatchObject({ value: 3, note: "Sáng · Tối" });
   });
 
-  it("cuts an appended note to 500 chars", async () => {
-    logs.push({ id: "l1", itemId: "h1", date: day("2026-12-13"), value: 1, note: "a".repeat(400) });
-    await run({ itemId: "h1", line: "b".repeat(200) });
+  it.each([
+    ["two 280-char lines", "a".repeat(280)],
+    ["a saturated 500-char note", "a".repeat(500)],
+  ])("keeps the whole new line within 500 chars after %s", async (_name, oldNote) => {
+    logs.push({ id: "l1", itemId: "h1", date: day("2026-12-13"), value: 1, note: oldNote });
+    const line = "b".repeat(280);
+    const out = await runFound({ itemId: "h1", line });
+    expect(out.saved).toBe(true);
     expect(logs[0].note).toHaveLength(500);
+    expect(logs[0].note?.endsWith(` · ${line}`)).toBe(true);
+  });
+
+  it("writes to the newest of several legacy rows on the day and leaves the others untouched", async () => {
+    logs.push(
+      { id: "canon", itemId: "h1", date: day("2026-12-13"), value: 1, note: "canonical" },
+      {
+        id: "late",
+        itemId: "h1",
+        date: new Date("2026-12-13T17:00:00.000Z"),
+        value: 2,
+        note: "late",
+      },
+    );
+    vi.setSystemTime(new Date("2026-12-13T16:00:00.000Z")); // 23:00 ICT, still 2026-12-13
+    const out = await runFound({ itemId: "h1", line: "new" });
+    expect(out.saved).toBe(true);
+    expect(mockDb.habitLog.create).not.toHaveBeenCalled();
+    expect(logs).toEqual([
+      { id: "canon", itemId: "h1", date: day("2026-12-13"), value: 1, note: "canonical" },
+      {
+        id: "late",
+        itemId: "h1",
+        date: new Date("2026-12-13T17:00:00.000Z"),
+        value: 2,
+        note: "late · new",
+      },
+    ]);
   });
 
   it("returns the loop and writes nothing without a line", async () => {

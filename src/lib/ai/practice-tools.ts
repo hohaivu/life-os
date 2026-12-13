@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getLocalAnchorUtcDate } from "./timezone";
 
 const MAX_NOTE_LENGTH = 500;
+const NOTE_SEPARATOR = " · ";
 
 const PRACTICE_LOOP = [
   "Chọn đúng 1 điểm yếu để luyện hôm nay.",
@@ -73,16 +74,18 @@ export function buildPracticeTools({ timezone }: { timezone: string }) {
           const { todayUtc } = getLocalAnchorUtcDate(new Date(), timezone);
           const nextDayUtc = new Date(todayUtc.getTime() + 86400_000);
           // shortcut: unchecking today on the web deletes the log and this note; keep notes elsewhere if that becomes a problem.
+          // A legacy day can hold several rows: the newest is the live log; the others stay untouched.
           const existing = await db.habitLog.findFirst({
             where: { itemId: item.id, date: { gte: todayUtc, lt: nextDayUtc } },
-            orderBy: { date: "asc" },
+            orderBy: { date: "desc" },
           });
           if (existing) {
-            const note = existing.note ? `${existing.note} · ${line}` : line;
-            await db.habitLog.update({
-              where: { id: existing.id },
-              data: { note: note.slice(0, MAX_NOTE_LENGTH) },
-            });
+            // The new line is always kept whole; only the oldest part of the old note is trimmed.
+            const room = MAX_NOTE_LENGTH - line.length - NOTE_SEPARATOR.length;
+            const note = existing.note
+              ? `${existing.note.slice(Math.max(0, existing.note.length - room))}${NOTE_SEPARATOR}${line}`
+              : line;
+            await db.habitLog.update({ where: { id: existing.id }, data: { note } });
           } else {
             await db.habitLog.create({
               data: { itemId: item.id, date: todayUtc, value: 1, note: line },
