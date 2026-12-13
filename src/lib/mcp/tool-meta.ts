@@ -45,6 +45,7 @@ export const MCP_TOOL_ANNOTATIONS: Record<McpToolName, ToolAnnotations> = {
   listGoalsAndProjects: READ,
   quickCaptureItem: CREATE,
   triageChaos: CREATE,
+  logFrictionless: CREATE,
   logFinanceTransaction: CREATE,
   proposeGoalDecomposition: CREATE,
   proposeDailyTimeBlocks: CREATE,

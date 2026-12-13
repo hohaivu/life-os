@@ -1,13 +1,16 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
+import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { parseVietnameseAmount } from "@/lib/currency";
 import { db } from "@/lib/db";
-import { requireCanonicalDomainId } from "@/lib/services/life";
+import { recordCheckIn } from "@/lib/services/check-ins";
+import { logHabitForDayKey, requireCanonicalDomainId } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM } from "@/lib/validators";
-import { triageChaosOutputSchema } from "./output-schemas/core";
+import { logFrictionlessOutputSchema, triageChaosOutputSchema } from "./output-schemas/core";
 
 type TriageChaosOutput = z.infer<typeof triageChaosOutputSchema>;
+type LogFrictionlessOutput = z.infer<typeof logFrictionlessOutputSchema>;
 
 const DEFAULT_EXPENSE_CATEGORY = "Khác";
 
@@ -58,8 +61,24 @@ async function saveExpenseOrConfirm(
   };
 }
 
-/** Builds AI/MCP capture tools: `triageChaos` (save a caller-split brain dump in one transaction). */
-export function buildCaptureTools(_opts: { timezone: string }) {
+/** Finds an active habit by id, else by case-insensitive exact title, else by title substring. */
+function resolveHabit(
+  habits: { id: string; title: string }[],
+  ref: { habitId?: string; title?: string },
+) {
+  if (ref.habitId) return habits.find((h) => h.id === ref.habitId);
+  const wanted = ref.title!.toLowerCase();
+  return (
+    habits.find((h) => h.title.toLowerCase() === wanted) ??
+    habits.find((h) => h.title.toLowerCase().includes(wanted))
+  );
+}
+
+/**
+ * Builds AI/MCP capture tools: `triageChaos` (save a caller-split brain dump in one transaction)
+ * and `logFrictionless` (check-in, habits done, expenses and a note in one transaction).
+ */
+export function buildCaptureTools({ timezone }: { timezone: string }) {
   return {
     triageChaos: tool({
       description:
@@ -132,6 +151,131 @@ export function buildCaptureTools(_opts: { timezone: string }) {
                     },
                   });
             out.items.push({ id: created.id, kind: entry.kind, title: created.title });
+          }
+          return out;
+        });
+      },
+    }),
+
+    logFrictionless: tool({
+      description:
+        'Log in one call what the user explicitly reports doing or feeling today: an energy check-in (1-3, optional mood valence -2..2), habits done, expenses and a note. Only log what the user reports; to pass energy for a task suggestion, use `suggestNextTask` `energy` instead. Habits are matched by id or title among active habits and logged once per day (never un-logged); an unknown habit fails the whole call. Put expense amount words exactly as the user wrote them in `amount` (e.g. "50k"); unsure amounts come back in `needsConfirm` to ask the user. All parts are saved or none.',
+      inputSchema: z
+        .object({
+          energy: z.number().int().min(1).max(3).optional().describe("1=low, 2=medium, 3=high"),
+          valence: z
+            .number()
+            .int()
+            .min(-2)
+            .max(2)
+            .optional()
+            .describe("Mood -2..2; only with energy"),
+          habits: z
+            .array(
+              z
+                .object({
+                  habitId: z.string().trim().min(1).optional(),
+                  title: z.string().trim().min(1).optional(),
+                  value: z.number().int().min(1).max(10000).optional(),
+                })
+                .refine((h) => Boolean(h.habitId || h.title), {
+                  message: "Provide habitId or title.",
+                }),
+            )
+            .max(10)
+            .optional(),
+          expenses: z
+            .array(
+              z.object({
+                amount: z
+                  .string()
+                  .trim()
+                  .min(1)
+                  .max(40)
+                  .describe("Amount words as the user wrote them, e.g. 50k, 1tr2"),
+                category: z.string().trim().min(1).max(80).optional(),
+                note: z.string().trim().max(500).optional(),
+              }),
+            )
+            .max(10)
+            .optional(),
+          note: z.string().trim().min(1).max(2000).optional(),
+        })
+        .refine(
+          (v) =>
+            v.energy !== undefined || Boolean(v.habits?.length || v.expenses?.length || v.note),
+          { message: "Provide at least one of energy, habits, expenses or note." },
+        )
+        .refine((v) => v.valence === undefined || v.energy !== undefined, {
+          message: "valence needs energy.",
+          path: ["valence"],
+        }),
+      outputSchema: logFrictionlessOutputSchema,
+      execute: async (input): Promise<LogFrictionlessOutput> => {
+        const now = new Date();
+        const habitRefs = input.habits ?? [];
+        const activeHabits = habitRefs.length
+          ? await db.item.findMany({
+              where: { type: "habit", status: "active" },
+              select: { id: true, title: true },
+            })
+          : [];
+        const habits = habitRefs.map((ref) => {
+          const habit = resolveHabit(activeHabits, ref);
+          if (!habit) {
+            throw new Error(
+              `No active habit matches "${ref.habitId ?? ref.title}"; nothing was logged.`,
+            );
+          }
+          return { ...habit, value: ref.value };
+        });
+        const domainId = await requireCanonicalDomainId("life");
+        const dateKey = formatDateKeyInTimezone(now, timezone);
+
+        return db.$transaction(async (tx) => {
+          const out: LogFrictionlessOutput = {
+            checkIn: null,
+            habits: [],
+            transactions: [],
+            needsConfirm: [],
+            noteItemId: null,
+          };
+          if (input.energy !== undefined) {
+            const row = await recordCheckIn({ energy: input.energy, valence: input.valence }, tx);
+            out.checkIn = { id: row.id, energy: row.energy, valence: row.valence };
+          }
+          for (const habit of habits) {
+            const { alreadyLogged } = await logHabitForDayKey(
+              { itemId: habit.id, dateKey, value: habit.value },
+              tx,
+            );
+            out.habits.push({ itemId: habit.id, title: habit.title, alreadyLogged });
+          }
+          for (const expense of input.expenses ?? []) {
+            const saved = await saveExpenseOrConfirm(
+              tx,
+              {
+                text: expense.note || expense.amount,
+                amount: expense.amount,
+                category: expense.category,
+              },
+              { domainId, now },
+            );
+            if ("transaction" in saved) out.transactions.push(saved.transaction);
+            else out.needsConfirm.push(saved.needsConfirm);
+          }
+          if (input.note) {
+            const created = await tx.item.create({
+              data: {
+                type: "note",
+                status: "inbox",
+                commitment: "idea",
+                title: input.note.slice(0, 200),
+                content: input.note.length > 200 ? input.note : null,
+                domainId,
+              },
+            });
+            out.noteItemId = created.id;
           }
           return out;
         });

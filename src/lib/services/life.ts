@@ -524,6 +524,34 @@ export function serializeHabit(
   };
 }
 
+function habitDayRange(dateKey: string) {
+  const dayUtc = dateKeyToStoredDate(dateKey);
+  return { dayUtc, nextDayUtc: new Date(dayUtc.getTime() + 86400_000) };
+}
+
+/** Log a habit for a day only when that day has no log yet; never deletes (unlike the toggle). */
+export async function logHabitForDayKey(
+  input: { itemId: string; dateKey: string; value?: number; note?: string | null },
+  client: Pick<Prisma.TransactionClient, "habitLog"> = db,
+) {
+  const { dayUtc, nextDayUtc } = habitDayRange(input.dateKey);
+  const existing = await client.habitLog.findFirst({
+    where: { itemId: input.itemId, date: { gte: dayUtc, lt: nextDayUtc } },
+    select: { id: true },
+  });
+  if (!existing) {
+    await client.habitLog.create({
+      data: {
+        itemId: input.itemId,
+        date: dayUtc,
+        value: input.value ?? 1,
+        note: input.note ?? null,
+      },
+    });
+  }
+  return { logged: true as const, alreadyLogged: existing !== null };
+}
+
 /**
  * Toggle a habit log using one half-open UTC day range `[dayUtc, nextDayUtc)`.
  * Shared by Web POST and AI `toggleHabit` so legacy non-midnight or duplicated rows
@@ -535,8 +563,7 @@ export async function toggleHabitLogForDayKey(input: {
   value?: number;
   note?: string | null;
 }) {
-  const dayUtc = dateKeyToStoredDate(input.dateKey);
-  const nextDayUtc = new Date(dayUtc.getTime() + 86400_000);
+  const { dayUtc, nextDayUtc } = habitDayRange(input.dateKey);
   const deleted = await db.habitLog.deleteMany({
     where: {
       itemId: input.itemId,

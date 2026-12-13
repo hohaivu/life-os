@@ -209,6 +209,8 @@ export const suggestNextTaskOutputSchema = z.object({
   note: z.string(),
   freeMinutes: z.number().int().nonnegative().nullable(),
   nextEvent: z.object({ id: z.string(), title: z.string(), startsAt: z.string() }).nullable(),
+  energy: z.number().int().min(1).max(3).nullable(),
+  energySource: z.enum(["input", "checkIn"]).nullable(),
 });
 
 const unstickFoundBaseOutputSchema = z.object({
@@ -295,26 +297,40 @@ export const declareBacklogBankruptcyOutputSchema = z.discriminatedUnion("action
   }),
 ]);
 
+const capturedTransactionsOutputSchema = z.array(
+  z.object({
+    id: z.string(),
+    amount: z.number(),
+    currency: z.literal("VND"),
+    category: z.string(),
+  }),
+);
+
+const needsConfirmOutputSchema = z.array(
+  z.object({
+    itemId: z.string(),
+    text: z.string(),
+    amountText: z.string(),
+    guess: z.number().nullable(),
+  }),
+);
+
 export const triageChaosOutputSchema = z.object({
   items: z.array(
     z.object({ id: z.string(), kind: z.enum(["task", "idea", "journal"]), title: z.string() }),
   ),
-  transactions: z.array(
-    z.object({
-      id: z.string(),
-      amount: z.number(),
-      currency: z.literal("VND"),
-      category: z.string(),
-    }),
-  ),
-  needsConfirm: z.array(
-    z.object({
-      itemId: z.string(),
-      text: z.string(),
-      amountText: z.string(),
-      guess: z.number().nullable(),
-    }),
-  ),
+  transactions: capturedTransactionsOutputSchema,
+  needsConfirm: needsConfirmOutputSchema,
+});
+
+export const logFrictionlessOutputSchema = z.object({
+  checkIn: z
+    .object({ id: z.string(), energy: z.number().int(), valence: z.number().int().nullable() })
+    .nullable(),
+  habits: z.array(z.object({ itemId: z.string(), title: z.string(), alreadyLogged: z.boolean() })),
+  transactions: capturedTransactionsOutputSchema,
+  needsConfirm: needsConfirmOutputSchema,
+  noteItemId: z.string().nullable(),
 });
 
 // MCP-native `listPendingActions` (src/lib/mcp/server.ts queryPendingActions).
