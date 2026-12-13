@@ -23,6 +23,7 @@ import {
   normalizeObligationFields,
   PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
+import { buildCoolingOffTools } from "./cooling-off-tools";
 import { buildFinanceTools } from "./finance-tools";
 import { buildFinanceTransactionTools, type LoggedTransaction } from "./finance-transaction-tools";
 import { buildFocusTools } from "./focus-tools";
@@ -398,6 +399,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     }),
 
     ...buildFinanceTransactionTools({ defaultCurrency, timezone, source, loggedTransactions }),
+
+    ...buildCoolingOffTools({ defaultCurrency, source, loggedTransactions }),
 
     ...buildFinanceTools({ defaultCurrency }),
 

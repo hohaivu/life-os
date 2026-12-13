@@ -11,6 +11,7 @@ import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceBudgetsCard } from "./finance-budgets-card";
+import { FinanceCoolingOffCard } from "./finance-cooling-off-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
 import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
@@ -389,6 +390,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         displayCurrency={displayCurrency}
         onRetry={() => void refetchSummary()}
       />
+
+      <FinanceCoolingOffCard financeItems={financeItems} displayCurrency={displayCurrency} />
     </div>
   );
 }

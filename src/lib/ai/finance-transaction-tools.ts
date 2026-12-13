@@ -68,7 +68,7 @@ function serializeToolTransaction(
   };
 }
 
-function validateTransactionAmount(amount: number): void {
+export function validateTransactionAmount(amount: number): void {
   if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_FINANCE_DECIMAL_AMOUNT) {
     throw new Error(
       `Transaction 'amount' must be a positive number up to ${MAX_FINANCE_DECIMAL_AMOUNT}.`,

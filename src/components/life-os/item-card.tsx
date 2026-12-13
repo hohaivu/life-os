@@ -155,10 +155,16 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
                     ? "#10b981"
                     : item.metadata.kind === "goal"
                       ? "#3b82f6"
-                      : "#f43f5e",
+                      : item.metadata.kind === "cooling_off"
+                        ? undefined
+                        : "#f43f5e",
               }}
             >
-              {item.metadata.kind === "income" ? "+" : item.metadata.kind === "goal" ? "" : "−"}
+              {item.metadata.kind === "income"
+                ? "+"
+                : item.metadata.kind === "goal" || item.metadata.kind === "cooling_off"
+                  ? ""
+                  : "−"}
               {formatCurrency(item.metadata.amount, item.metadata.currency || currency)}
             </span>
           )}
