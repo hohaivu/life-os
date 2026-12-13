@@ -13,6 +13,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     financeBudget: { findMany: vi.fn() },
     financeAccount: { findMany: vi.fn() },
     pendingAction: { findMany: vi.fn() },
+    checkIn: { findFirst: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
   mockRequireAuth: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
 import {
   declareBacklogBankruptcyOutputSchema,
+  logFrictionlessOutputSchema,
   suggestNextTaskOutputSchema,
   triageChaosOutputSchema,
 } from "@/lib/ai/output-schemas/core";
@@ -131,10 +133,10 @@ describe("MCP output schemas and structuredContent", () => {
     mockDb.domain.findUnique.mockResolvedValue({ id: LIFE.id });
   });
 
-  it("lists 33 tools, each with an object outputSchema and its annotations", async () => {
+  it("lists 34 tools, each with an object outputSchema and its annotations", async () => {
     const { tools } = (await rpc(1, "tools/list", {})) as { tools: ListedTool[] };
 
-    expect(tools).toHaveLength(33);
+    expect(tools).toHaveLength(34);
     for (const t of tools) {
       expect(t.outputSchema?.type, t.name).toBe("object");
       expect(t.annotations, t.name).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
@@ -415,6 +417,40 @@ describe("MCP output schemas and structuredContent", () => {
     ]);
     expect(parsed.items.map((i) => i.kind)).toEqual(["idea", "task"]);
     expect(parsed.needsConfirm).toHaveLength(1);
+  });
+
+  it("returns a logFrictionless result matching its outputSchema", async () => {
+    mockDb.$transaction.mockImplementation(async (fn: (tx: typeof mockDb) => unknown) =>
+      fn(mockDb),
+    );
+    mockDb.item.findMany.mockResolvedValue([{ id: "h-water", title: "Uống nước" }]);
+    mockDb.habitLog.findFirst.mockResolvedValue(null);
+    mockDb.checkIn.create.mockResolvedValue({ id: "ci-1", energy: 2, valence: null });
+    mockDb.financeTransaction.create.mockResolvedValue({ id: "tx-1" });
+    mockDb.item.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
+      itemRow({ id: "note-1", ...data }),
+    );
+
+    const result = await rpc(35, "tools/call", {
+      name: "logFrictionless",
+      arguments: {
+        energy: 2,
+        habits: [{ title: "uống nước" }],
+        expenses: [{ amount: "50k", note: "ăn trưa" }],
+        note: "mệt",
+      },
+    });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = logFrictionlessOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed).toEqual({
+      checkIn: { id: "ci-1", energy: 2, valence: null },
+      habits: [{ itemId: "h-water", title: "Uống nước", alreadyLogged: false }],
+      transactions: [{ id: "tx-1", amount: 50_000, currency: "VND", category: "Khác" }],
+      needsConfirm: [],
+      noteItemId: "note-1",
+    });
   });
 
   it("returns a failed triageChaos transaction as isError", async () => {
