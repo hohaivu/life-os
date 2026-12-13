@@ -51,6 +51,15 @@ The policy checks the rules in this order. The first rule that matches decides t
 
 Quiet hours use the window start inclusive and the window end exclusive. A window that starts after it ends wraps past midnight. A window with equal start and end has no effect. A missing window has no effect.
 
+## Bedtime is not a gate yet
+
+The owner's bedtime does not change any send decision in this version. The bedtime preference is described in `docs/specs/assistant.md`, Sleep protection.
+
+- `shouldSend` in `src/lib/notification-policy.ts` is unchanged by bedtime.
+- The planned Anti-Nagging gate (P1c) will call `getSleepPhase(prefs.bedtime, now, getPrefsTimezone(prefs)) === "windDown"`.
+- When that call returns `windDown`, the gate holds non-consequence messages.
+  - Reason: P1c adds the gate later. This section records the hook so P1c uses the same phase rule.
+
 ## Cron order
 
 The cron route runs these steps in order:
