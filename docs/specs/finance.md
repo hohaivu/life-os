@@ -23,6 +23,15 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 - **BNPL**: a buy-now-pay-later purchase (Mua trước trả sau). It is an installment with a `provider`.
 - **Fee**: the part of a BNPL total above the sum of the monthly amounts.
 - **Bill split**: a shared bill. The user pays a share, or fronts the whole bill (ứng cả bàn).
+- **Budget**: a `FinanceBudget` row. It holds one monthly limit for one category.
+- **Category budget**: a budget with `envelopeType` `category`. It never carries a balance.
+- **Fund**: a budget with `envelopeType` `flexible` or `seasonal`. It carries its balance into the next month.
+- **Limit**: the `limitAmount` of a budget. It is the monthly amount the owner sets.
+- **Carryover**: the `carryoverAmount` of a fund. It is the balance copied from the previous month. It may be negative.
+- **Spent**: the sum of the month's expenses in the budget category.
+- **Available**: the limit plus the carryover of a fund. For a category budget, available equals the limit.
+- **Remaining**: available minus spent. It may be negative.
+- **Rollover**: the monthly copy of each fund into the current month. See Funds.
 
 ## Entry points
 
@@ -41,7 +50,10 @@ The finance domain tracks money transactions, monthly budgets, savings goals, su
 | `logFinanceTransaction`                                                                                | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that logs one transaction.                                                                                           |
 | `manageFinanceTransaction`                                                                             | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | AI and MCP tool that updates, deletes, or records a bill-split repayment for one transaction by id.                                  |
 | `buildFinanceTransactionTools`                                                                         | `src/lib/ai/finance-transaction-tools.ts`                                                                                                      | Registers `logFinanceTransaction` and `manageFinanceTransaction`.                                                                    |
-| `runScheduler`                                                                                         | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items.                                                                                    |
+| `runScheduler`                                                                                         | `src/lib/services/scheduler.ts`                                                                                                                | Advances the due date of recurring finance Items and runs the fund rollover.                                                         |
+| `GET`, `POST`, `DELETE /api/finance/budgets`                                                           | `src/routes/api/finance/budgets.ts`                                                                                                            | Lists, upserts, or deletes monthly budgets and funds.                                                                                |
+| `rollOverFinanceFunds`                                                                                 | `src/lib/services/finance-funds.ts`                                                                                                            | Copies each fund of the previous month into the current month, once.                                                                 |
+| `budgetBalance`, `sumExpenseByCategory`, `budgetUpdateData`                                            | `src/lib/finance-commitments.ts`                                                                                                               | Shared rules for available and remaining amounts, spent amounts, and budget updates.                                                 |
 | `GET`, `POST /api/finance/accounts`                                                                    | `src/routes/api/finance/accounts/index.ts`                                                                                                     | Lists or creates finance accounts.                                                                                                   |
 | `PATCH`, `DELETE /api/finance/accounts/:id`                                                            | `src/routes/api/finance/accounts/$id.ts`                                                                                                       | Updates or deletes one finance account.                                                                                              |
 | `GET /api/finance/safe-to-spend?purchase=`                                                             | `src/routes/api/finance/safe-to-spend.ts`                                                                                                      | Returns the Safe-to-Spend result. `purchase` is an optional positive amount.                                                         |
@@ -89,7 +101,12 @@ A budget applies to one category in one month. `spent` sums the month's expenses
 
 Budgets whose categories differ only by case or spacing each show the same `spent`. `logFinanceTransaction` picks the budget whose category equals the logged category exactly. Otherwise it picks the first match in category order.
 
-`remaining` equals `limitAmount` minus `spent`. `percent` rounds `spent` divided by `limitAmount` times 100. It is 0 when `limitAmount` is zero or less.
+- `available` equals `limitAmount` plus `carryoverAmount` for a fund. For a category budget, `available` equals `limitAmount`.
+- Reason: a category budget never carries a balance, so its amounts match the original category rule.
+- `remaining` equals `available` minus `spent`. It may be negative.
+- `percent` rounds `spent` divided by `available` times 100. It is 0 when `available` is zero or less.
+- The summary, `getTodayContext`, `logFinanceTransaction`, and the fund rollover compute these values with `budgetBalance`. Each one reads `spent` from `sumExpenseByCategory`.
+- Reason: one helper keeps the four paths equal.
 
 ### Transaction totals source
 
@@ -263,6 +280,55 @@ The since-update net sums the transactions in the user currency that occur after
 - `one-time` and `none` mean no rule. The scheduler does not advance an Item with no rule.
 - The due date moves one period at a time until it is later than now. The loop stops after 1000 steps.
 - Items with a null `dueDate` are never selected.
+- `runScheduler` runs the fund rollover after the finance Item step and before the task and habit steps. See Funds.
+- A rollover error is logged, and `runScheduler` continues with the task and habit steps.
+- Reason: a failed fund copy must not block recurring tasks or habits.
+
+## Funds
+
+A fund is a flexible or seasonal budget. It keeps its unspent balance for the next month. A category budget keeps no balance. The decision record is `docs/decisions/2026-12-14-fund-carryover-rollover.md`.
+
+### Type and limit
+
+- A budget write without `envelopeType` keeps the stored type. A new budget defaults to `category`.
+- Reason: the budget form sends the type only when the owner picks one, and `budget_update` takes it as an optional field.
+- Setting `envelopeType` to `category` sets `carryoverAmount` to 0.
+- Reason: a later change back to a fund must not revive the old balance.
+- Direct budget writes (`POST /api/finance/budgets`) and approved `budget_update` proposals use the same rule.
+- The rollover and the balance math treat `flexible` and `seasonal` the same. The card shows each with its own label.
+
+### Rollover
+
+- The rollover reads the funds of the previous month, in the owner's timezone. Month keys use the owner's timezone, as the summary does.
+- The rollover copies each fund into the current month with the same `limitAmount`, `currency`, and `envelopeType`.
+- The copied `carryoverAmount` equals the source `remaining`. It may be negative.
+- Reason: an overspent fund shows the overspend in the next month.
+- The rollover copies only the previous month. A fund of an older month is not copied.
+- Reason: the rollover copies last month's funds, as its code comment states.
+- The rollover marks each source fund `rolledOver` in the same database transaction as the copy.
+- A source fund with `rolledOver` set is never copied again.
+- Reason: a fund that the owner deletes after its rollover does not return on a later run.
+- The rollover never changes an existing current-month row. An existing row keeps its own values, and its source still counts as rolled over.
+- Reason: the owner's row must win over the copy.
+- Repeated runs in the same month copy nothing new.
+- Category budgets are never copied.
+
+### Failure
+
+- The copy and the `rolledOver` update commit together or not at all. A failed run stores no copy and marks no source fund.
+- Reason: the next run must retry the whole month, not a part of it.
+- A failed run is logged, and the scheduler continues. See the scheduler section.
+- Known limit: a carried balance outside the `DECIMAL(14,2)` range fails the whole batch. Every other fund of that month also stays uncopied until the owner changes or deletes that fund.
+- Reason: the batch is one transaction, so one failing row fails the batch. Per-fund isolation is not in this change.
+
+### Display
+
+- A fund with `available` of 0 or less shows its signed balance under the label `Số dư:`. It shows no percentage and no bar.
+- Reason: a percentage of 0 reads as "nothing used" and hides a shortfall.
+- A fund with positive `available` shows the percentage, the bar, and `Còn lại` with its signed `remaining`.
+- A fund with a non-zero carryover shows `Chuyển từ tháng trước` with that amount.
+- Fund bars keep the neutral colour. A category bar turns amber at 80 percent of `available`, and orange when `spent` is above `limitAmount`.
+- Reason: an overspent fund carries into the next month and is not a warning.
 
 ## Commitments
 
@@ -579,9 +645,20 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - Safe-to-Spend has no debt ledger, receivable list, per-person field, or `ReciprocityEntry`.
 - A bill-split repayment logs `income` only when the bill is at or before an existing `balanceAsOf` anchor and the repayment arrives after it. The original expense stays unchanged.
 - Every other bill-split repayment lowers the original expense and creates no `income` row. The remaining expense must stay above 0.
+- A category budget's `available` equals its `limitAmount`. Reason: category budgets never carry a balance.
+- Only the rollover writes a non-zero `carryoverAmount`. Reason: a carryover is the balance copied from the previous month.
+- Setting `envelopeType` to `category` writes `carryoverAmount` as 0. Reason: a stored balance must not return on a later change to a fund.
+- A budget write changes `envelopeType` only when the request sends it. Reason: a limit update must keep the fund type.
+- A source fund is copied at most once. Reason: the `rolledOver` flag stays set after the copy.
+- A deleted fund does not return through the rollover. Reason: its source fund stays marked as rolled over.
+- The rollover never overwrites a current-month row. Reason: the owner's row keeps its own values.
+- No code path creates a fund without an owner write or a rollover copy. Reason: the owner chooses each fund.
+- Safe-to-Spend reads no budget rows. Reason: `loadSafeToSpend` loads only accounts and transactions, and the engine reads only its input.
+- A failed rollover does not stop `runScheduler`. Reason: recurring tasks and habits must still advance.
 
 ## Related decisions
 
 - `docs/decisions/2026-12-12-finance-commitments-as-item-metadata.md`
 - `docs/decisions/2026-12-12-legacy-recurring-backfill.md`
 - `docs/decisions/2026-12-13-safe-to-spend-balance-anchor.md`
+- `docs/decisions/2026-12-14-fund-carryover-rollover.md`
