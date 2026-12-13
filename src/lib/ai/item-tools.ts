@@ -91,7 +91,7 @@ export function buildItemTools() {
   return {
     manageItem: tool({
       description:
-        "Read full details (`get`), create, update, complete (`milestone` only), or archive (soft-delete, reversible via `update` with status `active`) items of type `goal`, `milestone`, `note`, `idea`, or `bookmark`, including content, dates, tags, and type-specific metadata.",
+        "Read full details (`get`), create, update, complete (`milestone` only), or archive (soft-delete, reversible via `update` with status `active`) items of type `goal`, `milestone`, `note`, `idea`, or `bookmark`, including content, dates, tags, and type-specific metadata. When the owner no longer wants a goal, `archive` it without asking why, tell them it can come back any time (`update` with status `active`), and never call it a failure.",
       inputSchema: z.object({
         action: z.enum(["get", "create", "update", "complete", "archive"]),
         type: MANAGED_ITEM_TYPE_ENUM,

@@ -24,6 +24,7 @@ import { itemMetadataSchema } from "@/lib/validators";
 import { HabitDetailSection } from "./habit-momentum";
 import { Icon } from "./icon";
 import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
+import { GoalDropAction } from "./goal-drop-action";
 import {
   ITEM_TYPE_MAP,
   DOMAIN_MAP,
@@ -483,6 +484,7 @@ export function ItemDetailSheet() {
                     {isDone ? "Reopen" : "Complete"}
                   </Button>
                 )}
+                {item.type === "goal" && <GoalDropAction item={item} />}
                 <Button
                   size="sm"
                   variant="outline"
