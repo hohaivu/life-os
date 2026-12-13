@@ -23,6 +23,7 @@ export const BACKED_UP_MODELS = [
   "pendingAction",
   "agentMessage",
   "checkIn",
+  "focusSession",
 ] as const;
 
 export const EXCLUDED_MODELS = [
@@ -291,6 +292,24 @@ export function makeFullDatabaseSnapshot() {
     checkIn: [
       { id: "checkin-1", energy: 2, valence: null, createdAt: t1 },
       { id: "checkin-2", energy: 3, valence: -2, createdAt: t2 },
+    ],
+    focusSession: [
+      {
+        id: "focus-1",
+        itemId: "item-1",
+        durationMinutes: 25,
+        startedAt: t1,
+        endedAt: t2,
+        parkNote: null,
+      },
+      {
+        id: "focus-2",
+        itemId: null,
+        durationMinutes: 50,
+        startedAt: t0,
+        endedAt: null,
+        parkNote: "write tests",
+      },
     ],
   };
 }

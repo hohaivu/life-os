@@ -238,6 +238,11 @@ export const createCheckInSchema = z.object({
   valence: z.number().int().min(-2).max(2).nullable().optional(),
 });
 
+export const createFocusSessionSchema = z.object({
+  itemId: z.string().min(1).nullable().optional(),
+  durationMinutes: z.number().int().min(1).max(180),
+});
+
 const hhmmSchema = z.string().regex(HHMM_REGEX, "Time must be in HH:mm format");
 
 const updateNotificationPrefsSchema = z

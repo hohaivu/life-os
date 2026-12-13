@@ -38,6 +38,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       pendingAction: makeModel(),
       agentMessage: makeModel(),
       checkIn: makeModel(),
+      focusSession: makeModel(),
       user: makeModel(),
       setting: makeModel(),
       apiToken: makeModel(),
@@ -113,7 +114,7 @@ describe("/api/backup v2", () => {
     expect(mockDb.$transaction).not.toHaveBeenCalled();
   });
 
-  it("GET exports version 2 with all 17 user-data models and never queries or exposes excluded tables", async () => {
+  it("GET exports version 2 with all 18 user-data models and never queries or exposes excluded tables", async () => {
     const { GET } = getBackupHandlers();
     seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
 
@@ -145,6 +146,7 @@ describe("/api/backup v2", () => {
       "pendingActions",
       "agentMessages",
       "checkIns",
+      "focusSessions",
     ]) {
       expect(Array.isArray(body[key])).toBe(true);
     }
@@ -261,6 +263,13 @@ describe("/api/backup v2", () => {
       data: makeFullDatabaseSnapshot().checkIn.map((row) => ({
         ...row,
         createdAt: (row.createdAt as Date).toISOString(),
+      })),
+    });
+    expect(firstRun.focusSession).toEqual({
+      data: makeFullDatabaseSnapshot().focusSession.map((row) => ({
+        ...row,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: row.endedAt?.toISOString() ?? null,
       })),
     });
 

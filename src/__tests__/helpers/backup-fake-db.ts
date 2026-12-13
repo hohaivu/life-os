@@ -38,6 +38,8 @@ const DATE_FIELDS = new Set([
   "sentAt",
   "expiresAt",
   "resolvedAt",
+  "startedAt",
+  "endedAt",
 ]);
 
 const DECIMAL_FIELDS = new Set(["balance", "limitAmount", "amount"]);

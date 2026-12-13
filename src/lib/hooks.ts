@@ -13,6 +13,7 @@ import type {
   AgentToolCall,
   ApiTokenSummary,
   CheckInDTO,
+  FocusTodayDTO,
   CalendarResponse,
   CleanSlateApplyPayload,
   CleanSlateApplyResponse,
@@ -106,6 +107,7 @@ export const qk = {
   apiTokens: ["api-tokens"] as const,
   nextTask: ["next-task"] as const,
   checkInToday: ["check-in", "today"] as const,
+  focusToday: ["focus", "today"] as const,
   cleanSlate: ["clean-slate"] as const,
   preferences: ["preferences"] as const,
 };
@@ -805,6 +807,25 @@ export function useRecordCheckIn() {
       jmutate<{ checkIn: CheckInDTO }>("/api/check-ins", "POST", body),
     onSuccess: (data) => {
       qc.setQueryData(qk.checkInToday, data);
+    },
+  });
+}
+
+// ── Focus Sessions ──
+export function useFocusToday() {
+  return useQuery({
+    queryKey: qk.focusToday,
+    queryFn: () => jfetch<FocusTodayDTO>("/api/focus-sessions"),
+  });
+}
+
+export function useRecordFocusSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { itemId: string | null; durationMinutes: number }) =>
+      jmutate<FocusTodayDTO>("/api/focus-sessions", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.focusToday, data);
     },
   });
 }

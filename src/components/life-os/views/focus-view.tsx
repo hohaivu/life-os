@@ -1,7 +1,7 @@
 "use client";
 
 import { useLifeOS, FOCUS_PRESETS, type FocusMode } from "@/store/life-os";
-import { useItems } from "@/lib/hooks";
+import { useFocusToday, useItems } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -66,10 +66,11 @@ export function FocusView() {
     running,
     selectedItemId,
     selectedItemType,
-    completedSessions,
-    todayMinutes,
     soundEnabled,
   } = focusTimer;
+  const { data: focusToday } = useFocusToday();
+  const completedSessions = focusToday?.sessions ?? 0;
+  const todayMinutes = focusToday?.minutes ?? 0;
 
   function toggleSound() {
     const v = !soundEnabled;

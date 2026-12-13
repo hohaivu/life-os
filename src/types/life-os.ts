@@ -814,6 +814,13 @@ export interface CheckInDTO {
   createdAt: string;
 }
 
+// ── Focus DTO ───────────────────────────────────────────────────────────────
+
+export interface FocusTodayDTO {
+  sessions: number;
+  minutes: number;
+}
+
 export interface CleanSlateItemDTO {
   id: string;
   title: string;

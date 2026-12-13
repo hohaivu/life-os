@@ -274,6 +274,18 @@ model CheckIn {
   @@index([createdAt])
 }
 
+// ─── Focus Session ───────────────────────────────────────────────────────────
+model FocusSession {
+  id              String    @id @default(cuid())
+  itemId          String? // no relation: a deleted item leaves a harmless dangling id
+  durationMinutes Int
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  parkNote        String?
+
+  @@index([startedAt])
+}
+
 // ─── Agent Long-Term User Memory ─────────────────────────────────────────────
 model UserMemory {
   id         String   @id @default(cuid())
