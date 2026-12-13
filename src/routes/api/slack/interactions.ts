@@ -12,6 +12,7 @@ import {
 } from "@/lib/services/pending-actions";
 import { resolveUserTimezone } from "@/lib/services/preferences";
 import { buildProposalCardBlocks } from "@/lib/slack/blocks";
+import { runSlackAgentTurn } from "@/lib/slack/agent-turn";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
@@ -170,6 +171,32 @@ export const Route = createFileRoute("/api/slack/interactions")({
                     });
                   }
                 }
+                continue;
+              }
+
+              if (prefix === "energy_pick" && arg) {
+                const energy = Number(arg);
+                if (!channelId || !threadTs || ![1, 2, 3].includes(energy)) continue;
+                await runSlackAgentTurn({
+                  channelId,
+                  threadTs,
+                  userMessage: `Năng lượng của mình lúc này: ${energy}/3. Gợi ý giúp mình 1 việc chính và 1 phương án nhẹ.`,
+                });
+                continue;
+              }
+
+              if (prefix === "unstick_me" && arg) {
+                if (!channelId || !threadTs) continue;
+                const item = await db.item.findUnique({
+                  where: { id: arg },
+                  select: { id: true, title: true },
+                });
+                if (!item) continue;
+                await runSlackAgentTurn({
+                  channelId,
+                  threadTs,
+                  userMessage: `Mình đang kẹt với việc "${item.title}" (itemId: ${item.id}). Giúp mình gỡ kẹt.`,
+                });
                 continue;
               }
 

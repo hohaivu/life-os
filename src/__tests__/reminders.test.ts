@@ -668,7 +668,7 @@ describe("buildMorningBriefingBlocks & cron delivery (/api/cron/$job)", () => {
     });
 
     expect(withReminders.length).toBe(withoutReminders.length + 1);
-    const reminderBlock = withReminders[4];
+    const reminderBlock = withReminders[6];
     expect(reminderBlock).toEqual({
       type: "section",
       text: {
@@ -676,8 +676,8 @@ describe("buildMorningBriefingBlocks & cron delivery (/api/cron/$job)", () => {
         text: "*⏰ Nhắc hôm nay:*\n• 15:00 — Call Mom\n• 18:30 — Dentist",
       },
     });
-    // Placed immediately after today's tasks actions (index 3) and before overdueTasks (index 5)
-    expect(JSON.stringify(withReminders[5])).toContain("Việc cũ chưa xong");
+    // Placed after the tasks actions (3) and energy pick (4-5), before overdueTasks (7)
+    expect(JSON.stringify(withReminders[7])).toContain("Việc cũ chưa xong");
   });
 
   it("morning cron includes due reminders in digest, marks sent only on Slack ok, and enforces daily idempotency", async () => {

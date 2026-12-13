@@ -37,6 +37,23 @@ function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
   };
 }
 
+const ENERGY_LABELS = ["🪫 Đuối", "🙂 Vừa", "⚡ Sung"];
+
+function buildEnergyBlocks(): SlackBlock[] {
+  return [
+    { type: "section", text: { type: "mrkdwn", text: "Năng lượng sáng nay? _(tuỳ chọn)_" } },
+    {
+      type: "actions",
+      elements: ENERGY_LABELS.map((label, i) => ({
+        type: "button" as const,
+        text: { type: "plain_text" as const, text: label, emoji: true },
+        action_id: `energy_pick:${i + 1}`,
+        value: String(i + 1),
+      })),
+    },
+  ];
+}
+
 const REMINDER_SECTION_HEADER = "*⏰ Nhắc hôm nay:*";
 const REMINDER_SECTION_MAX_LENGTH = 2800;
 
@@ -293,6 +310,12 @@ export function buildMorningBriefingBlocks(input: {
           action_id: `task_slip:${firstTask.id}`,
           value: firstTask.id,
         },
+        {
+          type: "button",
+          text: { type: "plain_text", text: "🧗 Gỡ kẹt", emoji: true },
+          action_id: `unstick_me:${firstTask.id}`,
+          value: firstTask.id,
+        },
       ],
     });
   } else {
@@ -304,6 +327,7 @@ export function buildMorningBriefingBlocks(input: {
       },
     });
   }
+  blocks.push(...buildEnergyBlocks());
 
   if (input.reminders && input.reminders.length > 0) {
     blocks.push(...buildReminderSectionBlocks(input.reminders));
