@@ -290,9 +290,11 @@ describe("Slack events route authorization (/api/slack/events)", () => {
     beforeEach(() => {
       process.env.SLACK_ALLOWED_USER_ID = "U_OWNER";
       process.env.SLACK_BOT_TOKEN = "xoxb-test";
-      fetchMock.mockReset().mockImplementation(
-        async () => new Response(new Uint8Array(3), { headers: { "content-type": "image/png" } }),
-      );
+      fetchMock
+        .mockReset()
+        .mockImplementation(
+          async () => new Response(new Uint8Array(3), { headers: { "content-type": "image/png" } }),
+        );
       vi.stubGlobal("fetch", fetchMock);
     });
     afterEach(() => {
@@ -328,7 +330,9 @@ describe("Slack events route authorization (/api/slack/events)", () => {
       const post = getEventsPostHandler();
       const pdf = { ...imageFile, mimetype: "application/pdf" };
       for (const payload of [fileShare(""), fileShare("  ", [pdf])]) {
-        expect(await (await post({ request: makeSignedSlackEventRequest(payload) })).json()).toEqual({
+        expect(
+          await (await post({ request: makeSignedSlackEventRequest(payload) })).json(),
+        ).toEqual({
           ok: true,
         });
       }

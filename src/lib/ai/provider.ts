@@ -151,7 +151,9 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
 }
 
 // Voice transcription reuses the configured OpenAI key; other providers have no transcription path.
-export async function resolveTranscriptionModel(userId?: string): Promise<TranscriptionModel | null> {
+export async function resolveTranscriptionModel(
+  userId?: string,
+): Promise<TranscriptionModel | null> {
   const prefs = await loadDecryptedAiPreferences(userId);
   if (normalizeProvider(prefs) !== "openai") return null;
   const apiKey = resolveApiKey("openai", prefs);

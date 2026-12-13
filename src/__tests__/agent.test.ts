@@ -309,7 +309,11 @@ describe("runManagerAgent tool-error handling", () => {
 
   it("sends an image attachment as a prompt part and stores only placeholder text", async () => {
     const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Hóa đơn 45k.")] });
-    mockResolveLanguageModel.mockResolvedValue({ model, provider: "openai", modelId: "mock-model" });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
 
     await runManagerAgent({
       threadId: "slack-C1-1",

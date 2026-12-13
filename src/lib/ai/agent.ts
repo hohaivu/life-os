@@ -204,10 +204,13 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       content: m.content,
     }));
 
-  const messages: ModelMessage[] = [...historyMessages, {
-    role: "user",
-    content: media?.content ?? trimmedMessage,
-  }];
+  const messages: ModelMessage[] = [
+    ...historyMessages,
+    {
+      role: "user",
+      content: media?.content ?? trimmedMessage,
+    },
+  ];
 
   const createdProposals: PendingAction[] = [];
   const tools = buildManagerTools({

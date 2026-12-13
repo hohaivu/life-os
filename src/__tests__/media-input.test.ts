@@ -38,7 +38,11 @@ describe("buildUserContent", () => {
   });
 
   it("sends google audio as a file part", async () => {
-    const out = await buildUserContent({ text: "nghe nè", attachments: [voice], provider: "google" });
+    const out = await buildUserContent({
+      text: "nghe nè",
+      attachments: [voice],
+      provider: "google",
+    });
     expect(out.content).toEqual([
       { type: "text", text: "nghe nè" },
       { type: "file", data: voice.data, mediaType: "audio/mp4" },
@@ -49,7 +53,10 @@ describe("buildUserContent", () => {
 
   it("transcribes openai audio into text with no audio part", async () => {
     const out = await buildUserContent({ text: "", attachments: [voice], provider: "openai" });
-    expect(mockTranscribe).toHaveBeenCalledWith({ model: { modelId: "whisper-1" }, audio: voice.data });
+    expect(mockTranscribe).toHaveBeenCalledWith({
+      model: { modelId: "whisper-1" },
+      audio: voice.data,
+    });
     expect(out.content).toEqual([{ type: "text", text: "[Tin nhắn thoại] cà phê bốn lăm nghìn" }]);
     expect(out.persistedText).toBe("[Tin nhắn thoại] cà phê bốn lăm nghìn");
   });

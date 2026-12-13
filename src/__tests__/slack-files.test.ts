@@ -5,7 +5,13 @@ const MB = 1024 * 1024;
 const fetchMock = vi.fn();
 
 function file(id: string, mimetype: string, extra: Record<string, unknown> = {}) {
-  return { id, mimetype, size: 1000, url_private_download: `https://files.slack.com/${id}`, ...extra };
+  return {
+    id,
+    mimetype,
+    size: 1000,
+    url_private_download: `https://files.slack.com/${id}`,
+    ...extra,
+  };
 }
 
 function okResponse(contentType = "image/png", bytes = 3) {
