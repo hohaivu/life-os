@@ -15,9 +15,12 @@ import {
   useFinanceSummary,
 } from "@/lib/hooks";
 import { Icon } from "../icon";
+import { CleanSlateCard } from "../clean-slate-card";
 import { SectionCard, StatPill, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
 import { MoodCheckIn } from "../mood-check-in";
+import { NextTaskCard } from "../next-task-card";
+import { ObligationChips } from "../obligation-chip";
 import { PendingActionsPanel } from "../pending-actions-panel";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -25,6 +28,7 @@ import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { smartDate } from "@/lib/dates";
 import { toStoredDateKey } from "@/lib/ai/timezone";
+import { hasRealObligation } from "@/lib/validators";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -160,6 +164,8 @@ export function DashboardView() {
   const needsReplan = tasks.filter(
     (t) => t.dueDate && new Date(t.dueDate) < startOfToday && t.status !== "done",
   );
+  const pastRealObligations = needsReplan.filter((t) => hasRealObligation(t));
+  const replanDisplayTasks = pastRealObligations.length > 0 ? pastRealObligations : needsReplan;
   const upcoming = tasks
     .filter((t) => t.dueDate && new Date(t.dueDate) > endOfToday)
     .sort((a, b) => new Date(a.dueDate ?? 0).getTime() - new Date(b.dueDate ?? 0).getTime())
@@ -299,52 +305,91 @@ export function DashboardView() {
         <div className="pointer-events-none absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-teal-500/10 blur-3xl" />
       </motion.div>
 
+      {/* Clean Slate Offer / Preview / Undo */}
+      <CleanSlateCard />
+
       {/* HITL Pending Actions Panel */}
       <PendingActionsPanel />
 
       {/* Calm Needs Re-planning Banner */}
       {needsReplan.length > 0 && (
-        <div className="rounded-2xl border border-border/40 bg-muted/30 p-4">
+        <div className="rounded-[10px] border border-border bg-muted px-4 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setReplanOpen((v) => !v)}
-              className="flex items-center gap-2.5 text-left"
-              aria-expanded={replanOpen}
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Icon name="CalendarClock" className="h-4 w-4" />
-              </span>
-              <div>
-                <p className="flex items-center gap-1.5 text-sm font-semibold">
-                  Có thể xếp lại
-                  <Icon
-                    name="ChevronDown"
-                    className={cn(
-                      "h-4 w-4 text-muted-foreground transition-transform",
-                      replanOpen && "rotate-180",
-                    )}
-                  />
+            {pastRealObligations.length > 0 ? (
+              <>
+                <p className="text-sm text-foreground">
+                  Có {pastRealObligations.length} việc cần xử lý vì có hạn thật. Các việc khác có
+                  thể cất lại.
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Những việc này đang chờ ngày mới — dời nhẹ hoặc để AI đề xuất.
-                </p>
-              </div>
-            </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setReplanOpen((v) => !v)}
+                    aria-expanded={replanOpen}
+                    className="gap-1.5 bg-background"
+                  >
+                    Xem {pastRealObligations.length} việc
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={triggerProposal.isPending}
+                    onClick={handleAiReflow}
+                    className="gap-1.5 bg-background"
+                  >
+                    <Icon
+                      name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
+                      className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
+                    />
+                    AI tự xếp lại
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setReplanOpen((v) => !v)}
+                  className="flex items-center gap-2.5 text-left"
+                  aria-expanded={replanOpen}
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-background text-muted-foreground">
+                    <Icon name="CalendarClock" className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="flex items-center gap-1.5 text-sm font-semibold">
+                      Có thể xếp lại
+                      <Icon
+                        name="ChevronDown"
+                        className={cn(
+                          "h-4 w-4 text-muted-foreground transition-transform",
+                          replanOpen && "rotate-180",
+                        )}
+                      />
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Những việc này đang chờ ngày mới — dời nhẹ hoặc để AI đề xuất.
+                    </p>
+                  </div>
+                </button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={triggerProposal.isPending}
-              onClick={handleAiReflow}
-              className="gap-1.5"
-            >
-              <Icon
-                name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
-                className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
-              />
-              AI tự xếp lại
-            </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={triggerProposal.isPending}
+                  onClick={handleAiReflow}
+                  className="gap-1.5 bg-background"
+                >
+                  <Icon
+                    name={triggerProposal.isPending ? "Loader2" : "Sparkles"}
+                    className={cn("h-3.5 w-3.5", triggerProposal.isPending && "animate-spin")}
+                  />
+                  AI tự xếp lại
+                </Button>
+              </>
+            )}
           </div>
 
           <AnimatePresence initial={false}>
@@ -353,12 +398,12 @@ export function DashboardView() {
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
-                className="mt-3 space-y-2 overflow-hidden border-t border-border/40 pt-3"
+                className="mt-3 space-y-2 overflow-hidden border-t border-border/60 pt-3"
               >
-                {needsReplan.map((task) => (
+                {replanDisplayTasks.map((task) => (
                   <div
                     key={task.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-border/50 bg-background/70 px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background px-3 py-2"
                   >
                     <button
                       type="button"
@@ -366,10 +411,19 @@ export function DashboardView() {
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="truncate text-sm font-medium">{task.title}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {smartDate(task.dueDate)}
-                        {task.durationMinutes ? ` · ${task.durationMinutes}m` : ""}
-                      </p>
+                      {hasRealObligation(task) ? (
+                        <ObligationChips
+                          dueDate={task.dueDate}
+                          hardDeadline={task.hardDeadline}
+                          promisedTo={task.promisedTo}
+                          className="mt-1"
+                        />
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground">
+                          {smartDate(task.dueDate)}
+                          {task.durationMinutes ? ` · ${task.durationMinutes}m` : ""}
+                        </p>
+                      )}
                     </button>
                     <Button
                       size="sm"
@@ -388,6 +442,9 @@ export function DashboardView() {
           </AnimatePresence>
         </div>
       )}
+
+      {/* One main + one light task */}
+      <NextTaskCard />
 
       {/* Stat pills */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -445,7 +502,7 @@ export function DashboardView() {
               <div className="space-y-4">
                 {tasksToday.length > 0 && (
                   <div>
-                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-500">
+                    <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Today
                     </p>
                     <div className="space-y-2">

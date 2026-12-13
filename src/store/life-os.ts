@@ -79,6 +79,7 @@ interface LifeOSState {
   itemEditorSeed: ItemEditorSeed | null;
   commandOpen: boolean;
   aiDrawerOpen: boolean;
+  aiDrawerPrefill: string | null;
   calendarLayers: string[];
   calendarLayerMode: "type" | "domain";
   journalEditId: string | null;
@@ -98,6 +99,8 @@ interface LifeOSState {
   closeItemEditor: () => void;
   setCommandOpen: (v: boolean) => void;
   setAiDrawerOpen: (v: boolean) => void;
+  openAiDrawerWithPrompt: (prompt: string) => void;
+  clearAiDrawerPrefill: () => void;
   toggleAiDrawer: () => void;
   toggleLayer: (id: string) => void;
   setCalendarLayerMode: (m: "type" | "domain") => void;
@@ -136,6 +139,7 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   itemEditorSeed: null,
   commandOpen: false,
   aiDrawerOpen: false,
+  aiDrawerPrefill: null,
   calendarLayers: [],
   calendarLayerMode: "type",
   journalEditId: null,
@@ -172,7 +176,10 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   openItemEditor: (seed = null) => set({ itemEditorOpen: true, itemEditorSeed: seed }),
   closeItemEditor: () => set({ itemEditorOpen: false, itemEditorSeed: null }),
   setCommandOpen: (v) => set({ commandOpen: v }),
-  setAiDrawerOpen: (v) => set({ aiDrawerOpen: v }),
+  setAiDrawerOpen: (v) =>
+    set((s) => ({ aiDrawerOpen: v, aiDrawerPrefill: v ? s.aiDrawerPrefill : null })),
+  openAiDrawerWithPrompt: (prompt) => set({ aiDrawerOpen: true, aiDrawerPrefill: prompt }),
+  clearAiDrawerPrefill: () => set({ aiDrawerPrefill: null }),
   toggleAiDrawer: () => set((s) => ({ aiDrawerOpen: !s.aiDrawerOpen })),
   toggleLayer: (id) =>
     set((s) => ({

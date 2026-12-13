@@ -27,11 +27,12 @@ const QUICK_PROMPTS = [
 ] as const;
 
 export function AiAssistantDrawer() {
-  const { aiDrawerOpen, setAiDrawerOpen } = useLifeOS();
+  const { aiDrawerOpen, aiDrawerPrefill, setAiDrawerOpen, clearAiDrawerPrefill } = useLifeOS();
   const { data, isLoading } = useAiChatHistory("web-main");
   const sendMessage = useSendAiMessage();
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const effectiveInput = aiDrawerPrefill ?? input;
 
   const messages: AgentMessageItem[] = data?.messages || [];
   const pendingActions = data?.pendingActions || [];
@@ -43,9 +44,12 @@ export function AiAssistantDrawer() {
   }, [aiDrawerOpen, messages.length, pendingActions.length, sendMessage.isPending]);
 
   async function handleSend(textOverride?: string) {
-    const text = (textOverride ?? input).trim();
+    const text = (textOverride ?? effectiveInput).trim();
     if (!text || sendMessage.isPending) return;
-    if (!textOverride) setInput("");
+    if (!textOverride) {
+      if (aiDrawerPrefill !== null) clearAiDrawerPrefill();
+      setInput("");
+    }
     try {
       await sendMessage.mutateAsync({ message: text, threadId: "web-main" });
     } catch (err) {
@@ -177,12 +181,15 @@ export function AiAssistantDrawer() {
           <div className="flex items-end gap-2">
             <Textarea
               rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
+              value={effectiveInput}
+              onChange={(e) => {
+                if (aiDrawerPrefill !== null) clearAiDrawerPrefill();
+                setInput(e.target.value);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  handleSend();
+                  void handleSend();
                 }
               }}
               placeholder="Nhắn cho AI Trợ lý… (Enter để gửi)"
@@ -191,7 +198,7 @@ export function AiAssistantDrawer() {
             <Button
               type="submit"
               size="icon"
-              disabled={!input.trim() || sendMessage.isPending}
+              disabled={!effectiveInput.trim() || sendMessage.isPending}
               className="h-10 w-10 shrink-0 bg-emerald-600 text-white hover:bg-emerald-700"
               aria-label="Send message"
             >

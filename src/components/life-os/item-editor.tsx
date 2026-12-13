@@ -9,6 +9,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,11 +31,18 @@ import {
   STATUS_META,
 } from "@/lib/constants";
 import { useLifeOS, type ItemEditorSeed } from "@/store/life-os";
-import type { CreateItemPayload, ItemMetadata, ItemStatus, ItemType } from "@/types/life-os";
+import type {
+  CommitmentState,
+  CreateItemPayload,
+  ItemMetadata,
+  ItemStatus,
+  ItemType,
+} from "@/types/life-os";
 import { Icon } from "./icon";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
-import { toDateInput, fromDateInput } from "@/lib/dates";
+import { toDateInput, fromDateInput, toDateOnlyInput, fromDateOnlyInput } from "@/lib/dates";
+import { isNonObligationCommitment } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
 const DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
@@ -75,18 +84,29 @@ function sanitizeMetadata(
   };
 }
 
+const COMMITMENT_OPTIONS: ReadonlyArray<{ value: CommitmentState; label: string }> = [
+  { value: "idea", label: "Ý tưởng" },
+  { value: "want", label: "Muốn làm" },
+  { value: "commit", label: "Cam kết" },
+  { value: "scheduled", label: "Đã xếp lịch" },
+];
+
 interface ItemEditorFormState {
   id?: string;
   type: ItemType;
   title: string;
   content: string;
   status: ItemStatus;
+  commitment: CommitmentState;
+  hardDeadline: boolean;
+  promisedTo: string;
   priority: number;
   energy: number;
   durationMinutes: number | null;
   domainId: string;
   projectId: string;
   dueDate: string;
+  initialDueDateIso: string | null;
   scheduledAt: string;
   metadata: ItemEditorFormMetadata;
   tagNames: string[];
@@ -100,8 +120,18 @@ function toItemType(v: string | undefined): ItemType {
   return (v ? ITEM_TYPE_MAP[v]?.type : undefined) ?? "task";
 }
 
+function toCommitmentState(v: string | undefined, itemType: ItemType): CommitmentState {
+  if (v === "idea" || v === "want" || v === "commit" || v === "scheduled") {
+    return v;
+  }
+  return itemType === "idea" ? "idea" : "commit";
+}
+
 function buildFormState(seed: ItemEditorSeed | null): ItemEditorFormState {
   const s: ItemEditorSeed = seed ?? {};
+  const itemType = toItemType(s.type);
+  const commitment = toCommitmentState(s.commitment, itemType);
+  const nonObligation = isNonObligationCommitment(commitment);
   const tagNames = Array.isArray(s.tagNames)
     ? s.tagNames
     : Array.isArray(s.tags)
@@ -109,16 +139,20 @@ function buildFormState(seed: ItemEditorSeed | null): ItemEditorFormState {
       : [];
   return {
     id: s.id,
-    type: toItemType(s.type),
+    type: itemType,
     title: s.title ?? "",
     content: s.content ?? "",
     status: isItemStatus(s.status) ? s.status : "active",
+    commitment,
+    hardDeadline: nonObligation ? false : Boolean(s.hardDeadline),
+    promisedTo: nonObligation ? "" : (s.promisedTo ?? ""),
     priority: s.priority ?? 0,
     energy: s.energy ?? 0,
     durationMinutes: s.durationMinutes ?? null,
     domainId: s.domainId ?? "",
     projectId: s.projectId ?? "",
-    dueDate: s.dueDate ?? "",
+    dueDate: toDateOnlyInput(s.dueDate),
+    initialDueDateIso: s.dueDate ?? null,
     scheduledAt: s.scheduledAt ?? "",
     metadata: { ...s.metadata },
     tagNames,
@@ -173,17 +207,32 @@ export function ItemEditor() {
       notify.error("Title is required");
       return;
     }
+    const isCommitted = !isNonObligationCommitment(form.commitment);
+    const trimmedDue = form.dueDate.trim();
+    const unchangedDue =
+      Boolean(form.initialDueDateIso) && trimmedDue === toDateOnlyInput(form.initialDueDateIso);
+    const resolvedDueDate = trimmedDue
+      ? unchangedDue
+        ? form.initialDueDateIso
+        : fromDateOnlyInput(trimmedDue)
+      : form.id && form.initialDueDateIso
+        ? null
+        : undefined;
+
     const payload: CreateItemPayload = {
       type: form.type,
       title: form.title.trim(),
       content: form.content || undefined,
       status: form.status,
+      commitment: form.commitment,
+      hardDeadline: isCommitted ? form.hardDeadline : false,
+      promisedTo: isCommitted ? form.promisedTo.trim() || null : null,
       priority: Number(form.priority) || 0,
       energy: Number(form.energy) || 0,
       durationMinutes: form.durationMinutes ? Number(form.durationMinutes) : null,
       domainId: form.domainId || null,
       projectId: form.projectId || null,
-      dueDate: fromDateInput(form.dueDate),
+      dueDate: resolvedDueDate,
       scheduledAt: fromDateInput(form.scheduledAt),
       tagNames: form.tagNames,
     };
@@ -254,6 +303,7 @@ export function ItemEditor() {
   const isSymptom = form.type === "symptom";
   const isMedication = form.type === "medication";
   const isTaskOrEvent = form.type === "task" || form.type === "event";
+  const isCommitted = !isNonObligationCommitment(form.commitment);
   const financeCurrency = form.metadata?.currency || storeCurrency || "VND";
 
   const typeHints: Record<string, string> = {
@@ -425,6 +475,93 @@ export function ItemEditor() {
               </div>
             </div>
 
+            {/* Section: Commitment & Obligations */}
+            <div>
+              <SectionLabel icon="ShieldCheck">Trạng thái</SectionLabel>
+              <div
+                role="radiogroup"
+                aria-label="Trạng thái"
+                className="inline-flex flex-wrap gap-0.5 rounded-md border border-border bg-muted p-0.5"
+              >
+                {COMMITMENT_OPTIONS.map((opt) => {
+                  const selected = form.commitment === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setForm((f) => {
+                          const nonObligation = isNonObligationCommitment(opt.value);
+                          return {
+                            ...f,
+                            commitment: opt.value,
+                            ...(nonObligation ? { hardDeadline: false, promisedTo: "" } : {}),
+                          };
+                        });
+                      }}
+                      className={cn(
+                        "rounded-[6px] px-3 py-1.5 text-sm font-medium leading-none transition-colors",
+                        selected
+                          ? "border border-border bg-background text-foreground shadow-xs"
+                          : "border border-transparent text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {isCommitted ? (
+                <div className="mt-4 space-y-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="editor-due-date">Ngày</Label>
+                      <Input
+                        id="editor-due-date"
+                        type="date"
+                        value={form.dueDate}
+                        onChange={(e) => set("dueDate", e.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor="editor-promised-to">Hứa với</Label>
+                      <Input
+                        id="editor-promised-to"
+                        value={form.promisedTo}
+                        maxLength={120}
+                        placeholder="Tên người chờ (tùy chọn)"
+                        onChange={(e) => set("promisedTo", e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Switch
+                      id="editor-hard-deadline"
+                      checked={form.hardDeadline}
+                      onCheckedChange={(v) => set("hardDeadline", v)}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-1">
+                      <Label htmlFor="editor-hard-deadline" className="cursor-pointer">
+                        Hạn thật
+                      </Label>
+                      <p className="text-sm text-muted-foreground">
+                        Hai ô này chỉ hiện khi Cam kết hoặc Đã xếp lịch.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-4 text-sm text-muted-foreground">
+                  Ý tưởng không có hạn hay lời hứa. Đổi sang Cam kết khi bạn sẵn sàng giữ lời.
+                </p>
+              )}
+            </div>
+
             {/* Section: Status, Priority & Energy */}
             <div>
               <SectionLabel icon="SlidersHorizontal">Status & Priority</SectionLabel>
@@ -503,16 +640,23 @@ export function ItemEditor() {
               form.type === "journal") && (
               <div>
                 <SectionLabel icon="CalendarClock">Timing</SectionLabel>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Input
-                      type="datetime-local"
-                      value={toDateInput(form.dueDate)}
-                      onChange={(e) => set("dueDate", e.target.value)}
-                      className="h-9"
-                    />
-                    <p className="mt-1 text-[10px] text-muted-foreground">Due date</p>
-                  </div>
+                <div
+                  className={cn(
+                    "grid gap-2",
+                    !isCommitted && form.type === "finance" ? "grid-cols-2" : "grid-cols-1",
+                  )}
+                >
+                  {!isCommitted && form.type === "finance" && (
+                    <div>
+                      <Input
+                        type="date"
+                        value={form.dueDate}
+                        onChange={(e) => set("dueDate", e.target.value)}
+                        className="h-9"
+                      />
+                      <p className="mt-1 text-[10px] text-muted-foreground">Due date</p>
+                    </div>
+                  )}
                   <div>
                     <Input
                       type="datetime-local"

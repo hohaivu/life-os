@@ -67,6 +67,23 @@ export function toDateInput(d: string | null | undefined): string {
   return format(date, "yyyy-MM-dd'T'HH:mm");
 }
 
+export function toDateOnlyInput(d: string | Date | null | undefined): string {
+  if (!d) return "";
+  const date = typeof d === "string" ? parseISO(d) : d;
+  if (isNaN(date.getTime())) return "";
+  return format(date, "yyyy-MM-dd");
+}
+
+export function fromDateOnlyInput(v: string): string | undefined {
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T09:00:00`)
+    : new Date(trimmed);
+  if (isNaN(date.getTime())) return undefined;
+  return date.toISOString();
+}
+
 export function todayDateInput(now: Date = new Date()): string {
   return format(now, "yyyy-MM-dd");
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useLifeOS } from "@/store/life-os";
 import { usePendingActions, useResolvePendingAction, type PendingActionItem } from "@/lib/hooks";
 import { Icon } from "./icon";
+import { formatDayMonth, ObligationChips } from "./obligation-chip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
@@ -21,7 +22,8 @@ import { motion, AnimatePresence } from "framer-motion";
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
   decompose_goal: { label: "Goal Breakdown", color: "#a78bfa", icon: "GitBranch" },
   time_block: { label: "Time Blocks", color: "#06b6d4", icon: "Clock" },
-  reschedule: { label: "Reschedule", color: "#f59e0b", icon: "RefreshCw" },
+  reschedule: { label: "Dời việc", color: "#52525b", icon: "CalendarClock" },
+  reflow_slipped: { label: "Dời việc", color: "#52525b", icon: "RefreshCw" },
   budget_update: { label: "Budget Update", color: "#10b981", icon: "PieChart" },
   batch_create: { label: "Create Tasks", color: "#10b981", icon: "ListChecks" },
 };
@@ -160,6 +162,145 @@ function PayloadPreview({ payload, currency }: PayloadPreviewProps) {
   );
 }
 
+function extractRescheduleEntries(
+  payload: PendingActionPayload | null | undefined,
+): PendingActionPayloadEntry[] {
+  if (!payload || typeof payload !== "object") return [];
+  const raw =
+    (Array.isArray(payload.updates) && payload.updates) ||
+    (Array.isArray(payload.items) && payload.items) ||
+    [];
+  return raw.map((entry, idx) =>
+    typeof entry === "string" ? { title: entry, id: `entry-${idx}` } : entry,
+  );
+}
+
+function buildRescheduleDetailLine(entry: PendingActionPayloadEntry): string | null {
+  const workTarget = entry.scheduledAt || entry.timeBlockStart;
+  const dueTarget = entry.dueDate || entry.newDueDate;
+  const currentDueText = formatDayMonth(entry.currentDueDate);
+
+  if (workTarget) {
+    const workText = formatDayMonth(workTarget);
+    const dueTargetText = formatDayMonth(dueTarget);
+    const base = workText ? `Dời giờ làm sang ${workText}.` : "Đề xuất dời giờ làm.";
+    if (
+      entry.hardDeadline &&
+      currentDueText &&
+      (!dueTargetText || dueTargetText === currentDueText)
+    ) {
+      return `${base} Hạn thật ${currentDueText} vẫn giữ nguyên.`;
+    }
+    if (entry.hardDeadline && currentDueText && dueTargetText && dueTargetText !== currentDueText) {
+      return `${base} Đề xuất dời hạn thật từ ${currentDueText} sang ${dueTargetText}.`;
+    }
+    return base;
+  }
+
+  const dueText = formatDayMonth(dueTarget);
+  if (dueText) {
+    if (entry.hardDeadline && currentDueText && dueText !== currentDueText) {
+      return `Đề xuất dời hạn thật từ ${currentDueText} sang ${dueText}.`;
+    }
+    if (entry.hardDeadline && currentDueText && dueText === currentDueText) {
+      return `Dời sang ${dueText}. Hạn thật ${currentDueText} vẫn giữ nguyên.`;
+    }
+    return `Dời sang ${dueText}.`;
+  }
+
+  return entry.lastSlipReason || null;
+}
+
+function RescheduleApprovalCard({
+  action,
+  highlighted,
+  compact,
+  isPending,
+  cardRef,
+  onResolve,
+}: {
+  action: PendingActionItem;
+  highlighted: boolean;
+  compact: boolean;
+  isPending: boolean;
+  cardRef: React.RefObject<HTMLDivElement | null>;
+  onResolve: (decision: "approve" | "reject") => void;
+}) {
+  const entries = extractRescheduleEntries(action.payload);
+
+  return (
+    <motion.div
+      ref={cardRef}
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      className={cn(
+        "rounded-[10px] border bg-card transition-all",
+        compact ? "p-4" : "p-5",
+        highlighted ? "border-foreground ring-2 ring-ring/30 shadow-sm" : "border-border",
+      )}
+    >
+      <p className="text-xs font-medium text-muted-foreground">Đề xuất dời việc · cần bạn duyệt</p>
+
+      {entries.length > 0 ? (
+        <div className="mt-2.5 space-y-3">
+          {entries.map((entry, idx) => {
+            const title =
+              entry.title || entry.name || entry.summary || entry.itemId || `Việc ${idx + 1}`;
+            const detailLine = buildRescheduleDetailLine(entry);
+            return (
+              <div
+                key={entry.id || entry.itemId || idx}
+                className={cn(idx > 0 && "border-t border-border pt-3")}
+              >
+                <p className="text-base font-semibold leading-snug text-foreground">{title}</p>
+                <ObligationChips
+                  dueDate={entry.currentDueDate ?? entry.dueDate ?? entry.newDueDate}
+                  hardDeadline={entry.hardDeadline}
+                  promisedTo={entry.promisedTo}
+                  className="mt-2.5"
+                />
+                {detailLine && (
+                  <p className="mt-3 text-sm leading-relaxed text-foreground">{detailLine}</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="mt-2.5 text-base font-semibold leading-snug text-foreground">
+          {action.summary}
+        </p>
+      )}
+
+      {action.payload?.reason && (
+        <p className="mt-2 text-sm text-muted-foreground">{action.payload.reason}</p>
+      )}
+
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 text-muted-foreground"
+          disabled={isPending}
+          onClick={() => onResolve("reject")}
+        >
+          Giữ nguyên
+        </Button>
+        <Button
+          type="button"
+          className="min-h-11"
+          disabled={isPending}
+          onClick={() => onResolve("approve")}
+        >
+          {isPending ? "Đang xử lý…" : "Duyệt dời"}
+        </Button>
+      </div>
+    </motion.div>
+  );
+}
+
 export function PendingActionCard({
   action,
   highlighted = false,
@@ -195,6 +336,19 @@ export function PendingActionCard({
     } catch (err) {
       notify.error(getErrorMessage(err, "Không thể xử lý đề xuất"));
     }
+  }
+
+  if (action.actionType === "reschedule" || action.actionType === "reflow_slipped") {
+    return (
+      <RescheduleApprovalCard
+        action={action}
+        highlighted={highlighted}
+        compact={compact}
+        isPending={resolve.isPending}
+        cardRef={cardRef}
+        onResolve={(decision) => void handleResolve(decision)}
+      />
+    );
   }
 
   return (
@@ -274,11 +428,11 @@ export function PendingActionsPanel() {
     <motion.section
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-emerald-500/5 to-transparent p-4"
+      className="rounded-2xl border border-border bg-muted/30 p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             <Icon name="Sparkles" className="h-4 w-4" />
           </span>
           <div>
