@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BedtimeSetting } from "../bedtime-setting";
 
-function renderSetting() {
+function renderSetting({ failFirstGet = false } = {}) {
+  let failGet = failFirstGet;
   let serverPrefs: Record<string, unknown> = { timezone: "Asia/Ho_Chi_Minh", bedtime: null };
   const patchPayloads: Array<Record<string, unknown>> = [];
 
@@ -16,6 +17,9 @@ function renderSetting() {
         const body = JSON.parse(init.body as string) as Record<string, unknown>;
         patchPayloads.push(body);
         serverPrefs = { ...serverPrefs, ...body };
+      } else if (failGet) {
+        failGet = false;
+        return new Response(JSON.stringify({ error: "down" }), { status: 500 });
       }
       return new Response(JSON.stringify(serverPrefs), {
         status: 200,
@@ -58,5 +62,21 @@ describe("BedtimeSetting", () => {
 
     fireEvent.click(toggle);
     await waitFor(() => expect(patchPayloads.at(-1)).toEqual({ bedtime: null }));
+  });
+
+  it("explains a failed load and retries from the control", async () => {
+    renderSetting({ failFirstGet: true });
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      expect.stringContaining("Không tải được giờ đi ngủ."),
+    );
+    expect(screen.queryByLabelText("Đi ngủ lúc")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    const toggle = screen.getByRole("switch", { name: "Giờ đi ngủ" });
+    await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Đi ngủ lúc")).toBeTruthy();
   });
 });
