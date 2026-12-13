@@ -1,3 +1,4 @@
+import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
@@ -44,7 +45,7 @@ export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
  * Resolve the user ID backing `prefs-<id>`. Missing IDs or `"api-token"` fall back to the
  * earliest registered user, matching single-owner token behaviour across finance and MCP.
  */
-export async function resolvePrefsUserId(userId?: string): Promise<string | null> {
+async function resolvePrefsUserId(userId?: string): Promise<string | null> {
   if (userId && userId !== "api-token") {
     return userId;
   }
@@ -64,20 +65,29 @@ function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
   };
 }
 
+export function getPrefsCurrency(prefs: Pick<StoredPreferences, "currency"> | null): string {
+  return typeof prefs?.currency === "string" && prefs.currency ? prefs.currency : "VND";
+}
+
+export function getPrefsTimezone(prefs: Pick<StoredPreferences, "timezone"> | null): string {
+  return getEffectiveTimezone(typeof prefs?.timezone === "string" ? prefs.timezone : undefined);
+}
+
 /**
  * Load stored user preferences merged with defaults from `Setting` (`prefs-<userId>`).
  */
 export async function loadStoredPrefs(userId?: string): Promise<StoredPreferences> {
   const targetUserId = await resolvePrefsUserId(userId);
   if (!targetUserId) {
-    return {
-      ...DEFAULT_STORED_PREFERENCES,
-      notifications: resolveNotificationPrefs(null),
-    };
+    return mergeStoredPrefs(null);
   }
 
   const setting = await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } });
   return mergeStoredPrefs(setting?.value);
+}
+
+export async function resolveUserTimezone(userId?: string): Promise<string> {
+  return getPrefsTimezone(await loadStoredPrefs(userId));
 }
 
 /**

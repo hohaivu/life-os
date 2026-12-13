@@ -94,6 +94,22 @@ export function getErrorMessage(err: unknown, fallback = "Unexpected error"): st
   return fallback;
 }
 
+export function isPrismaErrorCode(err: unknown, code: string): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: string }).code === code
+  );
+}
+
+export function extractJsonErrorMessage(raw: string): string | null {
+  const parsed = parseJsonObject<{ error?: unknown; message?: unknown }>(raw.trim());
+  if (typeof parsed?.error === "string" && parsed.error.trim()) return parsed.error.trim();
+  if (typeof parsed?.message === "string" && parsed.message.trim()) return parsed.message.trim();
+  return null;
+}
+
 export function parseJsonObject<M = ItemMetadata>(raw: string | null | undefined): M | null {
   if (!raw) return null;
   try {
@@ -112,6 +128,19 @@ export function parseItemMetadata(
     return parseJsonObject<ItemMetadata>(metadata);
   }
   return typeof metadata === "object" && !Array.isArray(metadata) ? metadata : null;
+}
+
+export function mergeDefinedMetadata<T extends object>(
+  base: T | null | undefined,
+  patch: Partial<T>,
+): T {
+  const result: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result as T;
 }
 
 export function parseStringArray(raw: string | null | undefined): string[] | null {
@@ -138,13 +167,14 @@ export async function parseBody<T = JsonValue>(req: Request): Promise<T> {
 export async function parseValidatedBody<T>(
   req: Request,
   schema: z.ZodType<T>,
+  fallbackError = "Invalid request payload",
 ): Promise<{ success: true; data: T } | { success: false; error: string }> {
   const raw = await parseBody(req);
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     return {
       success: false,
-      error: parsed.error.issues[0]?.message || "Invalid request payload",
+      error: parsed.error.issues[0]?.message || fallbackError,
     };
   }
   return { success: true, data: parsed.data };

@@ -1,6 +1,8 @@
 // Life OS — shared constants
 
-export type DomainKey = "life" | "work" | "growth" | "finance";
+export const DOMAIN_KEYS = ["life", "work", "growth", "finance"] as const;
+
+export type DomainKey = (typeof DOMAIN_KEYS)[number];
 
 export interface DomainMeta {
   key: DomainKey;
@@ -71,24 +73,27 @@ export const DOMAIN_MAP: Record<string, DomainMeta> = Object.fromEntries(
   DOMAINS.map((d) => [d.key, d]),
 );
 
-export type ItemType =
-  | "task"
-  | "note"
-  | "journal"
-  | "habit"
-  | "event"
-  | "finance"
-  | "contact"
-  | "idea"
-  | "goal"
-  | "document"
-  | "bookmark"
-  | "milestone"
-  | "routine"
-  | "symptom"
-  | "medication"
-  | "affirmation"
-  | "vision";
+export const ITEM_TYPE_VALUES = [
+  "task",
+  "note",
+  "journal",
+  "habit",
+  "event",
+  "finance",
+  "contact",
+  "idea",
+  "goal",
+  "document",
+  "bookmark",
+  "milestone",
+  "routine",
+  "symptom",
+  "medication",
+  "affirmation",
+  "vision",
+] as const;
+
+export type ItemType = (typeof ITEM_TYPE_VALUES)[number];
 
 export const CORE_ITEM_TYPES = ["goal", "task", "habit", "finance", "note"] as const;
 
@@ -139,7 +144,13 @@ export const ITEM_TYPE_MAP: Record<string, ItemTypeMeta> = Object.fromEntries(
   ITEM_TYPES.map((t) => [t.type, t]),
 );
 
-export type ItemStatus = "inbox" | "active" | "done" | "archived" | "snoozed";
+export const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snoozed"] as const;
+
+export type ItemStatus = (typeof ITEM_STATUS_VALUES)[number];
+
+export function isItemStatus(value: string | null | undefined): value is ItemStatus {
+  return typeof value === "string" && value in STATUS_META;
+}
 
 export const STATUS_META: Record<ItemStatus, { name: string; color: string }> = {
   inbox: { name: "Inbox", color: "#71717a" },

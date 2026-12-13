@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
-import { ok, bad, notFound } from "@/lib/api";
+import { ok, bad, isPrismaErrorCode, notFound } from "@/lib/api";
 import { db } from "@/lib/db";
 import { formatCurrency } from "@/lib/currency";
 import { loadStoredPrefs } from "@/lib/services/preferences";
@@ -41,15 +41,6 @@ function verifyCronSecret(req: Request): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function isUniqueConstraintError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: string }).code === "P2002"
-  );
-}
-
 function buildDateKeyForJob(job: string, now: Date, timezone: string): string {
   if (job === "weekly") {
     return formatWeekKeyInTimezone(now, timezone);
@@ -73,11 +64,33 @@ async function acquireNotificationLock(
     });
     return true;
   } catch (err) {
-    if (isUniqueConstraintError(err)) {
+    if (isPrismaErrorCode(err, "P2002")) {
       return false;
     }
     throw err;
   }
+}
+
+async function tryRunDailyScheduler(dateKey: string, now: Date, timezone: string) {
+  const acquired = await acquireNotificationLock("scheduler", dateKey, "system");
+  return acquired ? runScheduler(db, now, timezone) : null;
+}
+
+function buildTodayTasksWhere(todayStart: Date, todayEnd: Date) {
+  const todayRange = { gte: todayStart, lte: todayEnd };
+  return {
+    type: "task",
+    status: "active",
+    OR: [{ dueDate: todayRange }, { scheduledAt: todayRange }, { timeBlockStart: todayRange }],
+  };
+}
+
+function findHabitsWithRecentLogs(sevenDaysAgo: Date, take?: number) {
+  return db.item.findMany({
+    where: { type: "habit", status: "active" },
+    include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
+    ...(take !== undefined ? { take } : {}),
+  });
 }
 
 async function handleCron(req: Request, job: string): Promise<Response> {
@@ -97,34 +110,26 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const skipped = (reason: string, extra?: Record<string, unknown>) =>
     ok({ ok: true, job, dateKey, skipped: true, reason, ...extra });
 
-  if (job === "scheduler") {
-    const acquired = await acquireNotificationLock("scheduler", dateKey, "system");
-    if (!acquired) {
+  if (!isNotificationCronJob(job)) {
+    const schedulerResult = await tryRunDailyScheduler(dateKey, now, timezone);
+    if (!schedulerResult) {
       return skipped("already_executed");
     }
-    const schedulerResult = await runScheduler(db, now, timezone);
     return ok({ ok: true, job, dateKey, scheduler: schedulerResult });
   }
 
-  let morningScheduler: Awaited<ReturnType<typeof runScheduler>> | null = null;
-  if (job === "morning") {
-    // Run the daily scheduler before Slack/policy gates for single-cron deploys (vercel.json)
-    const schedulerAcquired = await acquireNotificationLock("scheduler", dateKey, "system");
-    if (schedulerAcquired) {
-      morningScheduler = await runScheduler(db, now, timezone);
-    }
-  }
+  // Run the daily scheduler before Slack/policy gates for single-cron deploys (vercel.json)
+  const morningScheduler =
+    job === "morning" ? await tryRunDailyScheduler(dateKey, now, timezone) : null;
   const morningExtra = morningScheduler ? { scheduler: morningScheduler.summary } : undefined;
 
   if (!isSlackConfigured()) {
     return skipped("Slack is not configured", morningExtra);
   }
 
-  if (isNotificationCronJob(job)) {
-    const gate = shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone);
-    if (!gate.send) {
-      return skipped(gate.reason, morningExtra);
-    }
+  const gate = shouldSend(prefs.notifications, JOB_GROUP[job], now, timezone);
+  if (!gate.send) {
+    return skipped(gate.reason, morningExtra);
   }
 
   const acquired = await acquireNotificationLock(job, dateKey, "slack");
@@ -147,15 +152,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
     const [tasks, overdueTasks, habits, monthExpenses, pendingActions, dueReminders] =
       await Promise.all([
         db.item.findMany({
-          where: {
-            type: "task",
-            status: "active",
-            OR: [
-              { dueDate: { gte: todayStart, lte: todayEnd } },
-              { scheduledAt: { gte: todayStart, lte: todayEnd } },
-              { timeBlockStart: { gte: todayStart, lte: todayEnd } },
-            ],
-          },
+          where: buildTodayTasksWhere(todayStart, todayEnd),
           orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
           take: 10,
         }),
@@ -164,11 +161,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
           orderBy: { dueDate: "asc" },
           take: 10,
         }),
-        db.item.findMany({
-          where: { type: "habit", status: "active" },
-          include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
-          take: 10,
-        }),
+        findHabitsWithRecentLogs(sevenDaysAgo, 10),
         db.financeTransaction.aggregate({
           where: { kind: "expense", occurredAt: { gte: monthStart, lt: monthEnd } },
           _sum: { amount: true },
@@ -222,21 +215,13 @@ async function handleCron(req: Request, job: string): Promise<Response> {
       dateKey,
       sent: Boolean(sent?.ok),
       remindersSent,
-      ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
+      ...morningExtra,
     });
   }
 
   if (job === "midday") {
     const remainingTasks = await db.item.findMany({
-      where: {
-        type: "task",
-        status: "active",
-        OR: [
-          { dueDate: { gte: todayStart, lte: todayEnd } },
-          { scheduledAt: { gte: todayStart, lte: todayEnd } },
-          { timeBlockStart: { gte: todayStart, lte: todayEnd } },
-        ],
-      },
+      where: buildTodayTasksWhere(todayStart, todayEnd),
       orderBy: [{ priority: "desc" }],
       take: 8,
     });
@@ -264,22 +249,10 @@ async function handleCron(req: Request, job: string): Promise<Response> {
         },
       }),
       db.item.findMany({
-        where: {
-          type: "task",
-          status: "active",
-          OR: [
-            { dueDate: { gte: todayStart, lte: todayEnd } },
-            { scheduledAt: { gte: todayStart, lte: todayEnd } },
-            { timeBlockStart: { gte: todayStart, lte: todayEnd } },
-          ],
-        },
+        where: buildTodayTasksWhere(todayStart, todayEnd),
         take: 8,
       }),
-      db.item.findMany({
-        where: { type: "habit", status: "active" },
-        include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
-        take: 10,
-      }),
+      findHabitsWithRecentLogs(sevenDaysAgo, 10),
       db.financeTransaction.aggregate({
         where: { kind: "expense", occurredAt: { gte: todayStart, lte: todayEnd } },
         _sum: { amount: true },
@@ -316,10 +289,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
         db.item.count({
           where: { type: "task", createdAt: { gte: sevenDaysAgo } },
         }),
-        db.item.findMany({
-          where: { type: "habit", status: "active" },
-          include: { habitLogs: { where: { date: { gte: sevenDaysAgo } } } },
-        }),
+        findHabitsWithRecentLogs(sevenDaysAgo),
         db.financeTransaction.findMany({
           where: { occurredAt: { gte: sevenDaysAgo } },
         }),

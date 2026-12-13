@@ -43,7 +43,7 @@ export function draftFromInstallment(inst: FinanceInstallmentItem): InstallmentF
   };
 }
 
-export interface InstallmentFormFieldsProps {
+interface InstallmentFormFieldsProps {
   draft: InstallmentFormDraft;
   displayCurrency: "VND" | "USD";
   compact?: boolean;
@@ -129,7 +129,7 @@ export function InstallmentFormFields({
   );
 }
 
-export interface FinanceInstallmentRowProps {
+interface FinanceInstallmentRowProps {
   inst: FinanceInstallmentItem;
   displayCurrency: "VND" | "USD";
   dueBeforePayday?: number;

@@ -20,6 +20,7 @@ import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import type { ItemDTO } from "@/types/life-os";
 import {
+  startOfDay,
   startOfWeek,
   addDays,
   subDays,
@@ -70,10 +71,7 @@ export function AgendaView() {
 
   const weekStart = useMemo(() => startOfWeek(cursorDate, { weekStartsOn: 1 }), [cursorDate]);
   const rangeFrom = useMemo(
-    () =>
-      mode === "week"
-        ? weekStart
-        : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate()),
+    () => (mode === "week" ? weekStart : startOfDay(cursorDate)),
     [mode, weekStart, cursorDate],
   );
   const rangeTo = useMemo(() => addDays(rangeFrom, mode === "week" ? 7 : 1), [rangeFrom, mode]);
@@ -98,14 +96,10 @@ export function AgendaView() {
     return Array.from(map.values()).filter((it) => it.status !== "archived");
   }, [calendarData?.items, activeItemsData?.items]);
 
-  const visibleDays = useMemo(() => {
-    const count = mode === "week" ? 7 : 1;
-    const base =
-      mode === "week"
-        ? weekStart
-        : new Date(cursorDate.getFullYear(), cursorDate.getMonth(), cursorDate.getDate());
-    return Array.from({ length: count }, (_, i) => addDays(base, i));
-  }, [mode, weekStart, cursorDate]);
+  const visibleDays = useMemo(
+    () => Array.from({ length: mode === "week" ? 7 : 1 }, (_, i) => addDays(rangeFrom, i)),
+    [mode, rangeFrom],
+  );
 
   const { dayBlocks, dayAllDay } = useMemo(() => {
     const blocks: Record<
@@ -167,8 +161,7 @@ export function AgendaView() {
 
   // Unscheduled or slipped active tasks for the side rail
   const unscheduledOrSlipped = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfToday = startOfDay(new Date());
     return (activeItemsData?.items || [])
       .filter((it) => {
         if (it.type !== "task" || it.status !== "active") return false;
@@ -271,8 +264,7 @@ export function AgendaView() {
   }
 
   const isLoading = calLoading || itemsLoading;
-  const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfToday = startOfDay(new Date());
 
   return (
     <div className="space-y-6">

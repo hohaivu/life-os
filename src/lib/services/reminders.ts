@@ -1,24 +1,15 @@
 import {
   getEffectiveTimezone,
   startOfLocalDateInTimezone,
-  wallDateToUtcInTimezone,
+  zonedWallTimeToUtc,
 } from "@/lib/ai/timezone";
+import { isPrismaErrorCode } from "@/lib/api";
 import { db } from "@/lib/db";
 import { parseStrictIsoDate } from "@/lib/finance-commitments";
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EXPLICIT_OFFSET_RE =
   /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
-const WALL_TIME_RE = /^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/;
-
-function isPrismaErrorCode(err: unknown, code: string): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: string }).code === code
-  );
-}
 
 /**
  * Parses a reminder timestamp string into a UTC Date.
@@ -44,21 +35,17 @@ export function parseRemindAt(input: string, timeZone: string): Date {
 
   if (EXPLICIT_OFFSET_RE.test(trimmed)) {
     const parsed = parseStrictIsoDate(trimmed);
-    if (!parsed || Number.isNaN(parsed.getTime())) {
+    if (!parsed) {
       throw new Error(`Invalid remindAt: "${input}"`);
     }
     return parsed;
   }
 
-  if (WALL_TIME_RE.test(trimmed)) {
-    const parsed = parseStrictIsoDate(`${trimmed}Z`);
-    if (!parsed) {
-      throw new Error(`Invalid remindAt: "${input}"`);
-    }
-    return wallDateToUtcInTimezone(parsed, tz);
+  try {
+    return zonedWallTimeToUtc(trimmed, tz);
+  } catch {
+    throw new Error(`Invalid remindAt: "${input}"`);
   }
-
-  throw new Error(`Invalid remindAt: "${input}"`);
 }
 
 /** Creates a reminder row attached to an existing Item. */

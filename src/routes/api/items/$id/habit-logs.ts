@@ -1,15 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { loadDecryptedAiPreferences } from "@/lib/ai/provider";
-import {
-  dateKeyToStoredDate,
-  formatDateKeyInTimezone,
-  getEffectiveTimezone,
-  toStoredDateKey,
-} from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, formatDateKeyInTimezone, toStoredDateKey } from "@/lib/ai/timezone";
 import { bad, ok, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuthParams } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { toggleHabitLogForDayKey } from "@/lib/services/life";
+import { resolveUserTimezone } from "@/lib/services/preferences";
 import { toggleHabitLogSchema } from "@/lib/validators";
 
 // GET /api/items/[id]/habit-logs
@@ -17,21 +12,15 @@ import { toggleHabitLogSchema } from "@/lib/validators";
 export const Route = createFileRoute("/api/items/$id/habit-logs")({
   server: {
     handlers: {
-      GET: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuthParams(async ({ params }) => {
         const { id } = params;
         const logs = await db.habitLog.findMany({
           where: { itemId: id },
           orderBy: { date: "desc" },
         });
         return ok({ logs });
-      },
-      POST: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      POST: withApiAuthParams(async ({ request, params, auth }) => {
         const { id } = params;
         const parsed = await parseValidatedBody(request, toggleHabitLogSchema);
         if (!parsed.success) {
@@ -40,8 +29,7 @@ export const Route = createFileRoute("/api/items/$id/habit-logs")({
 
         let key = parsed.data.date;
         if (!key) {
-          const prefs = await loadDecryptedAiPreferences(auth.userId);
-          const tz = getEffectiveTimezone(prefs.timezone);
+          const tz = await resolveUserTimezone(auth.userId);
           key = formatDateKeyInTimezone(new Date(), tz);
         }
         const date = dateKeyToStoredDate(key);
@@ -56,7 +44,7 @@ export const Route = createFileRoute("/api/items/$id/habit-logs")({
           note: parsed.data.note,
         });
         return ok(result);
-      },
+      }),
     },
   },
 });

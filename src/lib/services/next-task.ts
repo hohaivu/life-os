@@ -30,7 +30,7 @@ export interface PickMainAndLightResult {
   intensity: TaskIntensity;
 }
 
-export const NEXT_TASK_SELECT = {
+const NEXT_TASK_SELECT = {
   id: true,
   title: true,
   dueDate: true,
@@ -155,13 +155,10 @@ export function pickMainAndLight(
   }
 
   const todayEndMs = opts.todayEnd.getTime();
-  const ranked = [...eligible].sort((a, b) => compareMainCandidates(a, b, todayEndMs));
-  const main = ranked[0] ?? null;
-  if (!main) {
-    return { main: null, light: null, intensity };
-  }
+  eligible.sort((a, b) => compareMainCandidates(a, b, todayEndMs));
+  const main = eligible[0];
 
-  const lightCandidates = ranked.filter((task) => task.id !== main.id && isLightEligible(task));
+  const lightCandidates = eligible.filter((task) => task.id !== main.id && isLightEligible(task));
   lightCandidates.sort(compareLightCandidates);
   const light = lightCandidates[0] ?? null;
 

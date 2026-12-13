@@ -61,6 +61,10 @@ function formatFourDigitYear(year: number): string {
   return year < 0 ? `-${String(Math.abs(year)).padStart(4, "0")}` : String(year).padStart(4, "0");
 }
 
+export function formatCivilDateKey(year: number, month: number, day: number): string {
+  return `${formatFourDigitYear(year)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 /**
  * Returns YYYY-MM-DD in the given IANA timezone, preserving four-digit years.
  */
@@ -69,7 +73,7 @@ export function formatDateKeyInTimezone(
   timeZone = getEffectiveTimezone(),
 ): string {
   const { year, month, day } = getLocalDateTimeParts(date.getTime(), timeZone);
-  return `${formatFourDigitYear(year)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return formatCivilDateKey(year, month, day);
 }
 
 /**
@@ -116,18 +120,13 @@ export function getDayBoundsInTimezone(
   timeZone = getEffectiveTimezone(),
 ): { dateKey: string; start: Date; end: Date; nextStart: Date } {
   const { year, month, day } = getLocalDateTimeParts(date.getTime(), timeZone);
-  const dateKey = `${formatFourDigitYear(year)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const dateKey = formatCivilDateKey(year, month, day);
 
-  const utcToday = new Date(0);
-  utcToday.setUTCFullYear(year, month - 1, day);
-  utcToday.setUTCHours(0, 0, 0, 0);
-
-  const utcNextDay = new Date(0);
-  utcNextDay.setUTCFullYear(year, month - 1, day + 1);
-  utcNextDay.setUTCHours(0, 0, 0, 0);
-
-  const start = startOfLocalDateInTimezone(utcToday, timeZone);
-  const nextStart = startOfLocalDateInTimezone(utcNextDay, timeZone);
+  const start = getLocalDateStartInstant(year, month, day, timeZone);
+  const nextStart = startOfLocalDateInTimezone(
+    new Date(makeUtcTimestamp(year, month, day + 1)),
+    timeZone,
+  );
   const end = new Date(nextStart.getTime() - 1);
   return { dateKey, start, end, nextStart };
 }
@@ -140,20 +139,13 @@ export function getMsUntilNextDayInTimezone(
   now: Date = new Date(),
   timeZone = getEffectiveTimezone(),
 ): number {
-  const todayKey = formatDateKeyInTimezone(now, timeZone);
-  const nextUtc = dateKeyToStoredDate(todayKey);
-  nextUtc.setUTCDate(nextUtc.getUTCDate() + 1);
+  const { year, month, day } = getLocalDateTimeParts(now.getTime(), timeZone);
+  const nextStart = startOfLocalDateInTimezone(
+    new Date(makeUtcTimestamp(year, month, day + 1)),
+    timeZone,
+  );
 
-  const offset1 = getTimezoneOffsetMs(nextUtc, timeZone);
-  const firstCandidate = nextUtc.getTime() - offset1;
-  const offset2 = getTimezoneOffsetMs(new Date(firstCandidate), timeZone);
-  let nextMidnightMs = offset2 !== offset1 ? nextUtc.getTime() - offset2 : firstCandidate;
-
-  if (formatDateKeyInTimezone(new Date(nextMidnightMs), timeZone) === todayKey) {
-    nextMidnightMs = firstCandidate;
-  }
-
-  const delay = nextMidnightMs - now.getTime();
+  const delay = nextStart.getTime() - now.getTime();
   return delay > 0 ? delay : 1000;
 }
 
@@ -300,7 +292,7 @@ export function zonedWallTimeToUtc(local: string, timeZone: string): Date {
  * Converts a UTC-shaped wall-clock Date (`YYYY-MM-DDTHH:mm:ss.SSSZ` encoding local wall fields)
  * into the corresponding UTC instant in `timeZone`, resolving DST transitions iteratively.
  */
-export function wallDateToUtcInTimezone(utcShapedWallDate: Date, timeZone: string): Date {
+function wallDateToUtcInTimezone(utcShapedWallDate: Date, timeZone: string): Date {
   const ms = utcShapedWallDate.getUTCMilliseconds();
   const approxWholeSec = new Date(utcShapedWallDate.getTime() - ms);
 

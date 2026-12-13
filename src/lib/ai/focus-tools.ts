@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { toIsoOrNull } from "@/lib/services/life";
 import {
   type EnergyLevel,
   loadNextTaskCandidates,
@@ -86,7 +86,6 @@ const UNSTICK_ITEM_SELECT = {
   dueDate: true,
   durationMinutes: true,
   rescheduleCount: true,
-  lastSlipReason: true,
   hardDeadline: true,
   promisedTo: true,
 } as const;

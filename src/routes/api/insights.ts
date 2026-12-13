@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, parseJsonObject } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { ok, parseJsonObject } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
 import { getMonthlyFinanceSummary } from "@/lib/services/finance";
 import type { HabitMetadata } from "@/types/life-os";
 
@@ -9,10 +9,7 @@ export const Route = createFileRoute("/api/insights")({
   server: {
     handlers: {
       // GET /api/insights — aggregated data for the Insights view
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ auth }) => {
         const now = new Date();
         const thirtyDaysAgo = new Date(now);
         thirtyDaysAgo.setDate(now.getDate() - 30);
@@ -49,6 +46,13 @@ export const Route = createFileRoute("/api/insights")({
         const fourteenDaysAgo = new Date(now);
         fourteenDaysAgo.setDate(now.getDate() - 13);
         fourteenDaysAgo.setHours(0, 0, 0, 0);
+        const last14DayKeys: string[] = [];
+        for (let i = 13; i >= 0; i--) {
+          const d = new Date(now);
+          d.setDate(d.getDate() - i);
+          d.setHours(0, 0, 0, 0);
+          last14DayKeys.push(d.toISOString().slice(0, 10));
+        }
         const habitMatrix = habits.map((h) => {
           const meta = parseJsonObject<HabitMetadata>(h.metadata);
           const logSet = new Set(
@@ -56,16 +60,7 @@ export const Route = createFileRoute("/api/insights")({
               .filter((l) => l.date >= fourteenDaysAgo)
               .map((l) => new Date(l.date).toISOString().slice(0, 10)),
           );
-          const days: { date: string; done: boolean }[] = [];
-          for (let i = 13; i >= 0; i--) {
-            const d = new Date(now);
-            d.setDate(d.getDate() - i);
-            d.setHours(0, 0, 0, 0);
-            days.push({
-              date: d.toISOString().slice(0, 10),
-              done: logSet.has(d.toISOString().slice(0, 10)),
-            });
-          }
+          const days = last14DayKeys.map((date) => ({ date, done: logSet.has(date) }));
           return {
             id: h.id,
             title: h.title,
@@ -176,7 +171,7 @@ export const Route = createFileRoute("/api/insights")({
           projectHealth,
           reviewCount: reviews.length,
         });
-      },
+      }),
     },
   },
 });

@@ -10,6 +10,7 @@ import {
   useItems,
   useToggleHabit,
 } from "@/lib/hooks";
+import { toUtcDateInput } from "@/lib/dates";
 import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -326,7 +327,7 @@ function FocusTimerRunner() {
   useEffect(() => {
     if (focusTimer.hydrated) return;
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = toUtcDateInput(new Date());
       const stored = localStorage.getItem(`lifeos-focus-${today}`);
       const parsed = stored ? JSON.parse(stored) : {};
       const soundPref = localStorage.getItem("lifeos-focus-sound");
@@ -362,7 +363,7 @@ function FocusTimerRunner() {
         const newMinutes = cur.todayMinutes + elapsedMins;
         setFocusTimer({ completedSessions: newSessions, todayMinutes: newMinutes });
         try {
-          const today = new Date().toISOString().slice(0, 10);
+          const today = toUtcDateInput(new Date());
           localStorage.setItem(
             `lifeos-focus-${today}`,
             JSON.stringify({ sessions: newSessions, minutes: newMinutes }),
@@ -414,7 +415,6 @@ function ViewSwitcher({ view }: { view: string }) {
   if (view === "all") return <AllItemsView />;
   if (view === "settings") return <SettingsView />;
   if (DOMAIN_KEYS.has(view)) return <DomainView domainKey={view} />;
-  if (LEGACY_DOMAIN_REMAP[view]) return <DomainView domainKey={LEGACY_DOMAIN_REMAP[view]} />;
   return <DashboardView />;
 }
 

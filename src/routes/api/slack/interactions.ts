@@ -3,14 +3,14 @@ import type { Prisma } from "@prisma/client";
 import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
 import { db } from "@/lib/db";
-import { getDayBoundsInTimezone, getEffectiveTimezone } from "@/lib/ai/timezone";
+import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import {
   createPendingAction,
   PendingActionConflictError,
   PendingActionNotFoundError,
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
-import { loadStoredPrefs } from "@/lib/services/preferences";
+import { resolveUserTimezone } from "@/lib/services/preferences";
 import { buildProposalCardBlocks } from "@/lib/slack/blocks";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
@@ -80,6 +80,10 @@ export const Route = createFileRoute("/api/slack/interactions")({
         const messageTs = typeof message.ts === "string" ? message.ts : "";
         const threadTs = typeof message.thread_ts === "string" ? message.thread_ts : messageTs;
         const actor = `slack:${String(slackUser.username || slackUserId || "user")}`;
+        const replyInThread = (text: string) =>
+          channelId && threadTs
+            ? postSlackMessage({ channel: channelId, threadTs, text })
+            : Promise.resolve(null);
 
         runInBackground(async () => {
           for (const act of actions) {
@@ -88,57 +92,27 @@ export const Route = createFileRoute("/api/slack/interactions")({
 
             const [prefix, arg] = actionId.split(":");
             try {
-              if (prefix === "hitl_approve" && arg) {
+              if ((prefix === "hitl_approve" || prefix === "hitl_reject") && arg) {
+                const decision = prefix === "hitl_approve" ? "approve" : "reject";
                 try {
                   const res = await resolvePendingAction(arg, {
-                    decision: "approve",
+                    decision,
                     resolvedBy: actor,
                   });
-                  if (channelId && threadTs) {
-                    const statusNote =
-                      res.action.status === "failed"
+                  const statusNote =
+                    decision === "reject"
+                      ? `❌ Đã bỏ qua đề xuất: *${res.action.summary}*`
+                      : res.action.status === "failed"
                         ? `⚠️ Đã duyệt nhưng thực thi lỗi: ${res.action.error || "unknown"}`
                         : `✅ Đã duyệt và thực thi: *${res.action.summary}*`;
-                    await postSlackMessage({ channel: channelId, threadTs, text: statusNote });
-                  }
+                  await replyInThread(statusNote);
                 } catch (err) {
-                  if (err instanceof PendingActionConflictError && channelId && threadTs) {
-                    await postSlackMessage({
-                      channel: channelId,
-                      threadTs,
-                      text: `ℹ️ Đề xuất này đã được xử lý trước đó (${err.currentStatus}).`,
-                    });
-                  } else if (err instanceof PendingActionNotFoundError && channelId && threadTs) {
-                    await postSlackMessage({
-                      channel: channelId,
-                      threadTs,
-                      text: "⚠️ Không tìm thấy đề xuất này.",
-                    });
-                  }
-                }
-                continue;
-              }
-
-              if (prefix === "hitl_reject" && arg) {
-                try {
-                  const res = await resolvePendingAction(arg, {
-                    decision: "reject",
-                    resolvedBy: actor,
-                  });
-                  if (channelId && threadTs) {
-                    await postSlackMessage({
-                      channel: channelId,
-                      threadTs,
-                      text: `❌ Đã bỏ qua đề xuất: *${res.action.summary}*`,
-                    });
-                  }
-                } catch (err) {
-                  if (err instanceof PendingActionConflictError && channelId && threadTs) {
-                    await postSlackMessage({
-                      channel: channelId,
-                      threadTs,
-                      text: `ℹ️ Đề xuất này đã được xử lý trước đó (${err.currentStatus}).`,
-                    });
+                  if (err instanceof PendingActionConflictError) {
+                    await replyInThread(
+                      `ℹ️ Đề xuất này đã được xử lý trước đó (${err.currentStatus}).`,
+                    );
+                  } else if (decision === "approve" && err instanceof PendingActionNotFoundError) {
+                    await replyInThread("⚠️ Không tìm thấy đề xuất này.");
                   }
                 }
                 continue;
@@ -149,13 +123,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
                   where: { id: arg },
                   data: { status: "done", completedAt: new Date() },
                 });
-                if (channelId && threadTs) {
-                  await postSlackMessage({
-                    channel: channelId,
-                    threadTs,
-                    text: `🎉 Tuyệt vời! Đã hoàn thành: *${item.title}*`,
-                  });
-                }
+                await replyInThread(`🎉 Tuyệt vời! Đã hoàn thành: *${item.title}*`);
                 continue;
               }
 
@@ -207,8 +175,7 @@ export const Route = createFileRoute("/api/slack/interactions")({
 
               if (prefix === "mood_set" && arg) {
                 const rating = Math.min(5, Math.max(1, Number(arg) || 3));
-                const prefs = await loadStoredPrefs();
-                const tz = getEffectiveTimezone(prefs.timezone);
+                const tz = await resolveUserTimezone();
                 const { start, end, dateKey } = getDayBoundsInTimezone(new Date(), tz);
 
                 const existingReview = await db.review.findFirst({
@@ -234,13 +201,9 @@ export const Route = createFileRoute("/api/slack/interactions")({
                   });
                 }
 
-                if (channelId && threadTs) {
-                  await postSlackMessage({
-                    channel: channelId,
-                    threadTs,
-                    text: `💜 Đã ghi nhận tâm trạng hôm nay: *${rating}/5*. Cảm ơn bạn đã check-in!`,
-                  });
-                }
+                await replyInThread(
+                  `💜 Đã ghi nhận tâm trạng hôm nay: *${rating}/5*. Cảm ơn bạn đã check-in!`,
+                );
                 continue;
               }
 
@@ -252,13 +215,9 @@ export const Route = createFileRoute("/api/slack/interactions")({
                   create: { category: "slip_pattern", key: "recent_slip_reason", value: label },
                 });
 
-                if (channelId && threadTs) {
-                  await postSlackMessage({
-                    channel: channelId,
-                    threadTs,
-                    text: `🌿 Cảm ơn bạn đã chia sẻ (*${label}*). Không sao hết nhé — nhắn cho mình nếu bạn muốn cắt nhỏ việc đó thành bước 15 phút hoặc dời sang ngày mai!`,
-                  });
-                }
+                await replyInThread(
+                  `🌿 Cảm ơn bạn đã chia sẻ (*${label}*). Không sao hết nhé — nhắn cho mình nếu bạn muốn cắt nhỏ việc đó thành bước 15 phút hoặc dời sang ngày mai!`,
+                );
               }
             } catch (err) {
               console.error("[slack/interactions] action failed:", actionId, err);

@@ -173,13 +173,3 @@ export function ItemCard({ item, onClick, compact, showProject, className }: Ite
     </motion.div>
   );
 }
-
-export function ItemCardList({ items, showProject }: { items: ItemDTO[]; showProject?: boolean }) {
-  return (
-    <div className="flex flex-col gap-2">
-      {items.map((item) => (
-        <ItemCard key={item.id} item={item} showProject={showProject} />
-      ))}
-    </div>
-  );
-}

@@ -10,11 +10,11 @@ import {
   buildItemTagsReplace,
   completedAtForStatus,
   findProject,
-  findTypedItem,
   ITEM_DETAIL_INCLUDE,
   normalizeTagNames,
   parseIsoDateInput,
   PROJECT_DETAIL_INCLUDE,
+  requireTypedItem,
   resolveCanonicalDomainId,
   serializeItem,
   serializeProject,
@@ -105,15 +105,12 @@ export function buildItemTools() {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "get") {
-          const item = await findTypedItem(args.type, {
+          const item = await requireTypedItem(args.type, {
             id: args.itemId,
             title: args.title,
             includeArchived: true,
             include: ITEM_DETAIL_INCLUDE,
           });
-          if (!item) {
-            throw new Error(`${args.type} item not found.`);
-          }
           return {
             action: "get",
             item: serializeItem(item),
@@ -169,14 +166,11 @@ export function buildItemTools() {
           };
         }
 
-        const existing = await findTypedItem(args.type, {
+        const existing = await requireTypedItem(args.type, {
           id: args.itemId,
           title: args.title,
           includeArchived: true,
         });
-        if (!existing) {
-          throw new Error(`${args.type} item not found.`);
-        }
 
         if (args.action === "complete" && !ITEM_TYPE_MAP[args.type]?.completable) {
           throw new Error(`${args.type} items are not completable`);

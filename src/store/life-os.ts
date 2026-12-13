@@ -1,30 +1,11 @@
 "use client";
 
 import { create } from "zustand";
-import type { ItemDTO } from "@/types/life-os";
+import type { CurrencyCode, ItemDTO } from "@/types/life-os";
 
 export type ItemEditorSeed = Partial<ItemDTO> & { tagNames?: string[] };
 
-export type ViewKey =
-  | "dashboard"
-  | "inbox"
-  | "calendar"
-  | "projects"
-  | "reviews"
-  | "all"
-  | "focus"
-  | "insights"
-  | "graph"
-  | "agenda"
-  | "sanctuary"
-  | "journal"
-  | "settings"
-  | "life"
-  | "work"
-  | "growth"
-  | "finance";
-
-export const VALID_VIEWS = new Set<ViewKey>([
+const VIEW_KEYS = [
   "dashboard",
   "inbox",
   "calendar",
@@ -42,7 +23,11 @@ export const VALID_VIEWS = new Set<ViewKey>([
   "work",
   "growth",
   "finance",
-]);
+] as const;
+
+export type ViewKey = (typeof VIEW_KEYS)[number];
+
+export const VALID_VIEWS = new Set<ViewKey>(VIEW_KEYS);
 
 export type FocusMode = "focus" | "short" | "long" | "custom";
 
@@ -86,7 +71,7 @@ interface LifeOSState {
   highlightActionId: string | null;
   agendaDate: string | null;
   financeMonth: string | null;
-  currency: "VND" | "USD";
+  currency: CurrencyCode;
   timezone: string;
   focusTimer: FocusTimerState;
 
@@ -101,14 +86,12 @@ interface LifeOSState {
   setAiDrawerOpen: (v: boolean) => void;
   openAiDrawerWithPrompt: (prompt: string) => void;
   clearAiDrawerPrefill: () => void;
-  toggleAiDrawer: () => void;
   toggleLayer: (id: string) => void;
   setCalendarLayerMode: (m: "type" | "domain") => void;
   openJournalEditor: (id: string | null) => void;
   setHighlightActionId: (id: string | null) => void;
-  setAgendaDate: (d: string | null) => void;
   setFinanceMonth: (m: string | null) => void;
-  setCurrency: (c: "VND" | "USD") => void;
+  setCurrency: (c: CurrencyCode) => void;
   setTimezone: (tz: string) => void;
   syncFromUrl: (
     patch: Partial<
@@ -180,11 +163,6 @@ export const useLifeOS = create<LifeOSState>((set) => ({
     set((s) => ({ aiDrawerOpen: v, aiDrawerPrefill: v ? s.aiDrawerPrefill : null })),
   openAiDrawerWithPrompt: (prompt) => set({ aiDrawerOpen: true, aiDrawerPrefill: prompt }),
   clearAiDrawerPrefill: () => set({ aiDrawerPrefill: null }),
-  toggleAiDrawer: () =>
-    set((s) => ({
-      aiDrawerOpen: !s.aiDrawerOpen,
-      aiDrawerPrefill: s.aiDrawerOpen ? null : s.aiDrawerPrefill,
-    })),
   toggleLayer: (id) =>
     set((s) => ({
       calendarLayers: s.calendarLayers.includes(id)
@@ -194,7 +172,6 @@ export const useLifeOS = create<LifeOSState>((set) => ({
   setCalendarLayerMode: (m) => set({ calendarLayerMode: m, calendarLayers: [] }),
   openJournalEditor: (id) => set({ view: "journal", journalEditId: id, itemDetailId: null }),
   setHighlightActionId: (id) => set({ highlightActionId: id }),
-  setAgendaDate: (d) => set({ agendaDate: d }),
   setFinanceMonth: (m) => set({ financeMonth: m }),
   setCurrency: (c) => set({ currency: c }),
   setTimezone: (tz) => set({ timezone: tz }),

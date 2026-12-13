@@ -22,8 +22,6 @@ import { motion, AnimatePresence } from "framer-motion";
 const ACTION_TYPE_LABELS: Record<string, { label: string; color: string; icon: string }> = {
   decompose_goal: { label: "Goal Breakdown", color: "#a78bfa", icon: "GitBranch" },
   time_block: { label: "Time Blocks", color: "#06b6d4", icon: "Clock" },
-  reschedule: { label: "Dời việc", color: "#52525b", icon: "CalendarClock" },
-  reflow_slipped: { label: "Dời việc", color: "#52525b", icon: "RefreshCw" },
   budget_update: { label: "Budget Update", color: "#10b981", icon: "PieChart" },
   batch_create: { label: "Create Tasks", color: "#10b981", icon: "ListChecks" },
 };

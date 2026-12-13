@@ -4,7 +4,7 @@ import { useInsights, downloadCSV, useRunScheduler, type CsvExportType } from "@
 import { notify } from "@/lib/toast";
 import { useLifeOS } from "@/store/life-os";
 import { Icon } from "../icon";
-import { PageHeader, SectionCard, EmptyState } from "../layout";
+import { PageHeader, SectionCard } from "../layout";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,18 @@ import {
 import { fmtDate, smartDate } from "@/lib/dates";
 import { formatCurrency } from "@/lib/currency";
 import { motion } from "framer-motion";
+
+const CHART_TOOLTIP_PROPS = {
+  contentStyle: {
+    background: "var(--popover)",
+    border: "1px solid var(--border)",
+    borderRadius: 12,
+    fontSize: 12,
+    color: "var(--foreground)",
+  },
+  labelStyle: { color: "var(--muted-foreground)" },
+  itemStyle: { color: "var(--foreground)" },
+};
 
 const CSV_EXPORTS: ReadonlyArray<{ type: CsvExportType; label: string }> = [
   { type: "finance", label: "Finances" },
@@ -180,17 +192,7 @@ export function InsightsView() {
                   axisLine={false}
                   width={28}
                 />
-                <Tooltip
-                  contentStyle={{
-                    background: "var(--popover)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 12,
-                    fontSize: 12,
-                    color: "var(--foreground)",
-                  }}
-                  labelStyle={{ color: "var(--muted-foreground)" }}
-                  itemStyle={{ color: "var(--foreground)" }}
-                />
+                <Tooltip {...CHART_TOOLTIP_PROPS} />
                 <Line
                   type="monotone"
                   dataKey="mood"

@@ -1,19 +1,21 @@
 import type { Prisma } from "@prisma/client";
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
-import { ok, bad, getSearchParams, parseBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { ok, bad, getSearchParams, parseValidatedBody } from "@/lib/api";
+import { withApiAuth } from "@/lib/api-auth";
 import { createFinanceTransactionSchema } from "@/lib/validators";
-import { getMonthRange, resolveUserTimezone, serializeTransaction } from "@/lib/services/finance";
+import {
+  FINANCE_TX_ACCOUNT_INCLUDE,
+  getMonthRange,
+  resolveUserTimezone,
+  serializeTransaction,
+} from "@/lib/services/finance";
 
 export const Route = createFileRoute("/api/finance/transactions/")({
   server: {
     handlers: {
       // GET /api/finance/transactions?month=YYYY-MM
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request, auth }) => {
         const monthParam = getSearchParams(request).get("month");
         const where: Prisma.FinanceTransactionWhereInput = {};
         if (monthParam) {
@@ -28,23 +30,21 @@ export const Route = createFileRoute("/api/finance/transactions/")({
           where,
           orderBy: { occurredAt: "desc" },
           take: 500,
-          include: {
-            account: { select: { id: true, name: true, type: true, currency: true } },
-          },
+          include: FINANCE_TX_ACCOUNT_INCLUDE,
         });
 
         return ok({ transactions: transactions.map(serializeTransaction) });
-      },
+      }),
 
       // POST /api/finance/transactions
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
-        const body = await parseBody(request);
-        const parsed = createFinanceTransactionSchema.safeParse(body);
+      POST: withApiAuth(async ({ request }) => {
+        const parsed = await parseValidatedBody(
+          request,
+          createFinanceTransactionSchema,
+          "Invalid transaction payload",
+        );
         if (!parsed.success) {
-          return bad(parsed.error.issues[0]?.message || "Invalid transaction payload", 400);
+          return bad(parsed.error, 400);
         }
 
         const { occurredAt: rawOccurredAt, accountId, projectId, ...rest } = parsed.data;
@@ -77,13 +77,11 @@ export const Route = createFileRoute("/api/finance/transactions/")({
             accountId: normalizedAccountId,
             projectId: normalizedProjectId,
           },
-          include: {
-            account: { select: { id: true, name: true, type: true, currency: true } },
-          },
+          include: FINANCE_TX_ACCOUNT_INCLUDE,
         });
 
         return ok({ transaction: serializeTransaction(transaction) });
-      },
+      }),
     },
   },
 });

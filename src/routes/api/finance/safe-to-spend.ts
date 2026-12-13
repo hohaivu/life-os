@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ok, bad, getSearchParams } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 import { loadSafeToSpend } from "@/lib/services/finance-safe-to-spend";
 
@@ -8,10 +8,7 @@ export const Route = createFileRoute("/api/finance/safe-to-spend")({
   server: {
     handlers: {
       // GET /api/finance/safe-to-spend?purchase=<positive number>
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async ({ request, auth }) => {
         const purchaseParam = getSearchParams(request).get("purchase");
         let purchaseAmount: number | undefined;
         if (purchaseParam !== null) {
@@ -33,7 +30,7 @@ export const Route = createFileRoute("/api/finance/safe-to-spend")({
           purchaseAmount,
         });
         return ok(result);
-      },
+      }),
     },
   },
 });

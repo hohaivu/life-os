@@ -40,6 +40,29 @@ export interface SchedulerResult {
   };
 }
 
+async function advanceRecurringItems<T extends { id: string; title: string; dueDate: Date | null }>(
+  prisma: PrismaClient,
+  items: T[],
+  now: Date,
+  getRawRule: (item: T) => string | null | undefined,
+): Promise<string[]> {
+  const details: string[] = [];
+  for (const item of items) {
+    const rule = normalizeRecurrenceRule(getRawRule(item));
+    if (!rule) continue;
+
+    const oldDue = item.dueDate ? new Date(item.dueDate) : now;
+    const nextDue = advanceRecurringDate(oldDue, rule, now);
+
+    await prisma.item.update({
+      where: { id: item.id },
+      data: { dueDate: nextDue },
+    });
+    details.push(`${item.title} → ${nextDue.toISOString().slice(0, 10)}`);
+  }
+  return details;
+}
+
 export async function runScheduler(
   prisma: PrismaClient = db,
   now: Date = new Date(),
@@ -56,23 +79,10 @@ export async function runScheduler(
     },
   });
 
-  const financeDetails: string[] = [];
-  for (const f of recurringFinances) {
+  const financeDetails = await advanceRecurringItems(prisma, recurringFinances, now, (f) => {
     const meta = parseJsonObject(f.metadata) ?? {};
-    const rule = normalizeRecurrenceRule(
-      f.recurrenceRule ?? (typeof meta.recurring === "string" ? meta.recurring : null),
-    );
-    if (!rule) continue;
-
-    const oldDue = f.dueDate ? new Date(f.dueDate) : now;
-    const nextDue = advanceRecurringDate(oldDue, rule, now);
-
-    await prisma.item.update({
-      where: { id: f.id },
-      data: { dueDate: nextDue },
-    });
-    financeDetails.push(`${f.title} → ${nextDue.toISOString().slice(0, 10)}`);
-  }
+    return f.recurrenceRule ?? (typeof meta.recurring === "string" ? meta.recurring : null);
+  });
   if (financeDetails.length) {
     results.push({ type: "finance", created: financeDetails.length, details: financeDetails });
   }
@@ -87,20 +97,12 @@ export async function runScheduler(
     },
   });
 
-  const taskDetails: string[] = [];
-  for (const t of recurringTasks) {
-    const rule = normalizeRecurrenceRule(t.recurrenceRule);
-    if (!rule) continue;
-
-    const oldDue = t.dueDate ? new Date(t.dueDate) : now;
-    const nextDue = advanceRecurringDate(oldDue, rule, now);
-
-    await prisma.item.update({
-      where: { id: t.id },
-      data: { dueDate: nextDue },
-    });
-    taskDetails.push(`${t.title} → ${nextDue.toISOString().slice(0, 10)}`);
-  }
+  const taskDetails = await advanceRecurringItems(
+    prisma,
+    recurringTasks,
+    now,
+    (t) => t.recurrenceRule,
+  );
   if (taskDetails.length) {
     results.push({ type: "task", created: taskDetails.length, details: taskDetails });
   }

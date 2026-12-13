@@ -1,17 +1,19 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
+import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { normalizeFinanceCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
+  buildItemTextSearchOr,
   DOMAIN_ONLY_INCLUDE,
   DOMAIN_PROJECT_INCLUDE,
   requireCanonicalDomainId,
   toggleHabitLogForDayKey,
-  toIsoOrNull,
 } from "@/lib/services/life";
+import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
@@ -45,6 +47,29 @@ export interface BuildManagerToolsOptions {
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
   const { source, channelRef, createdProposals, defaultCurrency, timezone } = opts;
+
+  async function recordProposal<T extends Record<string, unknown> = Record<string, never>>(
+    actionType: string,
+    summary: string,
+    payload: PendingActionPayload,
+    extra?: T,
+  ) {
+    const proposal = await createPendingAction({
+      source,
+      channelRef,
+      actionType,
+      summary,
+      payload,
+    });
+    createdProposals.push(proposal);
+    return {
+      pendingActionId: proposal.id,
+      status: proposal.status,
+      actionType: proposal.actionType,
+      summary: proposal.summary,
+      ...extra,
+    };
+  }
 
   return {
     getTodayContext: tool({
@@ -252,11 +277,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         if (domainKey !== undefined) {
           where.domainId = await requireCanonicalDomainId(domainKey);
         }
-        if (query?.trim()) {
-          where.OR = [
-            { title: { contains: query.trim(), mode: "insensitive" } },
-            { content: { contains: query.trim(), mode: "insensitive" } },
-          ];
+        const searchOr = buildItemTextSearchOr(query);
+        if (searchOr) {
+          where.OR = searchOr;
         }
 
         const [items, projects] = await Promise.all([
@@ -502,27 +525,18 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       }),
       execute: async (args) => {
         await requireCanonicalDomainId(args.domainKey);
-        const proposal = await createPendingAction({
-          source,
-          channelRef,
-          actionType: "decompose_goal",
-          summary: args.summary,
-          payload: {
+        return recordProposal(
+          "decompose_goal",
+          args.summary,
+          {
             goalTitle: args.goalTitle,
             description: args.description,
             domainKey: args.domainKey,
             targetDate: args.targetDate,
             tasks: args.tasks,
           },
-        });
-        createdProposals.push(proposal);
-        return {
-          pendingActionId: proposal.id,
-          status: proposal.status,
-          actionType: proposal.actionType,
-          summary: proposal.summary,
-          taskCount: args.tasks.length,
-        };
+          { taskCount: args.tasks.length },
+        );
       },
     }),
 
@@ -556,24 +570,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         for (const domainKey of suppliedDomainKeys) {
           await requireCanonicalDomainId(domainKey);
         }
-        const proposal = await createPendingAction({
-          source,
-          channelRef,
-          actionType: "time_block",
-          summary: args.summary,
-          payload: {
-            date: args.date,
-            blocks: args.blocks,
-          },
-        });
-        createdProposals.push(proposal);
-        return {
-          pendingActionId: proposal.id,
-          status: proposal.status,
-          actionType: proposal.actionType,
-          summary: proposal.summary,
-          blockCount: args.blocks.length,
-        };
+        return recordProposal(
+          "time_block",
+          args.summary,
+          { date: args.date, blocks: args.blocks },
+          { blockCount: args.blocks.length },
+        );
       },
     }),
 
@@ -620,24 +622,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           };
         });
 
-        const proposal = await createPendingAction({
-          source,
-          channelRef,
-          actionType: "reschedule",
-          summary: args.summary,
-          payload: {
-            slipReason: args.slipReason,
-            updates: annotatedUpdates,
-          },
-        });
-        createdProposals.push(proposal);
-        return {
-          pendingActionId: proposal.id,
-          status: proposal.status,
-          actionType: proposal.actionType,
-          summary: proposal.summary,
-          rescheduleCount: annotatedUpdates.length,
-        };
+        return recordProposal(
+          "reschedule",
+          args.summary,
+          { slipReason: args.slipReason, updates: annotatedUpdates },
+          { rescheduleCount: annotatedUpdates.length },
+        );
       },
     }),
 
@@ -651,27 +641,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         limitAmount: z.number().nonnegative(),
         currency: FINANCE_CURRENCY_ENUM.optional(),
       }),
-      execute: async (args) => {
-        const proposal = await createPendingAction({
-          source,
-          channelRef,
-          actionType: "budget_update",
-          summary: args.summary,
-          payload: {
-            month: args.month,
-            category: args.category,
-            limitAmount: args.limitAmount,
-            currency: args.currency ?? defaultCurrency,
-          },
-        });
-        createdProposals.push(proposal);
-        return {
-          pendingActionId: proposal.id,
-          status: proposal.status,
-          actionType: proposal.actionType,
-          summary: proposal.summary,
-        };
-      },
+      execute: async (args) =>
+        recordProposal("budget_update", args.summary, {
+          month: args.month,
+          category: args.category,
+          limitAmount: args.limitAmount,
+          currency: args.currency ?? defaultCurrency,
+        }),
     }),
   };
 }

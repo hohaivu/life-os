@@ -31,7 +31,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
-import { fmtDate } from "@/lib/dates";
+import { fmtDate, toUtcDateInput } from "@/lib/dates";
 import { getErrorMessage, parseJsonObject } from "@/lib/api";
 import { backupPayloadSchema } from "@/lib/backup-schema";
 import type { UpdatePreferencesInput } from "@/lib/validators";
@@ -119,7 +119,6 @@ export function SettingsView() {
   // QR login from settings
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
   const [qrLoginUrl, setQrLoginUrl] = useState("");
-  const [qrLoginToken, setQrLoginToken] = useState("");
   const [qrLoading, setQrLoading] = useState(false);
 
   const { data: slackStatus } = useSlackStatus();
@@ -267,7 +266,6 @@ export function SettingsView() {
         color: { dark: "#0f172a", light: "#ffffff" },
       });
       setQrLoginUrl(qr);
-      setQrLoginToken(data.token);
       setQrDialogOpen(true);
       pollQrStatus(data.token);
     } catch {
@@ -773,59 +771,44 @@ export function SettingsView() {
             {slackStatus && (
               <div className="mt-3 space-y-2 border-t border-border/40 pt-3">
                 <div className="flex flex-wrap gap-2 text-[11px]">
-                  <span
-                    className={`rounded-md px-2 py-0.5 ${slackStatus.hasBotToken ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}
-                  >
-                    Bot Token: {slackStatus.hasBotToken ? "OK" : "Missing"}
-                  </span>
-                  <span
-                    className={`rounded-md px-2 py-0.5 ${slackStatus.hasSigningSecret ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}
-                  >
-                    Signing Secret: {slackStatus.hasSigningSecret ? "OK" : "Missing"}
-                  </span>
-                  <span
-                    className={`rounded-md px-2 py-0.5 ${slackStatus.hasAllowedUser ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}
-                  >
-                    Allowed User: {slackStatus.hasAllowedUser ? "OK" : "Missing"}
-                  </span>
+                  {[
+                    { label: "Bot Token", ok: slackStatus.hasBotToken },
+                    { label: "Signing Secret", ok: slackStatus.hasSigningSecret },
+                    { label: "Allowed User", ok: slackStatus.hasAllowedUser },
+                  ].map(({ label, ok }) => (
+                    <span
+                      key={label}
+                      className={`rounded-md px-2 py-0.5 ${ok ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground"}`}
+                    >
+                      {label}: {ok ? "OK" : "Missing"}
+                    </span>
+                  ))}
                 </div>
 
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]">
-                    <span className="truncate font-mono text-muted-foreground">
-                      {slackStatus.eventsUrl || "/api/slack/events"}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-2 text-[10px]"
-                      onClick={() =>
-                        copyText(slackStatus.eventsUrl || "/api/slack/events", "Events URL")
-                      }
+                  {[
+                    { url: slackStatus.eventsUrl || "/api/slack/events", label: "Events URL" },
+                    {
+                      url: slackStatus.interactionsUrl || "/api/slack/interactions",
+                      label: "Interactions URL",
+                    },
+                  ].map(({ url, label }) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]"
                     >
-                      Copy
-                    </Button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px]">
-                    <span className="truncate font-mono text-muted-foreground">
-                      {slackStatus.interactionsUrl || "/api/slack/interactions"}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-2 text-[10px]"
-                      onClick={() =>
-                        copyText(
-                          slackStatus.interactionsUrl || "/api/slack/interactions",
-                          "Interactions URL",
-                        )
-                      }
-                    >
-                      Copy
-                    </Button>
-                  </div>
+                      <span className="truncate font-mono text-muted-foreground">{url}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[10px]"
+                        onClick={() => copyText(url, label)}
+                      >
+                        Copy
+                      </Button>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -985,7 +968,7 @@ export function SettingsView() {
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
-              a.download = `lifeos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.download = `lifeos-backup-${toUtcDateInput(new Date())}.json`;
               a.click();
               URL.revokeObjectURL(url);
               notify.success("Backup downloaded");

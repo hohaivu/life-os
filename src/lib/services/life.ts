@@ -1,9 +1,8 @@
 import type { Prisma } from "@prisma/client";
-import { parseItemMetadata, parseJsonObject } from "@/lib/api";
-import { toIsoOrNull } from "@/lib/dates";
+import { mergeDefinedMetadata, parseItemMetadata } from "@/lib/api";
+import { parseDateOrNull, toIsoOrNull } from "@/lib/dates";
 import {
   dateKeyToStoredDate,
-  formatDateKeyInTimezone,
   getEffectiveTimezone,
   getLocalAnchorUtcDate,
   toStoredDateKey,
@@ -12,8 +11,19 @@ export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/l
 import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
 import { db } from "@/lib/db";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
+import { getPrefsTimezone, loadStoredPrefs } from "@/lib/services/preferences";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import type { ItemMetadata } from "@/types/life-os";
+
+export const ITEM_REST_DOMAIN_PROJECT_INCLUDE = {
+  domain: true,
+  project: { select: { id: true, name: true, color: true } },
+} as const;
+
+export const ITEM_REST_INCLUDE = {
+  ...ITEM_REST_DOMAIN_PROJECT_INCLUDE,
+  tags: { include: { tag: true } },
+} as const;
 
 export const DOMAIN_ONLY_INCLUDE = {
   domain: { select: { key: true, name: true } },
@@ -90,22 +100,17 @@ export interface LifeProjectLike {
   _count?: { items?: number } | null;
 }
 
-export { toIsoOrNull };
-
 function toTimestampMs(value: Date | string | null | undefined): number {
-  if (!value) return 0;
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+  return parseDateOrNull(value)?.getTime() ?? 0;
 }
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
-  const result: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(obj)) {
-    if (value !== undefined) {
-      result[key] = value;
-    }
-  }
-  return result as Partial<T>;
+export function buildItemTextSearchOr(query?: string): Prisma.ItemWhereInput[] | undefined {
+  const q = query?.trim();
+  if (!q) return undefined;
+  return [
+    { title: { contains: q, mode: "insensitive" } },
+    { content: { contains: q, mode: "insensitive" } },
+  ];
 }
 
 /**
@@ -222,11 +227,8 @@ export function completedAtForStatus(
   if (next === undefined || next === "archived") return undefined;
   if (next === "done") {
     if (existing.status === "done" && existing.completedAt) {
-      const parsed =
-        existing.completedAt instanceof Date
-          ? existing.completedAt
-          : new Date(existing.completedAt);
-      if (!Number.isNaN(parsed.getTime())) return parsed;
+      const parsed = parseDateOrNull(existing.completedAt);
+      if (parsed) return parsed;
     }
     return new Date();
   }
@@ -274,7 +276,7 @@ export function buildItemTagsReplace(tags: string[] | undefined):
  * Look up an Item of a specific type by ID or exact case-insensitive title.
  * Throws if multiple items share the same normalized title.
  */
-export async function findTypedItem(
+async function findTypedItem(
   type: string,
   opts: {
     id?: string;
@@ -323,16 +325,30 @@ export async function findTypedItem(
   return null;
 }
 
+export async function requireTypedItem(
+  type: string,
+  opts: {
+    id?: string;
+    title?: string;
+    includeArchived?: boolean;
+    include?: Prisma.ItemInclude;
+  },
+  notFoundMessage = `${type} item not found.`,
+): Promise<LifeItemLike> {
+  const item = await findTypedItem(type, opts);
+  if (!item) {
+    throw new Error(notFoundMessage);
+  }
+  return item;
+}
+
 export async function archiveTypedItem(
   type: string,
   id?: string,
   title?: string,
   beforeArchive?: () => void,
 ) {
-  const existing = await findTypedItem(type, { id, title });
-  if (!existing) {
-    throw new Error(`${type} item not found.`);
-  }
+  const existing = await requireTypedItem(type, { id, title });
   beforeArchive?.();
   await db.item.update({
     where: { id: existing.id },
@@ -396,35 +412,29 @@ export function buildHabitMetadata(opts: {
   unit?: string;
   existing?: ItemMetadata | null;
 }): ItemMetadata {
-  const base: ItemMetadata = { ...opts.existing };
   const isCreate = !opts.existing;
-  const updates = stripUndefined({
+  return mergeDefinedMetadata(opts.existing, {
     cadence: opts.cadence ?? (isCreate ? "daily" : undefined),
     target: opts.target ?? (isCreate ? 1 : undefined),
     unit: opts.unit,
   });
-  return { ...base, ...updates };
 }
 
 export function buildJournalMetadata(opts: {
   mood?: number;
   existing?: ItemMetadata | null;
 }): ItemMetadata {
-  const base: ItemMetadata = { ...opts.existing };
-  const updates = stripUndefined({ mood: opts.mood });
-  return { ...base, ...updates };
+  return mergeDefinedMetadata(opts.existing, { mood: opts.mood });
 }
 
 export function buildSymptomMetadata(opts: {
   severity?: number;
   existing?: ItemMetadata | null;
 }): ItemMetadata {
-  const base: ItemMetadata = { ...opts.existing };
   const isCreate = !opts.existing;
-  const updates = stripUndefined({
+  return mergeDefinedMetadata(opts.existing, {
     severity: opts.severity ?? (isCreate ? 1 : undefined),
   });
-  return { ...base, ...updates };
 }
 
 export function buildContactMetadata(opts: {
@@ -433,19 +443,17 @@ export function buildContactMetadata(opts: {
   lastContact?: string;
   existing?: ItemMetadata | null;
 }): ItemMetadata {
-  const base: ItemMetadata = { ...opts.existing };
-  const updates = stripUndefined({
+  return mergeDefinedMetadata(opts.existing, {
     relationship: opts.relationship,
     birthday: opts.birthday,
     lastContact: opts.lastContact,
   });
-  return { ...base, ...updates };
 }
 
 /**
  * Compute follow-up cadence and overdue status for a Contact matching the Reconnect widget.
  */
-export function computeContactFollowUp(
+function computeContactFollowUp(
   meta: ItemMetadata | null,
   now: Date = new Date(),
 ): {
@@ -458,8 +466,7 @@ export function computeContactFollowUp(
   const cadenceDays = RELATIONSHIP_CADENCE_DAYS[rel] ?? DEFAULT_CONTACT_CADENCE_DAYS;
 
   const rawLast = typeof meta?.lastContact === "string" ? meta.lastContact : null;
-  const parsedLast = rawLast ? new Date(rawLast) : null;
-  const validLast = parsedLast && !Number.isNaN(parsedLast.getTime()) ? parsedLast : null;
+  const validLast = parseDateOrNull(rawLast);
   const daysSince = validLast ? Math.floor((now.getTime() - validLast.getTime()) / 86400_000) : 999;
 
   return {
@@ -689,25 +696,7 @@ export function getEffectiveTimestampMs(item: {
  */
 export async function loadUserTimezone(userId?: string): Promise<string> {
   try {
-    let targetUserId = userId && userId !== "api-token" ? userId : undefined;
-    if (!targetUserId) {
-      const primaryUser = await db.user.findFirst({
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      });
-      targetUserId = primaryUser?.id;
-    }
-
-    const setting = targetUserId
-      ? await db.setting.findUnique({ where: { id: `prefs-${targetUserId}` } })
-      : null;
-
-    const parsed = parseJsonObject<{ timezone?: unknown }>(setting?.value);
-    if (parsed) {
-      return getEffectiveTimezone(
-        typeof parsed.timezone === "string" ? parsed.timezone : undefined,
-      );
-    }
+    return getPrefsTimezone(await loadStoredPrefs(userId));
   } catch {
     // Fall back to default effective timezone when preferences are unavailable
   }

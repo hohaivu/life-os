@@ -2,14 +2,7 @@
 
 import { useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  useProjects,
-  useProject,
-  useCreateProject,
-  useDeleteProject,
-  useUpdateItem,
-  useDomains,
-} from "@/lib/hooks";
+import { useProjects, useProject, useCreateProject, useUpdateItem, useDomains } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
@@ -33,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DOMAINS, ITEM_TYPE_MAP } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
 import { notify } from "@/lib/toast";
@@ -202,7 +194,6 @@ export function ProjectsView() {
 function ProjectDetail({ id }: { id: string }) {
   const { setView, openItemDetail, openItemEditor, currency } = useLifeOS();
   const { data, isLoading } = useProject(id);
-  const del = useDeleteProject();
   const updateItem = useUpdateItem();
 
   if (isLoading || !data) {
@@ -442,14 +433,15 @@ function CreateProjectDialog({
   const create = useCreateProject();
   const { data: domData } = useDomains();
   const domains = domData?.domains || [];
-  const [form, setForm] = useState({
+  const initialForm = {
     name: "",
     description: "",
     color: COLORS[0],
     icon: ICONS[0],
     domainId: "",
     targetDate: "",
-  });
+  };
+  const [form, setForm] = useState(initialForm);
 
   async function save() {
     if (!form.name.trim()) {
@@ -465,14 +457,7 @@ function CreateProjectDialog({
       targetDate: form.targetDate ? new Date(form.targetDate).toISOString() : null,
     });
     notify.success("Project created");
-    setForm({
-      name: "",
-      description: "",
-      color: COLORS[0],
-      icon: ICONS[0],
-      domainId: "",
-      targetDate: "",
-    });
+    setForm(initialForm);
     onOpenChange(false);
   }
 

@@ -1,10 +1,45 @@
 import { Prisma } from "@prisma/client";
 import type {
+  BackupJsonValue,
   BackupPayloadInput,
   BackupV1PayloadInput,
   BackupV2PayloadInput,
 } from "@/lib/backup-schema";
-import type { BackupJsonValue } from "@/lib/backup-schema";
+
+export const CORE_DATA_DELETE_ORDER = [
+  "habitLog",
+  "reminder",
+  "reviewItem",
+  "review",
+  "link",
+  "tagOnItem",
+  "tag",
+  "item",
+  "project",
+  "domain",
+] as const;
+
+export const EXTENDED_DATA_DELETE_ORDER = [
+  "financeTransaction",
+  "financeAccount",
+  "financeBudget",
+  "userMemory",
+  "pendingAction",
+  "agentMessage",
+] as const;
+
+type DeletableModel =
+  | (typeof CORE_DATA_DELETE_ORDER)[number]
+  | (typeof EXTENDED_DATA_DELETE_ORDER)[number];
+
+type BackupModelDeleteClient = Record<
+  DeletableModel,
+  { deleteMany: () => Prisma.PrismaPromise<Prisma.BatchPayload> }
+>;
+
+export function deleteModelRows(client: BackupModelDeleteClient, model: DeletableModel) {
+  return client[model].deleteMany();
+}
 
 export class BackupRestoreConflictError extends Error {
   constructor(message: string) {
@@ -167,17 +202,45 @@ function toFinanceAccountUpdateData(
   };
 }
 
-async function applyParentSync<T extends { id: string }>(
-  plan: ParentSyncPlan<T>,
+interface PreservedChildCheck {
+  when?: boolean;
+  hasRef: (removedIds: string[]) => Promise<unknown>;
+  message: string;
+}
+
+async function planAndValidateParentSync<T extends { id: string }>(
+  shouldSync: boolean,
+  incoming: T[] | undefined,
+  fetchExistingIds: () => Promise<Array<{ id: string }>>,
+  sectionName: string,
+  conflictChecks: PreservedChildCheck[],
+): Promise<ParentSyncPlan<T> | null> {
+  if (!shouldSync || incoming === undefined) return null;
+  const plan = planParentSync(incoming, await fetchExistingIds(), sectionName);
+  if (plan.removedIds.length > 0) {
+    for (const check of conflictChecks) {
+      if ((check.when ?? true) && (await check.hasRef(plan.removedIds))) {
+        throw new BackupRestoreConflictError(check.message);
+      }
+    }
+  }
+  return plan;
+}
+
+async function restoreParentRows<T extends { id: string }>(
+  plan: ParentSyncPlan<T> | null,
+  rows: T[] | undefined,
   updateRow: (row: T) => Promise<unknown>,
-  createRows: (rows: T[]) => Promise<unknown>,
+  createRows: (data: T[]) => Promise<unknown>,
 ): Promise<void> {
+  if (!plan) {
+    await createIfNonEmpty(rows, createRows);
+    return;
+  }
   for (const row of plan.retained) {
     await updateRow(row);
   }
-  if (plan.created.length > 0) {
-    await createRows(plan.created);
-  }
+  await createIfNonEmpty(plan.created, createRows);
 }
 
 async function deleteRemovedIds(
@@ -203,16 +266,9 @@ async function restoreV1Backup(
   body: BackupV1PayloadInput,
 ): Promise<void> {
   // v1 compatibility: always clear core + cascade tables and never touch Finance*, UserMemory, PendingAction, AgentMessage
-  await tx.habitLog.deleteMany();
-  await tx.reminder.deleteMany();
-  await tx.reviewItem.deleteMany();
-  await tx.review.deleteMany();
-  await tx.link.deleteMany();
-  await tx.tagOnItem.deleteMany();
-  await tx.tag.deleteMany();
-  await tx.item.deleteMany();
-  await tx.project.deleteMany();
-  await tx.domain.deleteMany();
+  for (const model of CORE_DATA_DELETE_ORDER) {
+    await deleteModelRows(tx, model);
+  }
 
   await createIfNonEmpty(body.domains, (data) => tx.domain.createMany({ data }));
   await createIfNonEmpty(body.tags, (data) => tx.tag.createMany({ data }));
@@ -253,166 +309,128 @@ async function restoreV2Backup(
   const syncDomain = body.domains !== undefined && !wipeDomain;
 
   // Phase 1: Plan synced parents & validate all preserved-child conflicts before any mutation
-  let financeAccountPlan: ParentSyncPlan<V2FinanceAccount> | null = null;
-  if (syncFinanceAccount && body.financeAccounts !== undefined) {
-    financeAccountPlan = planParentSync(
-      body.financeAccounts,
-      await tx.financeAccount.findMany({ select: { id: true } }),
-      "financeAccounts",
-    );
-    if (financeAccountPlan.removedIds.length > 0) {
-      const ref = await tx.financeTransaction.findFirst({
-        where: { accountId: { in: financeAccountPlan.removedIds } },
-        select: { id: true },
-      });
-      if (ref) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove finance accounts referenced by preserved finance transactions",
-        );
-      }
-    }
-  }
+  const financeAccountPlan = await planAndValidateParentSync(
+    syncFinanceAccount,
+    body.financeAccounts,
+    () => tx.financeAccount.findMany({ select: { id: true } }),
+    "financeAccounts",
+    [
+      {
+        hasRef: (ids) =>
+          tx.financeTransaction.findFirst({
+            where: { accountId: { in: ids } },
+            select: { id: true },
+          }),
+        message: "Cannot remove finance accounts referenced by preserved finance transactions",
+      },
+    ],
+  );
 
-  let tagPlan: ParentSyncPlan<V2Tag> | null = null;
-  if (syncTag && body.tags !== undefined) {
-    tagPlan = planParentSync(body.tags, await tx.tag.findMany({ select: { id: true } }), "tags");
-    if (tagPlan.removedIds.length > 0) {
-      const ref = await tx.tagOnItem.findFirst({
-        where: { tagId: { in: tagPlan.removedIds } },
-        select: { itemId: true },
-      });
-      if (ref) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove tags referenced by preserved tagOnItems",
-        );
-      }
-    }
-  }
+  const tagPlan = await planAndValidateParentSync(
+    syncTag,
+    body.tags,
+    () => tx.tag.findMany({ select: { id: true } }),
+    "tags",
+    [
+      {
+        hasRef: (ids) =>
+          tx.tagOnItem.findFirst({ where: { tagId: { in: ids } }, select: { itemId: true } }),
+        message: "Cannot remove tags referenced by preserved tagOnItems",
+      },
+    ],
+  );
 
-  let reviewPlan: ParentSyncPlan<V2Review> | null = null;
-  if (syncReview && body.reviews !== undefined) {
-    reviewPlan = planParentSync(
-      body.reviews,
-      await tx.review.findMany({ select: { id: true } }),
-      "reviews",
-    );
-    if (reviewPlan.removedIds.length > 0) {
-      const ref = await tx.reviewItem.findFirst({
-        where: { reviewId: { in: reviewPlan.removedIds } },
-        select: { reviewId: true },
-      });
-      if (ref) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove reviews referenced by preserved reviewItems",
-        );
-      }
-    }
-  }
+  const reviewPlan = await planAndValidateParentSync(
+    syncReview,
+    body.reviews,
+    () => tx.review.findMany({ select: { id: true } }),
+    "reviews",
+    [
+      {
+        hasRef: (ids) =>
+          tx.reviewItem.findFirst({ where: { reviewId: { in: ids } }, select: { reviewId: true } }),
+        message: "Cannot remove reviews referenced by preserved reviewItems",
+      },
+    ],
+  );
 
-  let itemPlan: ParentSyncPlan<V2Item> | null = null;
-  if (syncItem && body.items !== undefined) {
-    itemPlan = planParentSync(
-      body.items,
-      await tx.item.findMany({ select: { id: true } }),
-      "items",
-    );
-    if (itemPlan.removedIds.length > 0) {
-      const ids = itemPlan.removedIds;
-      if (
-        body.reminders === undefined &&
-        (await tx.reminder.findFirst({ where: { itemId: { in: ids } }, select: { id: true } }))
-      ) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove items referenced by preserved reminders",
-        );
-      }
-      if (
-        body.tagOnItems === undefined &&
-        (await tx.tagOnItem.findFirst({
-          where: { itemId: { in: ids } },
-          select: { itemId: true },
-        }))
-      ) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove items referenced by preserved tagOnItems",
-        );
-      }
-      if (
-        body.reviewItems === undefined &&
-        (await tx.reviewItem.findFirst({
-          where: { itemId: { in: ids } },
-          select: { reviewId: true },
-        }))
-      ) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove items referenced by preserved reviewItems",
-        );
-      }
-      if (
-        body.links === undefined &&
-        (await tx.link.findFirst({
-          where: { OR: [{ fromId: { in: ids } }, { toId: { in: ids } }] },
-          select: { id: true },
-        }))
-      ) {
-        throw new BackupRestoreConflictError("Cannot remove items referenced by preserved links");
-      }
-      if (
-        body.habitLogs === undefined &&
-        (await tx.habitLog.findFirst({ where: { itemId: { in: ids } }, select: { id: true } }))
-      ) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove items referenced by preserved habitLogs",
-        );
-      }
-    }
-  }
+  const itemPlan = await planAndValidateParentSync(
+    syncItem,
+    body.items,
+    () => tx.item.findMany({ select: { id: true } }),
+    "items",
+    [
+      {
+        when: body.reminders === undefined,
+        hasRef: (ids) =>
+          tx.reminder.findFirst({ where: { itemId: { in: ids } }, select: { id: true } }),
+        message: "Cannot remove items referenced by preserved reminders",
+      },
+      {
+        when: body.tagOnItems === undefined,
+        hasRef: (ids) =>
+          tx.tagOnItem.findFirst({ where: { itemId: { in: ids } }, select: { itemId: true } }),
+        message: "Cannot remove items referenced by preserved tagOnItems",
+      },
+      {
+        when: body.reviewItems === undefined,
+        hasRef: (ids) =>
+          tx.reviewItem.findFirst({ where: { itemId: { in: ids } }, select: { reviewId: true } }),
+        message: "Cannot remove items referenced by preserved reviewItems",
+      },
+      {
+        when: body.links === undefined,
+        hasRef: (ids) =>
+          tx.link.findFirst({
+            where: { OR: [{ fromId: { in: ids } }, { toId: { in: ids } }] },
+            select: { id: true },
+          }),
+        message: "Cannot remove items referenced by preserved links",
+      },
+      {
+        when: body.habitLogs === undefined,
+        hasRef: (ids) =>
+          tx.habitLog.findFirst({ where: { itemId: { in: ids } }, select: { id: true } }),
+        message: "Cannot remove items referenced by preserved habitLogs",
+      },
+    ],
+  );
 
-  let projectPlan: ParentSyncPlan<V2Project> | null = null;
-  if (syncProject && body.projects !== undefined) {
-    projectPlan = planParentSync(
-      body.projects,
-      await tx.project.findMany({ select: { id: true } }),
-      "projects",
-    );
-    if (projectPlan.removedIds.length > 0 && body.items === undefined) {
-      const ref = await tx.item.findFirst({
-        where: { projectId: { in: projectPlan.removedIds } },
-        select: { id: true },
-      });
-      if (ref) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove projects referenced by preserved items",
-        );
-      }
-    }
-  }
+  const projectPlan = await planAndValidateParentSync(
+    syncProject,
+    body.projects,
+    () => tx.project.findMany({ select: { id: true } }),
+    "projects",
+    [
+      {
+        when: body.items === undefined,
+        hasRef: (ids) =>
+          tx.item.findFirst({ where: { projectId: { in: ids } }, select: { id: true } }),
+        message: "Cannot remove projects referenced by preserved items",
+      },
+    ],
+  );
 
-  let domainPlan: ParentSyncPlan<V2Domain> | null = null;
-  if (syncDomain && body.domains !== undefined) {
-    domainPlan = planParentSync(
-      body.domains,
-      await tx.domain.findMany({ select: { id: true } }),
-      "domains",
-    );
-    if (domainPlan.removedIds.length > 0) {
-      const ids = domainPlan.removedIds;
-      if (
-        body.projects === undefined &&
-        (await tx.project.findFirst({ where: { domainId: { in: ids } }, select: { id: true } }))
-      ) {
-        throw new BackupRestoreConflictError(
-          "Cannot remove domains referenced by preserved projects",
-        );
-      }
-      if (
-        body.items === undefined &&
-        (await tx.item.findFirst({ where: { domainId: { in: ids } }, select: { id: true } }))
-      ) {
-        throw new BackupRestoreConflictError("Cannot remove domains referenced by preserved items");
-      }
-    }
-  }
+  const domainPlan = await planAndValidateParentSync(
+    syncDomain,
+    body.domains,
+    () => tx.domain.findMany({ select: { id: true } }),
+    "domains",
+    [
+      {
+        when: body.projects === undefined,
+        hasRef: (ids) =>
+          tx.project.findFirst({ where: { domainId: { in: ids } }, select: { id: true } }),
+        message: "Cannot remove domains referenced by preserved projects",
+      },
+      {
+        when: body.items === undefined,
+        hasRef: (ids) =>
+          tx.item.findFirst({ where: { domainId: { in: ids } }, select: { id: true } }),
+        message: "Cannot remove domains referenced by preserved items",
+      },
+    ],
+  );
 
   // Phase 2: Bulk-delete wiped sections only (child-first)
   if (body.financeTransactions !== undefined) await tx.financeTransaction.deleteMany();
@@ -446,76 +464,55 @@ async function restoreV2Backup(
   );
 
   // Phase 4: Update retained rows & bulk-insert new rows (parent-first)
-  if (domainPlan) {
-    await applyParentSync(
-      domainPlan,
-      (row) => tx.domain.update({ where: { id: row.id }, data: toDomainUpdateData(row) }),
-      (data) => tx.domain.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.domains, (data) => tx.domain.createMany({ data }));
-  }
-
-  if (tagPlan) {
-    await applyParentSync(
-      tagPlan,
-      (row) => tx.tag.update({ where: { id: row.id }, data: toTagUpdateData(row) }),
-      (data) => tx.tag.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.tags, (data) => tx.tag.createMany({ data }));
-  }
-
-  if (projectPlan) {
-    await applyParentSync(
-      projectPlan,
-      (row) => tx.project.update({ where: { id: row.id }, data: toProjectUpdateData(row) }),
-      (data) => tx.project.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.projects, (data) => tx.project.createMany({ data }));
-  }
-
-  if (itemPlan) {
-    await applyParentSync(
-      itemPlan,
-      (row) => tx.item.update({ where: { id: row.id }, data: toItemUpdateData(row) }),
-      (data) => tx.item.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.items, (data) => tx.item.createMany({ data }));
-  }
+  await restoreParentRows(
+    domainPlan,
+    body.domains,
+    (row) => tx.domain.update({ where: { id: row.id }, data: toDomainUpdateData(row) }),
+    (data) => tx.domain.createMany({ data }),
+  );
+  await restoreParentRows(
+    tagPlan,
+    body.tags,
+    (row) => tx.tag.update({ where: { id: row.id }, data: toTagUpdateData(row) }),
+    (data) => tx.tag.createMany({ data }),
+  );
+  await restoreParentRows(
+    projectPlan,
+    body.projects,
+    (row) => tx.project.update({ where: { id: row.id }, data: toProjectUpdateData(row) }),
+    (data) => tx.project.createMany({ data }),
+  );
+  await restoreParentRows(
+    itemPlan,
+    body.items,
+    (row) => tx.item.update({ where: { id: row.id }, data: toItemUpdateData(row) }),
+    (data) => tx.item.createMany({ data }),
+  );
 
   await createIfNonEmpty(body.links, (data) => tx.link.createMany({ data }));
 
-  if (reviewPlan) {
-    await applyParentSync(
-      reviewPlan,
-      (row) => tx.review.update({ where: { id: row.id }, data: toReviewUpdateData(row) }),
-      (data) => tx.review.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.reviews, (data) => tx.review.createMany({ data }));
-  }
+  await restoreParentRows(
+    reviewPlan,
+    body.reviews,
+    (row) => tx.review.update({ where: { id: row.id }, data: toReviewUpdateData(row) }),
+    (data) => tx.review.createMany({ data }),
+  );
 
   await createIfNonEmpty(body.habitLogs, (data) => tx.habitLog.createMany({ data }));
   await createIfNonEmpty(body.reminders, (data) => tx.reminder.createMany({ data }));
   await createIfNonEmpty(body.tagOnItems, (data) => tx.tagOnItem.createMany({ data }));
   await createIfNonEmpty(body.reviewItems, (data) => tx.reviewItem.createMany({ data }));
 
-  if (financeAccountPlan) {
-    await applyParentSync(
-      financeAccountPlan,
-      (row) =>
-        tx.financeAccount.update({
-          where: { id: row.id },
-          data: toFinanceAccountUpdateData(row),
-        }),
-      (data) => tx.financeAccount.createMany({ data }),
-    );
-  } else {
-    await createIfNonEmpty(body.financeAccounts, (data) => tx.financeAccount.createMany({ data }));
-  }
+  await restoreParentRows(
+    financeAccountPlan,
+    body.financeAccounts,
+    (row) =>
+      tx.financeAccount.update({
+        where: { id: row.id },
+        data: toFinanceAccountUpdateData(row),
+      }),
+    (data) => tx.financeAccount.createMany({ data }),
+  );
 
   await createIfNonEmpty(body.financeTransactions, (data) =>
     tx.financeTransaction.createMany({ data }),
@@ -523,24 +520,24 @@ async function restoreV2Backup(
   await createIfNonEmpty(body.financeBudgets, (data) => tx.financeBudget.createMany({ data }));
   await createIfNonEmpty(body.userMemories, (data) => tx.userMemory.createMany({ data }));
 
-  if (body.pendingActions?.length) {
-    await tx.pendingAction.createMany({
-      data: body.pendingActions.map((action) => ({
+  await createIfNonEmpty(body.pendingActions, (rows) =>
+    tx.pendingAction.createMany({
+      data: rows.map((action) => ({
         ...action,
         channelRef: toNullableJsonInput(action.channelRef),
         payload: toRequiredJsonInput(action.payload),
       })),
-    });
-  }
+    }),
+  );
 
-  if (body.agentMessages?.length) {
-    await tx.agentMessage.createMany({
-      data: body.agentMessages.map((message) => ({
+  await createIfNonEmpty(body.agentMessages, (rows) =>
+    tx.agentMessage.createMany({
+      data: rows.map((message) => ({
         ...message,
         toolCalls: toNullableJsonInput(message.toolCalls),
       })),
-    });
-  }
+    }),
+  );
 }
 
 function isV1Backup(body: BackupPayloadInput): body is BackupV1PayloadInput {

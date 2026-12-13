@@ -1,18 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseItemMetadata, parseMeta, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuthParams } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { isInstallmentMeta } from "@/lib/finance-commitments";
-import { FinanceServiceError } from "@/lib/services/finance";
+import { FinanceServiceError, handleFinanceServiceError } from "@/lib/services/finance";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
-import { buildItemTagsReplace } from "@/lib/services/life";
+import {
+  buildItemTagsReplace,
+  ITEM_REST_DOMAIN_PROJECT_INCLUDE,
+  ITEM_REST_INCLUDE,
+} from "@/lib/services/life";
 import { normalizeObligationFields, updateItemSchema } from "@/lib/validators";
-
-const ITEM_PATCH_INCLUDE = {
-  tags: { include: { tag: true } },
-  domain: true,
-  project: { select: { id: true, name: true, color: true } },
-} as const;
 
 // GET /api/items/[id]
 // PATCH /api/items/[id]
@@ -20,10 +18,7 @@ const ITEM_PATCH_INCLUDE = {
 export const Route = createFileRoute("/api/items/$id/")({
   server: {
     handlers: {
-      GET: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuthParams(async ({ params }) => {
         const { id } = params;
         const item = await db.item.findUnique({
           where: { id },
@@ -34,20 +29,14 @@ export const Route = createFileRoute("/api/items/$id/")({
             linksFrom: {
               include: {
                 to: {
-                  include: {
-                    domain: true,
-                    project: { select: { id: true, name: true, color: true } },
-                  },
+                  include: ITEM_REST_DOMAIN_PROJECT_INCLUDE,
                 },
               },
             },
             linksTo: {
               include: {
                 from: {
-                  include: {
-                    domain: true,
-                    project: { select: { id: true, name: true, color: true } },
-                  },
+                  include: ITEM_REST_DOMAIN_PROJECT_INCLUDE,
                 },
               },
             },
@@ -56,11 +45,8 @@ export const Route = createFileRoute("/api/items/$id/")({
         });
         if (!item) return notFound();
         return ok(parseMeta(item));
-      },
-      PATCH: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      PATCH: withApiAuthParams(async ({ request, params }) => {
         const { id } = params;
         const parsed = await parseValidatedBody(request, updateItemSchema);
         if (!parsed.success) {
@@ -95,7 +81,7 @@ export const Route = createFileRoute("/api/items/$id/")({
           const item = await db.item.update({
             where: { id },
             data: { ...restData, ...obligation },
-            include: ITEM_PATCH_INCLUDE,
+            include: ITEM_REST_INCLUDE,
           });
           if (tagsUpdate) {
             await db.item.update({
@@ -155,7 +141,7 @@ export const Route = createFileRoute("/api/items/$id/")({
               updatedItem = await tx.item.update({
                 where: { id },
                 data: normalizedData,
-                include: ITEM_PATCH_INCLUDE,
+                include: ITEM_REST_INCLUDE,
               });
             } else {
               const norm = normalizeInstallmentItemWrite(
@@ -174,11 +160,9 @@ export const Route = createFileRoute("/api/items/$id/")({
               }
 
               const updateData = { ...normalizedData };
-              let serializedMetadata = norm.metadata;
               if (norm.isInstallment) {
                 updateData.dueDate = norm.dueDate;
                 updateData.recurrenceRule = norm.recurrenceRule;
-                serializedMetadata = norm.metadata;
                 if (updateData.status !== undefined || norm.status !== existing.status) {
                   updateData.status = norm.status;
                 }
@@ -198,7 +182,7 @@ export const Route = createFileRoute("/api/items/$id/")({
 
               const finalWriteData = {
                 ...updateData,
-                ...(serializedMetadata !== undefined ? { metadata: serializedMetadata } : {}),
+                ...(norm.metadata !== undefined ? { metadata: norm.metadata } : {}),
               };
 
               if (existingIsInstallment || norm.isInstallment) {
@@ -222,7 +206,7 @@ export const Route = createFileRoute("/api/items/$id/")({
                 }
                 const refreshed = await tx.item.findUnique({
                   where: { id },
-                  include: ITEM_PATCH_INCLUDE,
+                  include: ITEM_REST_INCLUDE,
                 });
                 if (!refreshed) {
                   throw new FinanceServiceError("Not found", 404);
@@ -232,7 +216,7 @@ export const Route = createFileRoute("/api/items/$id/")({
                 updatedItem = await tx.item.update({
                   where: { id },
                   data: finalWriteData,
-                  include: ITEM_PATCH_INCLUDE,
+                  include: ITEM_REST_INCLUDE,
                 });
               }
             }
@@ -249,20 +233,14 @@ export const Route = createFileRoute("/api/items/$id/")({
 
           return ok(parseMeta(item));
         } catch (err) {
-          if (err instanceof FinanceServiceError) {
-            return err.status === 404 ? notFound(err.message) : bad(err.message, err.status);
-          }
-          throw err;
+          return handleFinanceServiceError(err);
         }
-      },
-      DELETE: async ({ request, params }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      }),
+      DELETE: withApiAuthParams(async ({ params }) => {
         const { id } = params;
         await db.item.delete({ where: { id } }).catch(() => {});
         return ok({ deleted: true });
-      },
+      }),
     },
   },
 });

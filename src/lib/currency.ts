@@ -1,9 +1,13 @@
+export function normalizeCurrencyCode(value: string | null | undefined, fallback = "VND"): string {
+  return value?.trim().toUpperCase() || fallback;
+}
+
 /**
  * Format a numeric amount (or numeric string) into a localized currency string.
  * Defaults to VND with 0 fraction digits; safely falls back to 0 on invalid/NaN input.
  */
 export function formatCurrency(amount: number | string, currency = "VND"): string {
-  const code = (currency || "VND").trim().toUpperCase() || "VND";
+  const code = normalizeCurrencyCode(currency);
   const parsed = typeof amount === "string" ? Number(amount.trim()) : amount;
   const safeAmount = typeof parsed === "number" && Number.isFinite(parsed) ? parsed : 0;
 

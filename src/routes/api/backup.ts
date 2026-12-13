@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { ok, bad, getErrorMessage, parseValidatedBody } from "@/lib/api";
-import { requireAuth } from "@/lib/auth";
+import { withApiAuth } from "@/lib/api-auth";
 import { backupPayloadSchema } from "@/lib/backup-schema";
 import {
   BackupRestoreConflictError,
@@ -12,10 +12,7 @@ export const Route = createFileRoute("/api/backup")({
   server: {
     handlers: {
       // GET /api/backup — full database export as JSON (v2)
-      GET: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      GET: withApiAuth(async () => {
         const [
           domains,
           projects,
@@ -72,13 +69,10 @@ export const Route = createFileRoute("/api/backup")({
           pendingActions,
           agentMessages,
         });
-      },
+      }),
 
       // POST /api/backup — restore from JSON backup inside an atomic transaction
-      POST: async ({ request }) => {
-        const auth = await requireAuth(request, { allowApiToken: true });
-        if (!auth) return bad("Unauthorized", 401);
-
+      POST: withApiAuth(async ({ request }) => {
         const parsed = await parseValidatedBody(request, backupPayloadSchema);
         if (!parsed.success) return bad("Invalid backup file");
         const body = parsed.data;
@@ -95,7 +89,7 @@ export const Route = createFileRoute("/api/backup")({
           }
           return bad(`Restore failed: ${getErrorMessage(e)}`, 500);
         }
-      },
+      }),
     },
   },
 });
