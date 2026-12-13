@@ -20,6 +20,7 @@ import {
   serializeProject,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM, PROJECT_STATUS_ENUM } from "@/lib/validators";
+import { manageItemOutputSchema, manageProjectOutputSchema } from "./output-schemas/life";
 
 const MANAGED_ITEM_TYPES = ["goal", "milestone", "note", "idea", "bookmark"] as const;
 type ManagedItemType = (typeof MANAGED_ITEM_TYPES)[number];
@@ -101,7 +102,8 @@ export function buildItemTools() {
           .describe("Tag names; replaces the full tag set on update (pass [] to clear)"),
         metadata: ITEM_METADATA_INPUT_SCHEMA,
       }),
-      execute: async (args) => {
+      outputSchema: manageItemOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageItemOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "get") {
@@ -268,7 +270,8 @@ export function buildItemTools() {
         startDate: z.string().nullable().optional().describe("ISO date/datetime or null to clear"),
         targetDate: z.string().nullable().optional().describe("ISO date/datetime or null to clear"),
       }),
-      execute: async (args) => {
+      outputSchema: manageProjectOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageProjectOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "get") {

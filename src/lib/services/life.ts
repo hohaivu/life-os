@@ -637,7 +637,8 @@ export function serializeItem(item: LifeItemLike) {
     project: item.project ? { id: item.project.id, name: item.project.name } : null,
     startDate: toIsoOrNull(item.startDate),
     tags: (item.tags ?? []).map((entry) => entry.tag.name),
-    metadata: parseItemMetadata(item.metadata),
+    // Type-only widening: ItemMetadata (an interface) lacks the index signature the output schema needs.
+    metadata: parseItemMetadata(item.metadata) as Record<string, unknown> | null,
   };
 }
 
