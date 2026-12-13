@@ -13,6 +13,7 @@ vi.mock("@/lib/ai/agent", () => ({
 
 vi.mock("@/lib/slack/client", () => ({
   postSlackMessage: mockPostSlackMessage,
+  getSlackClient: () => ({ token: process.env.SLACK_BOT_TOKEN }),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -319,7 +320,7 @@ describe("Slack events route authorization (/api/slack/events)", () => {
       const args = mockRunManagerAgent.mock.calls[0]?.[0];
       expect(args).toMatchObject({ threadId: "slack-D12345-1765400000.000100", userMessage: "" });
       expect(args.attachments).toEqual([
-        { mediaType: "image/png", data: new Uint8Array(3), filename: undefined },
+        { type: "file", mediaType: "image/png", data: new Uint8Array(3), filename: undefined },
       ]);
       expect(fetchMock).toHaveBeenCalledWith("https://files.slack.com/F1", {
         headers: { Authorization: "Bearer xoxb-test" },

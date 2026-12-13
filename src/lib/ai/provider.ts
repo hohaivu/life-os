@@ -12,6 +12,8 @@ export interface ResolvedLanguageModel {
   model: LanguageModel;
   provider: ResolvedProvider;
   modelId: string;
+  // Speech-to-text for audio the chat model cannot take as a file part (OpenAI only).
+  transcriptionModel?: TranscriptionModel;
 }
 
 const DEFAULT_MODELS: Record<ResolvedProvider, string> = {
@@ -132,7 +134,12 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
     }
     case "openai": {
       const openai = createOpenAI(sdkOpts);
-      return { model: openai(modelId), provider, modelId };
+      return {
+        model: openai(modelId),
+        provider,
+        modelId,
+        transcriptionModel: openai.transcription("whisper-1"),
+      };
     }
     case "anthropic": {
       const anthropic = createAnthropic(sdkOpts);
@@ -148,16 +155,4 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
       return { model: compat(modelId), provider, modelId };
     }
   }
-}
-
-// Voice transcription reuses the configured OpenAI key; other providers have no transcription path.
-export async function resolveTranscriptionModel(
-  userId?: string,
-): Promise<TranscriptionModel | null> {
-  const prefs = await loadDecryptedAiPreferences(userId);
-  if (normalizeProvider(prefs) !== "openai") return null;
-  const apiKey = resolveApiKey("openai", prefs);
-  if (!apiKey) return null;
-  const baseURL = prefs.aiBaseUrl?.trim() || process.env.AI_BASE_URL?.trim() || undefined;
-  return createOpenAI({ apiKey, ...(baseURL ? { baseURL } : {}) }).transcription("whisper-1");
 }

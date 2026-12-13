@@ -1,8 +1,8 @@
-import { generateText, isStepCount, type ModelMessage } from "ai";
+import { generateText, isStepCount, type FilePart, type ModelMessage } from "ai";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
-import { buildUserContent, type AgentAttachment } from "./media-input";
+import { buildUserContent } from "./media-input";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
@@ -16,7 +16,7 @@ export interface RunManagerAgentInput {
   userId?: string;
   channelRef?: SlackChannelRef | null;
   channelNote?: string;
-  attachments?: AgentAttachment[];
+  attachments?: FilePart[];
 }
 
 export interface RunManagerAgentOutput {
@@ -180,9 +180,10 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
   const today = formatDateKeyInTimezone(new Date(), timezone);
   const defaultCurrency = prefs.currency === "USD" ? "USD" : "VND";
 
-  const { model, provider } = await resolveLanguageModel(userId);
+  const resolved = await resolveLanguageModel(userId);
+  const { model } = resolved;
   const media = attachments?.length
-    ? await buildUserContent({ text: trimmedMessage, attachments, provider, userId })
+    ? await buildUserContent(trimmedMessage, attachments, resolved)
     : null;
 
   // Persist user message before running generation

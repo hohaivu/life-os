@@ -1,18 +1,14 @@
-import { transcribe, type UserContent } from "ai";
-import { resolveTranscriptionModel, type ResolvedLanguageModel } from "./provider";
-
-export interface AgentAttachment {
-  mediaType: string;
-  data: Uint8Array;
-  filename?: string;
-}
+import { transcribe, type FilePart, type TranscriptionModel, type UserContent } from "ai";
+import type { ResolvedLanguageModel } from "./provider";
 
 const VOICE_NOTE = "[Tin nhắn thoại: chưa chuyển được thành chữ, hãy nhờ bạn gõ lại]";
 
-async function transcribeVoice(audio: Uint8Array, userId?: string): Promise<string | null> {
+async function transcribeVoice(
+  audio: Uint8Array,
+  model?: TranscriptionModel,
+): Promise<string | null> {
+  if (!model) return null;
   try {
-    const model = await resolveTranscriptionModel(userId);
-    if (!model) return null;
     const { text } = await transcribe({ model, audio });
     return text.trim() || null;
   } catch {
@@ -21,14 +17,12 @@ async function transcribeVoice(audio: Uint8Array, userId?: string): Promise<stri
 }
 
 // Builds the model's user message from text plus Slack media; `persistedText` is the bytes-free history copy.
-export async function buildUserContent(input: {
-  text: string;
-  attachments: AgentAttachment[];
-  provider: ResolvedLanguageModel["provider"];
-  userId?: string;
-}): Promise<{ content: UserContent; persistedText: string }> {
-  const { text, attachments, provider, userId } = input;
-  const parts: Exclude<UserContent, string> = [];
+export async function buildUserContent(
+  text: string,
+  attachments: FilePart[],
+  { provider, transcriptionModel }: Pick<ResolvedLanguageModel, "provider" | "transcriptionModel">,
+): Promise<{ content: UserContent; persistedText: string }> {
+  const parts: FilePart[] = [];
   const promptLines = [text];
   const persistedLines = [text];
   let imageCount = 0;
@@ -36,12 +30,16 @@ export async function buildUserContent(input: {
   for (const file of attachments) {
     if (file.mediaType.startsWith("image/")) {
       imageCount++;
-      parts.push({ type: "file", data: file.data, mediaType: file.mediaType });
+      parts.push(file);
     } else if (provider === "google") {
-      parts.push({ type: "file", data: file.data, mediaType: file.mediaType });
+      parts.push(file);
       persistedLines.push("[đã gửi 1 tin nhắn thoại]");
     } else {
-      const transcript = provider === "openai" ? await transcribeVoice(file.data, userId) : null;
+      // Slack downloads are always bytes; other FilePart data shapes get the note.
+      const transcript =
+        file.data instanceof Uint8Array
+          ? await transcribeVoice(file.data, transcriptionModel)
+          : null;
       const line = transcript ? `[Tin nhắn thoại] ${transcript}` : VOICE_NOTE;
       promptLines.push(line);
       persistedLines.push(line);

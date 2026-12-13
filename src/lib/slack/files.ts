@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { AgentAttachment } from "@/lib/ai/media-input";
+import type { FilePart } from "ai";
+import { getSlackClient } from "./client";
 
 const MAX_FILES = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -45,18 +46,18 @@ let warnedMissingScope = false;
 export async function prepareSlackMediaInput(
   files: unknown,
   text: string,
-): Promise<{ userMessage: string; attachments: AgentAttachment[] }> {
+): Promise<{ userMessage: string; attachments: FilePart[] }> {
   const media = parseFiles(files).flatMap((file) => {
     const mediaType = mediaTypeOf(file);
     return mediaType ? [{ file, mediaType }] : [];
   });
-  const token = process.env.SLACK_BOT_TOKEN?.trim() ?? "";
-  const attachments: AgentAttachment[] = [];
+  const token = getSlackClient()?.token;
+  const attachments: FilePart[] = [];
   let totalBytes = 0;
 
   for (const { file, mediaType } of media.slice(0, MAX_FILES)) {
     const url = file.url_private_download ?? file.url_private;
-    if (!url || (file.size ?? 0) > MAX_FILE_BYTES) continue;
+    if (!token || !url || (file.size ?? 0) > MAX_FILE_BYTES) continue;
     if (totalBytes + (file.size ?? 0) > MAX_TOTAL_BYTES) break;
 
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -75,7 +76,7 @@ export async function prepareSlackMediaInput(
     if (bytes > MAX_FILE_BYTES) continue;
     if (totalBytes + bytes > MAX_TOTAL_BYTES) break;
     totalBytes += bytes;
-    attachments.push({ mediaType, data, filename: file.name });
+    attachments.push({ type: "file", mediaType, data, filename: file.name });
   }
 
   const skipped = media.length - attachments.length;

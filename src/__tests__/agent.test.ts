@@ -319,7 +319,7 @@ describe("runManagerAgent tool-error handling", () => {
       threadId: "slack-C1-1",
       channel: "slack",
       userMessage: "",
-      attachments: [{ mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }],
+      attachments: [{ type: "file", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }],
     });
 
     const lastUser = model.doGenerateCalls[0]?.prompt.filter((m) => m.role === "user").at(-1);
