@@ -54,32 +54,43 @@ const UNSTICK_STRATEGY_TABLE: Record<
   {
     timeboxMinutes: number;
     buildInstruction: (title: string, promisedTo?: string | null) => string;
+    ifThen: (title: string, promisedTo?: string | null) => string;
   }
 > = {
   dont_know_start: {
     timeboxMinutes: 2,
     buildInstruction: (title) =>
       `Chọn đúng 1 thao tác đầu tiên thật cụ thể cho "${title}" (ví dụ mở đúng tài liệu hoặc viết 1 dòng mở đầu) và làm trong 2 phút, không cần làm trọn vẹn.`,
+    ifThen: (title) =>
+      `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ làm đúng 1 thao tác đầu tiên trong 2 phút cho "${title}".`,
   },
   too_big: {
     timeboxMinutes: 2,
     buildInstruction: (title) =>
       `Thu nhỏ "${title}" xuống chỉ còn 1 mẩu nhỏ làm được ngay lúc này trong 2 phút; xong mẩu đó rồi mới tính tiếp.`,
+    ifThen: (title) =>
+      `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ làm phần nhỏ nhất trong 2 phút cho "${title}".`,
   },
   fear_bad: {
     timeboxMinutes: 1,
     buildInstruction: (title) =>
       `Cho phép mình làm bản nháp thật xấu cho "${title}": viết 3 gạch đầu dòng xấu nhất trong 60 giây, tuyệt đối chưa chỉnh sửa.`,
+    ifThen: (title) =>
+      `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ viết 3 gạch đầu dòng nháp trong 60 giây cho "${title}".`,
   },
   missing_info: {
     timeboxMinutes: 5,
     buildInstruction: (title) =>
       `Gọi tên chính xác 1 thông tin đang thiếu hoặc 1 người cần hỏi để mở nút cho "${title}", rồi nhắn hỏi hoặc tra cứu trong 5 phút.`,
+    ifThen: (title) =>
+      `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ nhắn hỏi hoặc tra 1 thông tin còn thiếu trong 5 phút cho "${title}".`,
   },
   low_energy: {
     timeboxMinutes: 2,
     buildInstruction: (title) =>
       `Làm phiên bản nhẹ nhất của "${title}" trong 2 phút (chỉ mở ra xem hoặc ghi 1 dòng giữ chỗ), hoặc cho phép mình nghỉ ngơi thật sự một chút mà không áy náy.`,
+    ifThen: (title) =>
+      `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ mở ra và ghi 1 dòng giữ chỗ trong 2 phút cho "${title}".`,
   },
   not_important: {
     timeboxMinutes: 1,
@@ -89,6 +100,12 @@ const UNSTICK_STRATEGY_TABLE: Record<
         return `Việc "${title}" đã hứa với ${person} nên đừng im lặng bỏ qua; hãy nhắn báo sớm với ${person} để xin dời hoặc thống nhất lại, và hỏi người dùng xác nhận trước khi lưu trữ hay thay đổi trạng thái việc này.`;
       }
       return `Cân nhắc xem có nên bỏ qua hoặc lưu trữ "${title}" không; hỏi người dùng xác nhận trước khi lưu trữ và không tự ý thay đổi trạng thái việc này.`;
+    },
+    ifThen: (title, promisedTo) => {
+      const person = promisedTo?.trim();
+      return person
+        ? `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ nhắn ${person} 1 câu để thống nhất lại "${title}".`
+        : `Sau khi [mốc quen, ví dụ: mở laptop], mình sẽ dành 1 phút quyết định giữ hay bỏ "${title}".`;
     },
   },
 };
@@ -169,6 +186,7 @@ function buildUnstickStrategy(
     reason,
     instruction,
     timeboxMinutes: entry.timeboxMinutes,
+    ifThen: entry.ifThen(title, promisedTo),
   };
 }
 
@@ -231,7 +249,7 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
 
     unstickMe: tool({
       description:
-        "Help the user start a task they keep putting off: diagnose the stuck cause with at most one question, or return one small timeboxed first step and record lastSlipReason.",
+        "Help the user start a task they keep putting off: diagnose the stuck cause with at most one question, or return one small timeboxed first step and record lastSlipReason. Once the user has a first step, offer the returned `ifThen` sentence once, filling the cue from what the user said or a common daily anchor; do not save it, set a reminder or repeat it.",
       inputSchema: z
         .object({
           itemId: z

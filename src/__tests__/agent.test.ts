@@ -399,5 +399,11 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemMessage?.content).toContain(
       "Ghi nhanh mặc định là `idea`; chỉ đặt `commit` khi người dùng nói rõ sẽ làm.",
     );
+    const content = String(systemMessage?.content);
+    const ruleNumbers = [...content.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(ruleNumbers).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(content).toMatch(
+      /^9\. \*\*Gỡ kẹt trì hoãn\*\*:.*`ifThen`.*không lưu, không nhắc lại\.$/m,
+    );
   });
 });
