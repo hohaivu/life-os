@@ -5,96 +5,172 @@ The items domain stores tasks, notes, ideas, and other personal records in the `
 ## Terms
 
 - **Commitment:** the owner's stance on an item. It has four values: `idea`, `want`, `commit`, and `scheduled`.
-- **Hard deadline:** a real deadline that the system never moves. The column is `hardDeadline`.
-- **Promised to:** the person or party that the owner promised the item to. The column is `promisedTo`.
+- **Hard deadline:** a real deadline that the system does not move. The column is `hardDeadline`.
+- **Promised to:** the person that the owner promised the item to. The column is `promisedTo`.
 - **Obligation:** an item with a hard deadline or a promise.
+- **Soft date:** the `dueDate` of an item that is not an obligation.
 - **Clean Slate:** a one-time offer that moves old soft dates. See `docs/decisions/2026-12-13-clean-slate-offered-not-automatic.md`.
 
 ## Entry points
 
-| Entry point | Code | Purpose |
-| --- | --- | --- |
-| `GET` and `POST /api/items` | `src/routes/api/items/index.ts` | Lists and creates items. |
-| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts` | Reads, changes, and deletes one item. |
-| `GET` and `POST /api/inbox` | `src/routes/api/inbox.ts` | Lists the inbox and captures a quick item. |
-| Quick Capture tool | `src/lib/ai/tools.ts` (`quickCaptureItem`) | Lets the assistant capture an item. |
-| Clean Slate service | `src/lib/services/clean-slate.ts` | Computes, applies, undoes, and dismisses the offer. |
+| Entry point                             | Code                                         | Purpose                                                      |
+| --------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
+| `GET` and `POST /api/items`             | `src/routes/api/items/index.ts`              | Lists and creates items.                                     |
+| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts`          | Reads, changes, and deletes one item.                        |
+| `GET` and `POST /api/inbox`             | `src/routes/api/inbox.ts`                    | Lists the inbox and captures an idea.                        |
+| Quick Capture                           | `src/components/life-os/quick-capture.tsx`   | Saves an idea or commits an item from the owner's input.     |
+| Quick Capture tool                      | `src/lib/ai/tools.ts` (`quickCaptureItem`)   | Lets the assistant capture an item.                          |
+| Obligation chips                        | `src/components/life-os/obligation-chip.tsx` | Shows the real deadline and the promise on an item.          |
+| Clean Slate service                     | `src/lib/services/clean-slate.ts`            | Computes, applies, undoes, and dismisses the offer.          |
+| Clean Slate routes                      | `src/routes/api/clean-slate.ts`              | Serves the preview and the apply, undo, and dismiss actions. |
 
 ## Commitment states
 
-Each item has one commitment value. The database default is `commit` for items created through `/api/items`. The capture path defaults to `idea`.
+Each item has one commitment value. The item write path normalizes the value and the obligation fields.
 
 Reason: the owner states that a quick capture is an idea until the owner decides otherwise.
 
-| Value | Meaning |
-| --- | --- |
-| `idea` | The owner captured the item. The owner has not decided to do it. |
-| `want` | The owner wants to do the item. No commitment is made. |
-| `commit` | The owner commits to do the item. |
-| `scheduled` | The owner commits and sets a date or time block. |
+| Value       | Meaning                                                          |
+| ----------- | ---------------------------------------------------------------- |
+| `idea`      | The owner captured the item. The owner has not decided to do it. |
+| `want`      | The owner wants to do the item. No commitment is made.           |
+| `commit`    | The owner commits to do the item.                                |
+| `scheduled` | The owner commits and sets a date or time block.                 |
+
+The defaults differ by path:
+
+- `POST /api/inbox` and `quickCaptureItem` default to `idea`.
+- `POST /api/items` defaults to `commit` when the body omits `commitment`.
+
+Reason: the inbox captures thoughts, and the items API creates work the caller chose to make.
 
 ## Obligation fields
 
 - `hardDeadline` is a boolean with default `false`.
-- `promisedTo` is an optional text field.
-- The normalization step runs on every write. It keeps the two fields consistent with the commitment value. Reason: the owner needs one rule for obligations on every write path.
-- The assistant cannot change an obligation field without owner confirmation. See `docs/specs/assistant.md`.
+- `promisedTo` is optional text with at most 120 characters.
+- `normalizeObligationFields` runs on every write path. It clears both fields when the commitment is `idea` or `want`.
+- On a committed item, the function trims `promisedTo` and stores a blank value as `null`.
+
+Reason: an idea or a want cannot carry an obligation, so the rule keeps the states consistent.
 
 ## Real deadline rules
 
-- The system never moves an item with `hardDeadline` set to `true`. Reason: the owner states that real deadlines stay fixed.
-- Clean Slate never changes a real deadline. Reason: the owner states that Clean Slate touches soft dates only.
-- Reschedule proposals show the obligation flags to the owner. Reason: the owner must see the cost before confirming a move.
+- The system does not move or shelve an item with `hardDeadline` set to `true` on its own.
+- Clean Slate never changes an obligation. It keeps each one in the `keep` list.
+- The assistant asks the owner before it moves or shelves an obligation. See `docs/specs/assistant.md`.
+- A reschedule proposal shows the obligation flags before the owner confirms it.
+
+Reason: the owner states that real deadlines stay fixed until the owner decides to move them.
 
 ## Face-safe display rules
 
-Face-safe means the UI does not show judgment about lateness. The rules apply to every view.
+Face-safe means the UI does not judge the owner for lateness. The rules apply to the components that item 11 changed:
 
-- The UI does not show the words overdue, days ago, or amber warning for a late item. Reason: the owner asked for neutral wording.
-- The UI shows the date and the next step only. Reason: the owner wants the next action to stay clear.
-- The `dateColor` and `smartDate` helpers in `src/lib/dates.ts` do not return a warning color for past dates.
+- `src/components/life-os/follow-up-due.tsx`
+- `src/components/life-os/clean-slate-card.tsx`
+- `src/components/life-os/obligation-chip.tsx`
+- `src/components/life-os/next-task-card.tsx`
+
+These components do not show the words overdue or days ago. They do not show a backlog count.
+
+- The components show the date and the next step. Reason: the owner wants the next action to stay clear.
+- `dateColor` in `src/lib/dates.ts` returns the foreground color for a date due today, and the muted color for other dates. It does not return a warning color for a past date.
+- `smartDate` in `src/lib/dates.ts` returns a neutral label such as "Today", "Tomorrow", "Yesterday", a weekday, "In N days", or a month and day. Reason: the owner asked for neutral wording.
 
 ## Chips
 
-- A chip shows the commitment value in short form.
-- A chip shows `hard` when `hardDeadline` is `true`.
-- A chip shows the `promisedTo` value when the field is set.
+`ObligationChips` in `src/components/life-os/obligation-chip.tsx` renders these chips:
+
+| Condition                                                                       | Text                      | Style                       |
+| ------------------------------------------------------------------------------- | ------------------------- | --------------------------- |
+| `hardDeadline` is `true` and the item has a date                                | `Hạn thật · dd/MM`        | Real                        |
+| `hardDeadline` is `true` and the date is a past day                             | `Đã qua hạn thật · dd/MM` | Past                        |
+| `hardDeadline` is `true` and the item has no date                               | `Hạn thật`                | Real                        |
+| `hardDeadline` is `false`, the item has a date, and the caller shows soft dates | `Dự kiến dd/MM`           | Soft, or past on a past day |
+| `promisedTo` has a non-blank value                                              | `Hứa với <name>`          | Promised                    |
+
+- A chip does not show the commitment value.
+- A chip does not use a rose, amber, or orange style for lateness.
+
+Reason: the owner needs to see the real deadline and the person, not the state label.
 
 ## Quick Capture flow
 
-1. The owner enters a title in Quick Capture.
-2. The app creates the item with commitment `idea`.
-3. The owner changes the commitment to `commit` or `scheduled` when needed.
-4. The app saves the new value through `PATCH /api/items/:id`.
+Quick Capture has two modes: idea and commit.
+
+Idea mode:
+
+1. The owner types a title and presses Enter.
+2. The app sends `POST /api/inbox` with `commitment: "idea"` and the title.
+3. The server stores the item with status `inbox`.
+
+Commit mode:
+
+1. The owner presses Cmd/Ctrl+Enter or selects "Cam kết…" in idea mode.
+2. The owner sets an optional date, the promised person, and the hard deadline switch.
+3. The owner presses Enter or selects "Lưu cam kết".
+4. The app sends `POST /api/items` with `commitment: "commit"`, `status: "active"`, the optional fields, and `type` `task`.
+
+Reason: the owner states that committing is a separate and explicit action.
+
+- "Quay lại ý tưởng" returns to idea mode.
+- "Chi tiết hơn →" opens the item editor with the same draft.
 
 ## Clean Slate
 
-- Clean Slate is offered and never runs on its own.
-- The offer appears when the owner is away for 3 or more days, or when 5 or more soft tasks slipped.
-- The offer shows a preview before it applies.
-- Snooze moves soft tasks that were idle for 14 or more days.
-- Apply clears old soft dates.
-- Undo restores the state before apply in one tap.
-- An offer expires after 48 hours.
-- Dismiss hides the offer for 3 days.
+Clean Slate is offered. It never runs on its own. The owner taps the apply action after the preview.
+
+Reason: the owner chose an offer with preview and undo, not an automatic change.
+
+### Offer
+
+The offer appears when both conditions hold:
+
+- The owner is away for 3 or more days, or 5 or more soft tasks are candidates to move.
+- The owner did not dismiss the offer in the last 3 days.
+
+The offer also needs at least one candidate. The owner's last activity comes from item creation, item completion, a habit log, or a user chat message. It does not come from `updatedAt`.
+
+### What apply changes
+
+- It snoozes a soft task when the task has been idle for 14 or more days and its soft date is empty or past.
+- It clears the soft date of another soft task with a past date.
+- It sets a pending action to `expired` when the action passed its `expiresAt`, or when the action is older than 48 hours.
+
+Apply checks each submitted id again inside one transaction. It skips an id that no longer qualifies.
+
+### What Clean Slate never changes
+
+- It never changes an obligation.
+- It never changes a recurring task.
+- It never deletes an item.
+
+### Undo
+
+- Undo restores an item status only when the item is still `snoozed`.
+- Undo restores a soft date only when the field is still empty.
+- Undo restores an expired action to `pending`.
+- A second undo does nothing.
+
+Reason: undo keeps any later edit the owner made after apply.
+
+### Dismiss
+
+- Dismiss stores a dismiss time in the setting.
+- Dismiss changes no item.
+- The offer stays hidden for 3 days after dismiss.
 
 ## Invariants
 
-- Every write runs the normalization step. Reason: the obligation fields and the commitment value must agree.
-- A write never changes `hardDeadline` or `promisedTo` without a request that sets them. Reason: an obligation is an owner decision.
-- Clean Slate uses the setting id `clean-slate`. Reason: the setting stores the offer state.
-
-## Unverified names
-
-These names come from the Spec delta. They are not in the base commit. Their code lands on the feature branches for items 9 to 13.
-
-- `hardDeadline`, `promisedTo`, `commitment`, `normalizeObligationFields`, `COMMITMENT_VALUES`
-- `src/lib/services/clean-slate.ts`, `CLEAN_SLATE_SETTING_ID`, `applyCleanSlate`, `undoCleanSlate`, `dismissCleanSlate`
+- Every item write runs `normalizeObligationFields`. Reason: the obligation fields and the commitment must agree.
+- An idea or a want never stores `hardDeadline` or `promisedTo`. Reason: an obligation needs a commitment.
+- A write changes `hardDeadline` or `promisedTo` only when the request sets them. Reason: an obligation changes only by an owner decision.
+- Clean Slate state lives in the setting id `clean-slate`. Reason: the offer state needs no new table.
 
 ## Open questions
 
-- `src/routes/api/items/index.ts`: the base `POST` route uses the database default `active` status. The delta says the capture default is `idea`. The code does not state which default the API should use. Confirm before the commit default is finalized.
-- `src/lib/ai/tools.ts:291`: `quickCaptureItem` defaults to type `task` and status `active`. The route `src/routes/api/inbox.ts:41-54` defaults to type `note` and status `inbox`. The code does not state which default owns capture.
+- The inbox Activate action sends `PATCH /api/items/:id` with `{status: "active"}` only. The item keeps `commitment: "idea"` and next-task never suggests it. The code does not state whether activation should also set `commit`.
+- The `getTodayContext` text in `src/lib/ai/tools.ts` uses the word overdue. This is model-facing text, not a UI component. Confirm whether the face-safe rule covers model-facing text.
 
 ## Related decisions
 
