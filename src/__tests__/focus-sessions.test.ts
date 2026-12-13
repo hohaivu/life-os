@@ -18,7 +18,9 @@ const { rows, mockDb, mockRequireAuth } = vi.hoisted(() => {
       const day = inDay(where);
       return {
         _count: day.length,
-        _sum: { durationMinutes: day.length ? day.reduce((s, r) => s + r.durationMinutes, 0) : null },
+        _sum: {
+          durationMinutes: day.length ? day.reduce((s, r) => s + r.durationMinutes, 0) : null,
+        },
       };
     }),
   };
@@ -88,12 +90,18 @@ describe("focus sessions", () => {
   afterEach(() => vi.useRealTimers());
 
   it("getTodayFocusStats sums only rows inside both local-day boundaries", async () => {
-    const stats = await getTodayFocusStats("Asia/Ho_Chi_Minh", new Date("2026-12-14T08:00:00.000Z"));
+    const stats = await getTodayFocusStats(
+      "Asia/Ho_Chi_Minh",
+      new Date("2026-12-14T08:00:00.000Z"),
+    );
     expect(stats).toEqual({ sessions: 3, minutes: 50 });
   });
 
   it("getTodayFocusStats returns zeros for a day with no rows", async () => {
-    const stats = await getTodayFocusStats("Asia/Ho_Chi_Minh", new Date("2026-12-20T08:00:00.000Z"));
+    const stats = await getTodayFocusStats(
+      "Asia/Ho_Chi_Minh",
+      new Date("2026-12-20T08:00:00.000Z"),
+    );
     expect(stats).toEqual({ sessions: 0, minutes: 0 });
   });
 

@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { FocusView } from "../focus-view";
 
-const focusTodayMock = vi.fn<() => { data?: { sessions: number; minutes: number }; isError: boolean }>();
+const focusTodayMock =
+  vi.fn<() => { data?: { sessions: number; minutes: number }; isError: boolean }>();
 const refetch = vi.fn();
 
 vi.mock("@/lib/hooks", () => ({
