@@ -202,7 +202,7 @@ describe("POST /api/cron/$job notification gate", () => {
     });
   });
 
-  it("skips morning with quiet_mode without taking a lock, posting to Slack, or running scheduler", async () => {
+  it("runs scheduler once under its own lock when morning briefing is held by quiet_mode without taking the morning lock or posting to Slack", async () => {
     vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
     setStoredPrefs({ notifications: { quietMode: true } });
     const POST = getCronPostHandler();
@@ -214,10 +214,82 @@ describe("POST /api/cron/$job notification gate", () => {
       job: "morning",
       skipped: true,
       reason: "quiet_mode",
+      scheduler: { recurringUpdated: 0, financeUpdated: 0 },
     });
-    expect(mockDb.notificationLog.create).not.toHaveBeenCalled();
+    expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+    expect(mockDb.notificationLog.create).toHaveBeenCalledTimes(1);
+    expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
+      data: { jobKey: "scheduler", dateKey: "2026-12-13", channel: "system" },
+    });
     expect(mockPostSlackMessage).not.toHaveBeenCalled();
-    expect(mockRunScheduler).not.toHaveBeenCalled();
+  });
+
+  it("runs scheduler once when morning is held by group_off and sends Slack later the same day without re-running scheduler", async () => {
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
+    setStoredPrefs({ notifications: { info: false } });
+    const POST = getCronPostHandler();
+
+    const heldRes = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+    expect(heldRes.status).toBe(200);
+    await expect(heldRes.json()).resolves.toMatchObject({
+      ok: true,
+      job: "morning",
+      skipped: true,
+      reason: "group_off",
+      scheduler: { recurringUpdated: 0, financeUpdated: 0 },
+    });
+    expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+    expect(mockPostSlackMessage).not.toHaveBeenCalled();
+
+    setStoredPrefs({ notifications: { info: true } });
+    mockDb.notificationLog.create.mockImplementation(
+      async ({ data }: { data: { jobKey: string } }) => {
+        if (data.jobKey === "scheduler") {
+          const dup = new Error("Duplicate") as Error & { code?: string };
+          dup.code = "P2002";
+          throw dup;
+        }
+        return { id: "log-2" };
+      },
+    );
+
+    const retryRes = await POST({
+      request: makeCronRequest("morning"),
+      params: { job: "morning" },
+    });
+    expect(retryRes.status).toBe(200);
+    await expect(retryRes.json()).resolves.toMatchObject({
+      ok: true,
+      job: "morning",
+      sent: true,
+    });
+    expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+    expect(mockDb.notificationLog.create).toHaveBeenLastCalledWith({
+      data: { jobKey: "morning", dateKey: "2026-12-13", channel: "slack" },
+    });
+    expect(mockPostSlackMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs scheduler on the morning job even when Slack is unconfigured", async () => {
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
+    mockIsSlackConfigured.mockReturnValue(false);
+    setStoredPrefs({});
+    const POST = getCronPostHandler();
+
+    const res = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      job: "morning",
+      skipped: true,
+      reason: "Slack is not configured",
+      scheduler: { recurringUpdated: 0, financeUpdated: 0 },
+    });
+    expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+    expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
+      data: { jobKey: "scheduler", dateKey: "2026-12-13", channel: "system" },
+    });
+    expect(mockPostSlackMessage).not.toHaveBeenCalled();
   });
 
   it("never gates the scheduler job even when quietMode is true and Slack is unconfigured", async () => {

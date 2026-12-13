@@ -126,7 +126,7 @@ describe("NotificationSettingsCard", () => {
   });
 
   it("renders groups 2 and 4 as held when Quiet mode is on while keeping group 3 off", async () => {
-    renderCard(
+    const { container } = renderCard(
       makePrefs({
         voluntary: true,
         suggestion: false,
@@ -135,18 +135,22 @@ describe("NotificationSettingsCard", () => {
       }),
     );
 
-    await screen.findByText("Đang bật: nhóm 2–4 đang được tạm giữ.");
+    await screen.findByText("Đang bật: nhóm 2–4 được bỏ qua cho đến khi bạn tắt.");
     const quietModeText = screen.getByText("Chế độ yên tĩnh");
     const quietModeRow = quietModeText.closest("[data-state]") as HTMLElement;
     expect(quietModeRow.dataset.state).toBe("on");
-    expect(within(quietModeRow).getByText("Đang bật: nhóm 2–4 đang được tạm giữ.")).toBeTruthy();
+    expect(
+      within(quietModeRow).getByText("Đang bật: nhóm 2–4 được bỏ qua cho đến khi bạn tắt."),
+    ).toBeTruthy();
 
     const voluntaryRow = screen
       .getByText("Mục tiêu bạn chọn")
       .closest("[data-state]") as HTMLElement;
     expect(voluntaryRow.dataset.state).toBe("held");
     expect(
-      within(voluntaryRow).getByText("Đang tạm giữ, sẽ gửi lại khi tắt yên tĩnh."),
+      within(voluntaryRow).getByText(
+        "Đang bỏ qua trong Chế độ yên tĩnh; thông báo mới sẽ tiếp tục khi bạn tắt.",
+      ),
     ).toBeTruthy();
 
     const suggestionRow = screen
@@ -157,6 +161,7 @@ describe("NotificationSettingsCard", () => {
 
     const infoRow = screen.getByText("Chỉ để biết").closest("[data-state]") as HTMLElement;
     expect(infoRow.dataset.state).toBe("held");
+    expect(container.textContent).not.toMatch(/sẽ gửi lại/i);
   });
 
   it("toggles quiet hours off and back on and updates start/end times", async () => {

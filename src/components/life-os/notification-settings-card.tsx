@@ -44,7 +44,8 @@ const OPTIONAL_GROUPS: readonly GroupRowConfig[] = [
   },
 ];
 
-const HELD_DESCRIPTION = "Đang tạm giữ, sẽ gửi lại khi tắt yên tĩnh.";
+const HELD_DESCRIPTION =
+  "Đang bỏ qua trong Chế độ yên tĩnh; thông báo mới sẽ tiếp tục khi bạn tắt.";
 
 const permissionListeners = new Set<() => void>();
 
@@ -262,8 +263,8 @@ export function NotificationSettingsCard() {
         title="Chế độ yên tĩnh"
         description={
           notifications.quietMode
-            ? "Đang bật: nhóm 2–4 đang được tạm giữ."
-            : "Tạm giữ nhóm 2–4 cho đến khi bạn tắt."
+            ? "Đang bật: nhóm 2–4 được bỏ qua cho đến khi bạn tắt."
+            : "Bỏ qua nhóm 2–4 cho đến khi bạn tắt."
         }
         state={notifications.quietMode ? "on" : "off"}
         disabled={controlsDisabled}
@@ -273,7 +274,7 @@ export function NotificationSettingsCard() {
       <SettingRow
         id="notif-quiet-hours"
         title="Giờ yên tĩnh"
-        description="Giữ nhóm 2–4 trong khung giờ này."
+        description="Bỏ qua nhóm 2–4 trong khung giờ này."
         state={notifications.quietHours !== null ? "on" : "off"}
         disabled={controlsDisabled}
         onCheckedChange={handleQuietHoursToggle}
