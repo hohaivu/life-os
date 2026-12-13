@@ -13,7 +13,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { useUpdateItem } from "@/lib/hooks";
-import { notify } from "@/lib/toast";
+import { notify, toast } from "@/lib/toast";
+import { isCommitmentState } from "@/lib/validators";
 import type { ItemDTO } from "@/types/life-os";
 import { Icon } from "./icon";
 
@@ -21,15 +22,32 @@ import { Icon } from "./icon";
 export function GoalDropAction({ item }: { item: ItemDTO }) {
   const update = useUpdateItem();
 
+  function save(status: "active" | "archived", successMessage: string) {
+    update.mutate(
+      // Explicit commitment and completedAt stop the generic PATCH from promoting or clearing them.
+      {
+        id: item.id,
+        status,
+        commitment: isCommitmentState(item.commitment) ? item.commitment : undefined,
+        completedAt: item.completedAt,
+      },
+      {
+        onSuccess: () => notify.success(successMessage),
+        onError: () =>
+          toast.error("Chưa lưu được, mục tiêu vẫn như cũ.", {
+            action: { label: "Thử lại", onClick: () => save(status, successMessage) },
+          }),
+      },
+    );
+  }
+
   if (item.status === "archived") {
     return (
       <Button
         size="sm"
         variant="outline"
-        onClick={() => {
-          update.mutate({ id: item.id, status: "active" });
-          notify.success("Chào mừng quay lại.");
-        }}
+        disabled={update.isPending}
+        onClick={() => save("active", "Chào mừng quay lại.")}
         className="gap-1.5"
       >
         <Icon name="RotateCcw" className="h-3.5 w-3.5" />
@@ -56,10 +74,7 @@ export function GoalDropAction({ item }: { item: ItemDTO }) {
         <AlertDialogFooter>
           <AlertDialogCancel>Để mình nghĩ thêm</AlertDialogCancel>
           <AlertDialogAction
-            onClick={() => {
-              update.mutate({ id: item.id, status: "archived" });
-              notify.success("Đã buông. Muốn quay lại lúc nào cũng được.");
-            }}
+            onClick={() => save("archived", "Đã buông. Muốn quay lại lúc nào cũng được.")}
           >
             Buông nhẹ
           </AlertDialogAction>
