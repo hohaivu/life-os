@@ -2,6 +2,7 @@ import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { runManagerAgent } from "@/lib/ai/agent";
 import { buildProposalCardBlocks } from "./blocks";
+import { prepareSlackMediaInput } from "./files";
 import { SLACK_INTENT_NOTES, slackChannelIntent } from "./channels";
 import { postSlackMessage } from "./client";
 
@@ -30,18 +31,21 @@ export async function runSlackAgentTurn(input: {
   channelId: string;
   threadTs: string;
   userMessage: string;
+  files?: unknown;
 }): Promise<void> {
-  const { channelId, threadTs, userMessage } = input;
+  const { channelId, threadTs, userMessage, files } = input;
   const threadId = `slack-${channelId}-${threadTs}`;
   const channelNote = SLACK_INTENT_NOTES[slackChannelIntent(channelId) ?? "today"];
 
   try {
+    const media = files ? await prepareSlackMediaInput(files, userMessage) : null;
     const result = await runManagerAgent({
       threadId,
       channel: "slack",
-      userMessage,
+      userMessage: media?.userMessage ?? userMessage,
       channelRef: { channelId, threadTs },
       channelNote,
+      ...(media?.attachments.length ? { attachments: media.attachments } : {}),
     });
 
     await postSlackMessage({

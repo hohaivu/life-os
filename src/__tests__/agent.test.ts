@@ -307,6 +307,31 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemPrompts[1]).toContain("trên cả Web và Slack.\n\nGhi nhớ dài hạn");
   });
 
+  it("sends an image attachment as a prompt part and stores only placeholder text", async () => {
+    const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Hóa đơn 45k.")] });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    await runManagerAgent({
+      threadId: "slack-C1-1",
+      channel: "slack",
+      userMessage: "",
+      attachments: [{ type: "file", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }],
+    });
+
+    const lastUser = model.doGenerateCalls[0]?.prompt.filter((m) => m.role === "user").at(-1);
+    expect(lastUser?.content).toEqual([
+      expect.objectContaining({ type: "file", mediaType: "image/png" }),
+    ]);
+    const userCreate = mockDb.agentMessage.create.mock.calls.find(
+      ([arg]) => (arg as { data: { role: string } }).data.role === "user",
+    );
+    expect(userCreate?.[0].data.content).toBe("[đã gửi 1 ảnh]");
+  });
+
   it("includes one-main-one-light & unstickMe prompt rules and runs suggestNextTask cleanly", async () => {
     mockDb.item.findMany.mockResolvedValueOnce([
       {
