@@ -448,11 +448,9 @@ export const createMemorySchema = z.object({
   value: z.string().trim().min(1).max(1000),
 });
 
-export const updateMemorySchema = z
-  .object({
-    value: z.string().trim().min(1).max(1000).optional(),
-    category: z.string().trim().min(1).max(60).optional(),
-  })
+export const updateMemorySchema = createMemorySchema
+  .pick({ value: true, category: true })
+  .partial()
   .refine((v) => v.value !== undefined || v.category !== undefined, {
     message: "Provide value or category",
   });

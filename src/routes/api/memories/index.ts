@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { bad, ok, parseBody } from "@/lib/api";
+import { bad, ok, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import {
   getAddressForm,
@@ -27,10 +27,8 @@ export async function POST(request: Request): Promise<Response> {
   const auth = await requireAuth(request, { allowApiToken: false });
   if (!auth) return bad("Unauthorized", 401);
 
-  const parsed = createMemorySchema.safeParse(await parseBody(request));
-  if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid memory payload", 400);
-  }
+  const parsed = await parseValidatedBody(request, createMemorySchema, "Invalid memory payload");
+  if (!parsed.success) return bad(parsed.error, 400);
 
   const memory = await observeMemory({ ...parsed.data, source: "explicit" });
   return ok({ memory: toMemoryDTO(memory) }, { status: 201 });

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { bad, notFound, ok, parseBody } from "@/lib/api";
+import { bad, notFound, ok, parseValidatedBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
 import { deleteMemory, toMemoryDTO, updateMemoryByOwner } from "@/lib/services/user-memory";
 import { updateMemorySchema } from "@/lib/validators";
@@ -11,10 +11,8 @@ export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
   const auth = await requireAuth(request, { allowApiToken: false });
   if (!auth) return bad("Unauthorized", 401);
 
-  const parsed = updateMemorySchema.safeParse(await parseBody(request));
-  if (!parsed.success) {
-    return bad(parsed.error.issues[0]?.message || "Invalid memory payload", 400);
-  }
+  const parsed = await parseValidatedBody(request, updateMemorySchema, "Invalid memory payload");
+  if (!parsed.success) return bad(parsed.error, 400);
 
   const { id } = await ctx.params;
   const memory = await updateMemoryByOwner(id, parsed.data);
