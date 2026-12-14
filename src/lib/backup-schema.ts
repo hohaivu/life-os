@@ -148,6 +148,9 @@ const backupFinanceBudgetSchema = z.object({
   category: z.string().min(1),
   limitAmount: backupDecimalSchema,
   currency: z.string().optional(),
+  envelopeType: z.string().optional(),
+  carryoverAmount: backupDecimalSchema.optional(),
+  rolledOver: z.boolean().optional(),
   ...requiredTimestamps,
 });
 

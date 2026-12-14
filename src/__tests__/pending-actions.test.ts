@@ -208,6 +208,68 @@ describe("pending-actions service", () => {
     expect(budgetUpserts).toHaveLength(1);
   });
 
+  it("budget_update leaves envelopeType untouched when omitted and sets it when sent", async () => {
+    const pending = (id: string, payload: Record<string, unknown>): MockPendingRow => ({
+      id,
+      source: "web",
+      channelRef: null,
+      actionType: "budget_update",
+      summary: "Budget",
+      payload: { month: "2026-12", category: "Tết", limitAmount: 1_000_000, ...payload },
+      status: "pending",
+      expiresAt: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      error: null,
+    });
+
+    const omitted = createInMemoryPrisma(pending("pa-omit", {}));
+    await resolvePendingAction(
+      "pa-omit",
+      { decision: "approve", resolvedBy: "web" },
+      omitted.prisma as never,
+    );
+    const omitArgs = omitted.budgetUpserts[0] as { update: Record<string, unknown> };
+    // Prisma skips undefined fields, so an existing fund keeps its type
+    expect(omitArgs.update.envelopeType).toBeUndefined();
+    expect(omitArgs.update).not.toHaveProperty("carryoverAmount");
+
+    const sent = createInMemoryPrisma(pending("pa-sent", { envelopeType: "seasonal" }));
+    await resolvePendingAction(
+      "pa-sent",
+      { decision: "approve", resolvedBy: "web" },
+      sent.prisma as never,
+    );
+    expect(sent.budgetUpserts[0]).toMatchObject({
+      update: { envelopeType: "seasonal" },
+      create: { envelopeType: "seasonal" },
+    });
+    expect((sent.budgetUpserts[0] as { update: object }).update).not.toHaveProperty(
+      "carryoverAmount",
+    );
+
+    // Converting a fund to a category budget keeps its carried balance (only the rollover writes it)
+    const converted = createInMemoryPrisma(pending("pa-conv", { envelopeType: "category" }));
+    await resolvePendingAction(
+      "pa-conv",
+      { decision: "approve", resolvedBy: "web" },
+      converted.prisma as never,
+    );
+    expect(converted.budgetUpserts[0]).toMatchObject({ update: { envelopeType: "category" } });
+    expect((converted.budgetUpserts[0] as { update: object }).update).not.toHaveProperty(
+      "carryoverAmount",
+    );
+
+    const bad = createInMemoryPrisma(pending("pa-bad-type", { envelopeType: "sinking" }));
+    const res = await resolvePendingAction(
+      "pa-bad-type",
+      { decision: "approve", resolvedBy: "web" },
+      bad.prisma as never,
+    );
+    expect(res.action.status).toBe("failed");
+    expect(bad.budgetUpserts).toHaveLength(0);
+  });
+
   it("throws PendingActionNotFoundError (404) when row does not exist", async () => {
     const { prisma } = createInMemoryPrisma();
 

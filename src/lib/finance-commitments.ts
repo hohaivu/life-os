@@ -489,3 +489,40 @@ export function parseInstallmentForm(
     value: { title, provider, total, months, amount, paidCount, startDate },
   };
 }
+
+/** Expense totals keyed by normalized category; the one spent rule budgets and fund rollover share. */
+export function sumExpenseByCategory(
+  transactions: ReadonlyArray<{ kind: string; amount: FinanceNumericInput; category: string }>,
+): Map<string, number> {
+  const spent = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.kind !== "expense") continue;
+    const key = normalizeFinanceCategory(tx.category);
+    spent.set(key, roundCurrency((spent.get(key) ?? 0) + toFinanceNumber(tx.amount)));
+  }
+  return spent;
+}
+
+/** A budget's month balance: a fund's carry-over adds to its limit; category budgets ignore it. */
+export function budgetBalance(
+  budget: {
+    category: string;
+    limitAmount: FinanceNumericInput;
+    envelopeType?: string;
+    carryoverAmount?: FinanceNumericInput;
+  },
+  spentByCategory: Map<string, number>,
+) {
+  const limitAmount = toFinanceNumber(budget.limitAmount);
+  const isFund = budget.envelopeType !== undefined && budget.envelopeType !== "category";
+  const carryoverAmount = isFund ? toFinanceNumber(budget.carryoverAmount ?? 0) : 0;
+  const available = roundCurrency(limitAmount + carryoverAmount);
+  const spent = spentByCategory.get(normalizeFinanceCategory(budget.category)) ?? 0;
+  return {
+    limitAmount,
+    carryoverAmount,
+    available,
+    spent,
+    remaining: roundCurrency(available - spent),
+  };
+}

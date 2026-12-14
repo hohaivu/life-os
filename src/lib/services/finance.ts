@@ -15,6 +15,8 @@ import {
   normalizeMonthlyEquivalent,
   resolveFinanceCurrency,
   roundCurrency,
+  sumExpenseByCategory,
+  budgetBalance,
   toFinanceNumber,
   type FinanceNumericInput,
 } from "@/lib/finance-commitments";
@@ -93,6 +95,8 @@ export type FinanceBudgetLike = {
   category: string;
   limitAmount: number | string | { toNumber(): number };
   currency?: string;
+  envelopeType?: string;
+  carryoverAmount?: number | string | { toNumber(): number };
 };
 
 export type FinanceAccountLike = {
@@ -111,7 +115,7 @@ export type SerializedTransaction<T extends FinanceTransactionLike = FinanceTran
 };
 
 export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = {
-  [K in keyof T]: K extends "limitAmount" ? number : T[K];
+  [K in keyof T]: K extends "limitAmount" | "carryoverAmount" ? number : T[K];
 };
 
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
@@ -397,6 +401,9 @@ export function serializeBudget<T extends FinanceBudgetLike>(budget: T): Seriali
   return {
     ...budget,
     limitAmount: toFinanceNumber(budget.limitAmount),
+    ...(budget.carryoverAmount !== undefined && {
+      carryoverAmount: toFinanceNumber(budget.carryoverAmount),
+    }),
   } as SerializedBudget<T>;
 }
 
@@ -487,15 +494,13 @@ export function computeMonthlySummary(params: {
   let income = 0;
   let expense = 0;
   let saving = 0;
-  const spentByCategory = new Map<string, number>();
+  const spentByCategory = sumExpenseByCategory(monthTransactions);
 
   for (const tx of monthTransactions) {
     if (tx.kind === "income") {
       income += tx.amount;
     } else if (tx.kind === "expense") {
       expense += tx.amount;
-      const key = normalizeFinanceCategory(tx.category);
-      spentByCategory.set(key, roundCurrency((spentByCategory.get(key) ?? 0) + tx.amount));
     } else if (tx.kind === "saving") {
       saving += tx.amount;
     }
@@ -509,17 +514,13 @@ export function computeMonthlySummary(params: {
   const budgets: FinanceBudgetItem[] = params.budgets
     .filter((b) => b.month === month)
     .map((b) => {
-      const limitAmount = toFinanceNumber(b.limitAmount);
-      const spent = spentByCategory.get(normalizeFinanceCategory(b.category)) ?? 0;
-      const remaining = roundCurrency(limitAmount - spent);
-      const percent = limitAmount > 0 ? Math.round((spent / limitAmount) * 100) : 0;
+      const balance = budgetBalance(b, spentByCategory);
       return {
         id: b.id,
         category: b.category,
-        limitAmount,
-        spent,
-        remaining,
-        percent,
+        envelopeType: b.envelopeType ?? "category",
+        ...balance,
+        percent: balance.available > 0 ? Math.round((balance.spent / balance.available) * 100) : 0,
       };
     });
 
