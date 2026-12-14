@@ -1,3 +1,4 @@
+import { isAiProvider } from "@/lib/ai/models";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { parseJsonObject } from "@/lib/api";
 import { db } from "@/lib/db";
@@ -11,7 +12,8 @@ import type { CurrencyCode, PreferencesDTO } from "@/types/life-os";
 export interface StoredPreferences {
   aiEnabled: boolean;
   aiSmartInbox: boolean;
-  aiProvider: PreferencesDTO["aiProvider"];
+  /** Unset when never chosen or retired (legacy built-in SDK); provider resolution then infers from env. */
+  aiProvider?: PreferencesDTO["aiProvider"];
   aiApiKey: string;
   aiBaseUrl: string;
   aiModel: string;
@@ -28,7 +30,6 @@ export interface StoredPreferences {
 export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
   aiEnabled: true,
   aiSmartInbox: true,
-  aiProvider: "z-ai-sdk", // z-ai-sdk | openai-compatible | custom
   aiApiKey: "",
   aiBaseUrl: "",
   aiModel: "",
@@ -56,11 +57,13 @@ async function resolvePrefsUserId(userId?: string): Promise<string | null> {
   return primaryUser?.id ?? null;
 }
 
-function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
+export function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
   const saved = parseJsonObject<Partial<StoredPreferences>>(raw);
   return {
     ...DEFAULT_STORED_PREFERENCES,
     ...saved,
+    // Retired (legacy built-in SDK) and unknown providers read as unset.
+    aiProvider: isAiProvider(saved?.aiProvider) ? saved.aiProvider : undefined,
     notifications: resolveNotificationPrefs(saved?.notifications),
   };
 }

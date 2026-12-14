@@ -72,6 +72,34 @@ describe("/api/preferences notifications merge & validation", () => {
     });
   });
 
+  it("shows the env-inferred provider when none is saved, so a saved key matches it", async () => {
+    vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "env-google-key");
+    try {
+      const { GET } = getPreferencesHandlers();
+      const res = await GET({ request: new Request("http://localhost/api/preferences") });
+      await expect(res.json()).resolves.toMatchObject({ aiProvider: "google" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("shows a legacy provider as the default but keeps it unset in storage on PATCH", async () => {
+    storedRowValue = JSON.stringify({ aiProvider: "z-ai-sdk" });
+    const { GET, PATCH } = getPreferencesHandlers();
+
+    const res = await GET({ request: new Request("http://localhost/api/preferences") });
+    await expect(res.json()).resolves.toMatchObject({ aiProvider: "anthropic" });
+
+    await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currency: "USD" }),
+      }),
+    });
+    expect(JSON.parse(storedRowValue ?? "{}")).not.toHaveProperty("aiProvider");
+  });
+
   it("merges notifications one level deep on PATCH and preserves explicit null quietHours", async () => {
     storedRowValue = JSON.stringify({
       currency: "USD",

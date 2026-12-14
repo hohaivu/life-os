@@ -142,6 +142,8 @@ A removed row returns 409 when a row that the restore keeps still references it.
 - Decimal fields accept a string or a number. The fields are `balance`, `limitAmount` and `amount`.
 - `category` and `key` in `UserMemory` accept an empty string. The restore keeps the value as it is.
 - Reason for empty strings: the memory tool can store an empty string, and `GET` returns that row.
+- `UserMemory` rows accept four optional fields: `evidenceCount`, `source`, `lastObservedAt` and `expiresAt`. `source` accepts `explicit`, `inferred` or `slip_event`.
+- A file without the four fields restores with the database defaults. Reason: files written before these fields existed still restore.
 - `payload` in `PendingAction` is required and may be `null`. A `null` payload is stored as JSON null.
 - `channelRef` in `PendingAction` and `toolCalls` in `AgentMessage` are nullable. A `null` value is stored as SQL NULL.
 
@@ -189,16 +191,16 @@ The Settings page shows a "Reset database" button. Its confirmation dialog warns
 - The `type` value defaults to `finance`. An empty `type` also uses `finance`.
 - An unknown `type` returns 400 `Unknown export type. Use finance, reviews, items, transactions, accounts, budgets, memories, or actions.`
 
-| Type           | Rows                                                                     | Order                             | Limit        | Columns                                                                                  |
-| -------------- | ------------------------------------------------------------------------ | --------------------------------- | ------------ | ---------------------------------------------------------------------------------------- |
-| `finance`      | Items of type `finance`.                                                 | Due date, ascending.              | None.        | Title, Kind, Amount, Recurrence, Date, Status, Domain, Project                           |
-| `reviews`      | `Review` rows.                                                           | Date, descending.                 | None.        | Type, Date, Mood, Energy, Wins, Challenges, Learnings, Gratitude, Priorities, Notes      |
-| `items`        | `Item` rows.                                                             | Created date, descending.         | Newest 1000. | Type, Title, Status, Priority, Domain, Project, DueDate, CompletedDate, Content          |
-| `transactions` | `FinanceTransaction` rows, with the account name.                        | Occurred date, descending.        | None.        | Date, Kind, Amount, Currency, Category, Note, Account, RecurringRule                     |
-| `accounts`     | `FinanceAccount` rows.                                                   | Name, ascending.                  | None.        | Name, Type, Balance, Currency                                                            |
-| `budgets`      | `FinanceBudget` rows.                                                    | Month, descending, then category. | None.        | Month, Category, Limit, Currency                                                         |
-| `memories`     | `UserMemory` rows.                                                       | Category, then key, ascending.    | None.        | Category, Key, Value, Confidence, UpdatedAt                                              |
-| `actions`      | `PendingAction` rows. The `payload` and `channelRef` fields are omitted. | Created date, descending.         | None.        | CreatedAt, Source, ActionType, Summary, Status, ExpiresAt, ResolvedAt, ResolvedBy, Error |
+| Type           | Rows                                                                     | Order                             | Limit        | Columns                                                                                       |
+| -------------- | ------------------------------------------------------------------------ | --------------------------------- | ------------ | --------------------------------------------------------------------------------------------- |
+| `finance`      | Items of type `finance`.                                                 | Due date, ascending.              | None.        | Title, Kind, Amount, Recurrence, Date, Status, Domain, Project                                |
+| `reviews`      | `Review` rows.                                                           | Date, descending.                 | None.        | Type, Date, Mood, Energy, Wins, Challenges, Learnings, Gratitude, Priorities, Notes           |
+| `items`        | `Item` rows.                                                             | Created date, descending.         | Newest 1000. | Type, Title, Status, Priority, Domain, Project, DueDate, CompletedDate, Content               |
+| `transactions` | `FinanceTransaction` rows, with the account name.                        | Occurred date, descending.        | None.        | Date, Kind, Amount, Currency, Category, Note, Account, RecurringRule                          |
+| `accounts`     | `FinanceAccount` rows.                                                   | Name, ascending.                  | None.        | Name, Type, Balance, Currency                                                                 |
+| `budgets`      | `FinanceBudget` rows.                                                    | Month, descending, then category. | None.        | Month, Category, Limit, Currency                                                              |
+| `memories`     | `UserMemory` rows.                                                       | Category, then key, ascending.    | None.        | Category, Key, Value, Source, EvidenceCount, Confidence, LastObservedAt, ExpiresAt, UpdatedAt |
+| `actions`      | `PendingAction` rows. The `payload` and `channelRef` fields are omitted. | Created date, descending.         | None.        | CreatedAt, Source, ActionType, Summary, Status, ExpiresAt, ResolvedAt, ResolvedBy, Error      |
 
 - The `actions` type omits the raw JSON fields. Reason: the JSON backup holds these fields.
 - The `items` type holds the first 200 characters of `Content`. Line feeds in `Content` become spaces.

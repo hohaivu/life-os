@@ -1,3 +1,4 @@
+import type { AiProvider } from "@/lib/ai/models";
 import type {
   Domain,
   HabitLog,
@@ -363,7 +364,7 @@ export interface SearchResponse {
 export interface PreferencesDTO {
   aiEnabled: boolean;
   aiSmartInbox: boolean;
-  aiProvider: "google" | "openai" | "anthropic" | "openai-compatible" | "z-ai-sdk" | "custom";
+  aiProvider: AiProvider;
   aiBaseUrl: string;
   aiModel: string;
   qrLoginEnabled: boolean;

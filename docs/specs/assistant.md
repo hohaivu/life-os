@@ -28,7 +28,7 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 
 1. The agent loads the owner preferences.
 2. The agent loads the last 12 chat messages.
-3. The agent loads up to 25 user memories.
+3. The agent loads up to 25 in-use user memories. See `docs/specs/memory.md`.
 4. The agent saves the user message.
 5. The model runs with at most 5 steps.
 6. The agent saves the assistant message with its tool calls.
@@ -38,6 +38,7 @@ Reason: the 5-step limit caps the cost of one chat turn. The code does not state
 ## Tool classes
 
 - Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `suggestNextTask`, `unstickMe`, and `saveUserMemory`.
+- `saveUserMemory` takes an optional `source`: `explicit` (the default) or `inferred`. See `docs/specs/memory.md`.
 - Proposal tools include `proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, and `proposeBudgetUpdate`.
 - A proposal tool never changes data. It creates a pending action.
 
@@ -173,6 +174,7 @@ The agent prompt contains these rules for the owner's next task and obligations:
 - The agent always names the real deadline and the promised person of an obligation.
 - The agent never moves or shelves an obligation on its own. It asks first or uses `proposeGuiltFreeReschedule`.
 - The agent captures an idea by default. It commits an item only when the owner asks.
+- The agent never states a personal pattern from one or two observations.
 
 Reason: the owner rules for focus and for obligations.
 
@@ -182,6 +184,24 @@ Reason: the owner rules for focus and for obligations.
 - Adding a manager tool adds an MCP tool with the same name.
 
 Reason: not stated in the code.
+
+## Model tier
+
+The app has two model tiers, `main` and `cheap`. `resolveLanguageModel` in `src/lib/ai/provider.ts` picks one. The default tier is `main`.
+
+- The manager agent uses `main`.
+- The `cheap` tier serves the memory insight pass (`src/lib/services/memory-insights.ts`) and the smart inbox route (`src/routes/api/ai/smart-inbox.ts`).
+- For Anthropic, `main` is `claude-opus-5-5` and `cheap` is `claude-haiku-5-5`. The IDs live in `src/lib/ai/models.ts`.
+- For Anthropic, the `cheap` tier ignores the owner's model setting and `AI_MODEL`. The `main` tier uses that setting.
+- For a provider without built-in IDs, the model setting serves both tiers. Code: `src/lib/ai/provider.ts:118`.
+- There is no separate light tier and no `AI_LIGHT_MODEL` variable.
+
+Reason for two tiers: not stated in the code.
+
+### Provider shown in Settings
+
+- When no provider is saved, the preferences read returns the provider set by the environment. Otherwise it returns the default provider. Reason: the code comment says the shown provider must match the provider the resolver uses.
+- `Save AI Settings` sends the shown provider with any new API key. Reason: the code comment says a key must not land on a different, environment-set provider.
 
 ## Invariants
 
@@ -194,6 +214,7 @@ Reason: not stated in the code.
 
 - `manageTask` does not guard a direct edit of `hardDeadline`, `promisedTo`, or `commitment`. The agent rules ask for confirmation, but the code does not enforce it for those fields. The code does not state whether this gap is intended.
 - The next-task loader reads at most 100 candidates ordered by obligation first. When more than 100 committed tasks exist, a due-today soft task can fall outside the read. The code does not state whether the limit is acceptable.
+- `src/lib/ai/provider.ts:118`: for Anthropic, the `cheap` tier ignores the owner's model setting. The code does not state whether this is intended.
 - `src/lib/ai/tools.ts`: the `getTodayContext` description and the morning briefing prompt use the word overdue. The owner rule for face-safe display is in `docs/specs/items.md`. Confirm whether model-facing text needs the same rule.
 
 ## Related decisions

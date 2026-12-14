@@ -18,11 +18,17 @@ export function createUserMemoryFake() {
   }
 
   const userMemory = {
-    findMany: vi.fn(async (args?: { take?: number }) =>
-      [...rows]
-        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-        .slice(0, args?.take ?? rows.length)
-        .map((r) => ({ ...r })),
+    // Supports the one `where` shape callers use: not expired (`expiresAt` null or after `gt`).
+    findMany: vi.fn(
+      async (args?: { take?: number; where?: { OR: [unknown, { expiresAt: { gt: Date } }] } }) =>
+        rows
+          .filter((r) => {
+            const gt = args?.where?.OR[1].expiresAt.gt;
+            return !gt || r.expiresAt === null || r.expiresAt > gt;
+          })
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .slice(0, args?.take ?? rows.length)
+          .map((r) => ({ ...r })),
     ),
     findUnique: vi.fn(async ({ where }: { where: { id?: string; key?: string } }) => {
       const row = rows.find((r) => (where.id ? r.id === where.id : r.key === where.key));
@@ -75,11 +81,13 @@ export function createUserMemoryFake() {
         return { ...row };
       },
     ),
-    deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => {
-      const i = rows.findIndex((r) => r.id === where.id);
-      if (i === -1) return { count: 0 };
-      rows.splice(i, 1);
-      return { count: 1 };
+    deleteMany: vi.fn(async ({ where }: { where: { id?: string; expiresAt?: { lt: Date } } }) => {
+      const lt = where.expiresAt?.lt;
+      const doomed = rows.filter((r) =>
+        lt ? r.expiresAt !== null && r.expiresAt < lt : r.id === where.id,
+      );
+      for (const r of doomed) rows.splice(rows.indexOf(r), 1);
+      return { count: doomed.length };
     }),
   };
 

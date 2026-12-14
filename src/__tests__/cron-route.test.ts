@@ -63,6 +63,10 @@ vi.mock("@/lib/services/scheduler", async () => {
   };
 });
 
+vi.mock("@/lib/services/memory-insights", () => ({
+  runMemoryInsights: vi.fn(async () => ({ skipped: "no_new_data", expired: 0 })),
+}));
+
 import { Route as CronRoute } from "@/routes/api/cron/$job";
 
 function getCronGetHandler() {
