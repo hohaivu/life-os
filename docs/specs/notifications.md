@@ -59,14 +59,20 @@ The cron route runs these steps in order:
 1. It checks the `CRON_SECRET` bearer header. A failed check returns `401`.
 2. It accepts only the `scheduler` job or a notification job. Any other name returns `404`.
 3. The `scheduler` job acquires the lock `scheduler` for the day. A duplicate lock returns `already_executed`. Otherwise it runs the scheduler and returns.
-4. The `morning` job acquires the same `scheduler` lock for the day. When it gets the lock, it runs the scheduler before the Slack check and the policy gate.
-5. The `morning` job acquires the lock `memory` for the day. When it gets the lock, it runs the memory insight pass before the Slack check and the policy gate.
+4. The `morning` job acquires the system lock `scheduler` for the day. When it gets the lock, it runs the scheduler before the Slack check and the policy gate.
+5. The `morning` job starts the memory insight pass in the background. The route does not wait for the pass. Inside the pass, the system lock `memory` for the day is taken first. A second call on the same day skips the pass.
 6. When Slack is not configured, the route returns `skipped` with reason `Slack is not configured`.
-7. For a notification job, the policy gate runs. A held message returns `skipped` with its reason, before any lock is written.
-8. The route acquires a lock row for the job and the day, on the Slack channel. A duplicate lock returns `already_executed`.
+7. For a notification job, the policy gate runs. A held message returns `skipped` with its reason, before the Slack lock is written.
+8. The route acquires the Slack lock row for the job and the day, on the Slack channel. A duplicate lock returns `already_executed`.
 9. The job body runs. The `morning` job posts the Slack briefing with up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks those reminders sent only when Slack returns `ok`.
 
-Reason: the owner rule is that the scheduler is never gated. The `morning` job is the only Vercel cron in `vercel.json`, so it runs the scheduler even when its briefing is held. The memory pass follows the scheduler placement. See `docs/decisions/2026-12-13-memory-insights-in-morning-cron.md`.
+The `morning` response carries the `scheduler` summary when the scheduler ran. It has no memory field. The memory outcome goes to the server log only.
+
+Lock types: the `scheduler` and `memory` locks are system locks for the day (channel `system`). The Slack lock is the lock on the Slack channel. Only the Slack lock is skipped when a message is held.
+
+What survives a held briefing: the scheduler run, the `scheduler` and `memory` system locks, and the memory insight pass. The held `morning` message writes no Slack lock and sends nothing.
+
+Reason: the owner rule is that the scheduler is never gated. The `morning` job is the only Vercel cron in `vercel.json`, so it runs the scheduler even when its briefing is held. The memory pass follows the scheduler placement, and it runs in the background so it never delays the briefing. See `docs/decisions/2026-12-13-memory-insights-in-morning-cron.md`.
 
 Note: the scheduler lock is written before the scheduler runs. A failed run leaves the day locked. See Open questions. The `memory` lock works the same way. A failed pass leaves the day locked. See `docs/specs/memory.md`, Insight pass failures.
 
@@ -95,7 +101,7 @@ Reason: report §4.3 maps the alert to the voluntary group.
 - A held message is dropped. It is not queued or digested. Reason: see the decision `2026-12-13-notification-groups-and-quiet-hours.md`.
 - Quiet hours use the owner's timezone. Reason: the owner sees quiet hours in local time.
 - The `morning` job runs the scheduler before the policy gate. Reason: the scheduler must not depend on the owner's notification settings.
-- The `morning` job runs the memory insight pass before the policy gate. Reason: the pass follows the scheduler placement.
+- The `morning` job starts the memory insight pass before the policy gate, in the background. Reason: the code comment says the pass must never delay the briefing.
 
 ## Open questions
 

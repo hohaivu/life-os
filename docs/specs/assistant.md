@@ -198,6 +198,11 @@ The app has two model tiers, `main` and `cheap`. `resolveLanguageModel` in `src/
 
 Reason for two tiers: not stated in the code.
 
+### Provider shown in Settings
+
+- When no provider is saved, the preferences read returns the provider set by the environment. Otherwise it returns the default provider. Reason: the code comment says the shown provider must match the provider the resolver uses.
+- `Save AI Settings` sends the shown provider with any new API key. Reason: the code comment says a key must not land on a different, environment-set provider.
+
 ## Invariants
 
 - A proposal tool never writes the target item. Reason: the owner confirms each change.
