@@ -35,6 +35,7 @@ import { fmtDate, toUtcDateInput } from "@/lib/dates";
 import { getErrorMessage, parseJsonObject } from "@/lib/api";
 import { backupPayloadSchema } from "@/lib/backup-schema";
 import type { UpdatePreferencesInput } from "@/lib/validators";
+import { AI_DEFAULT_MODELS, DEFAULT_AI_PROVIDER, isAiProvider } from "@/lib/ai/models";
 import type {
   BackupPayload,
   PreferencesDTO,
@@ -44,19 +45,6 @@ import type {
   Setup2FAResponse,
   TwoFAStatusResponse,
 } from "@/types/life-os";
-
-const AI_PROVIDERS = new Set<PreferencesDTO["aiProvider"]>([
-  "google",
-  "openai",
-  "anthropic",
-  "openai-compatible",
-  "z-ai-sdk",
-  "custom",
-]);
-
-function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
-  return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
-}
 
 const SUPPORTED_TIMEZONES: string[] =
   typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
@@ -115,6 +103,7 @@ export function SettingsView() {
   const [savingAi, setSavingAi] = useState(false);
   const aiBaseUrlValue = aiBaseUrlDraft ?? prefs?.aiBaseUrl ?? "";
   const aiModelValue = aiModelDraft ?? prefs?.aiModel ?? "";
+  const aiProvider = prefs?.aiProvider ?? DEFAULT_AI_PROVIDER;
 
   // QR login from settings
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -549,7 +538,7 @@ export function SettingsView() {
                   AI Provider
                 </Label>
                 <Select
-                  value={prefs?.aiProvider || "z-ai-sdk"}
+                  value={aiProvider}
                   onValueChange={(v) => {
                     if (isAiProvider(v)) void updatePrefs({ aiProvider: v });
                   }}
@@ -564,102 +553,98 @@ export function SettingsView() {
                     <SelectItem value="openai-compatible">
                       OpenAI-compatible (Groq, Together, Ollama, etc.)
                     </SelectItem>
-                    <SelectItem value="z-ai-sdk">Z.AI SDK (built-in)</SelectItem>
                     <SelectItem value="custom">Custom endpoint</SelectItem>
                   </SelectContent>
                 </Select>
                 <p className="mt-1 text-[10px] text-muted-foreground">
-                  {prefs?.aiProvider === "google" &&
-                    "Uses Google Gemini via Vercel AI SDK. Default model: gemini-2.5-flash."}
-                  {prefs?.aiProvider === "openai" &&
-                    "Uses OpenAI via Vercel AI SDK. Default model: gpt-4o-mini."}
-                  {prefs?.aiProvider === "anthropic" &&
-                    "Uses Anthropic Claude via Vercel AI SDK. Default model: claude-sonnet-4-5."}
-                  {prefs?.aiProvider === "z-ai-sdk" &&
-                    "Uses the built-in z-ai-web-dev-sdk. No configuration needed."}
-                  {prefs?.aiProvider === "openai-compatible" &&
-                    "Works with any OpenAI-compatible API. Enter your API key and base URL below."}
-                  {prefs?.aiProvider === "custom" &&
-                    "Enter a custom API endpoint, key, and model name."}
+                  {aiProvider === "google" &&
+                    "Uses Google Gemini via Vercel AI SDK. A model ID is required."}
+                  {aiProvider === "openai" &&
+                    "Uses OpenAI via Vercel AI SDK. A model ID is required."}
+                  {aiProvider === "anthropic" &&
+                    `Uses Anthropic Claude via Vercel AI SDK. Default model: ${AI_DEFAULT_MODELS.anthropic.main}.`}
+                  {aiProvider === "openai-compatible" &&
+                    "Works with any OpenAI-compatible API. Enter your API key, base URL and model ID below."}
+                  {aiProvider === "custom" && "Enter a custom API endpoint, key, and model ID."}
                 </p>
               </div>
 
-              {prefs?.aiProvider && prefs.aiProvider !== "z-ai-sdk" && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="space-y-3 rounded-lg border border-border/40 p-3"
-                >
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="space-y-3 rounded-lg border border-border/40 p-3"
+              >
+                <div>
+                  <Label
+                    htmlFor="ai-api-key"
+                    className="mb-1 block text-[11px] font-medium text-muted-foreground"
+                  >
+                    API Key {prefs?.hasApiKey && "(saved)"}
+                  </Label>
+                  <Input
+                    id="ai-api-key"
+                    type="password"
+                    value={aiApiKeyDraft}
+                    placeholder={
+                      prefs?.hasApiKey
+                        ? "•••••••• (saved)"
+                        : aiProvider === "google"
+                          ? "AIza..."
+                          : aiProvider === "anthropic"
+                            ? "sk-ant-..."
+                            : "sk-..."
+                    }
+                    onChange={(e) => setAiApiKeyDraft(e.target.value)}
+                    className="h-9"
+                  />
+                </div>
+                {(aiProvider === "openai-compatible" || aiProvider === "custom") && (
                   <div>
-                    <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
-                      API Key {prefs?.hasApiKey && "(saved)"}
-                    </Label>
-                    <Input
-                      type="password"
-                      value={aiApiKeyDraft}
-                      placeholder={
-                        prefs?.hasApiKey
-                          ? "•••••••• (saved)"
-                          : prefs?.aiProvider === "google"
-                            ? "AIza..."
-                            : prefs?.aiProvider === "anthropic"
-                              ? "sk-ant-..."
-                              : "sk-..."
-                      }
-                      onChange={(e) => setAiApiKeyDraft(e.target.value)}
-                      className="h-9"
-                    />
-                  </div>
-                  {(prefs?.aiProvider === "openai-compatible" ||
-                    prefs?.aiProvider === "custom") && (
-                    <div>
-                      <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
-                        Base URL
-                      </Label>
-                      <Input
-                        value={aiBaseUrlValue}
-                        onChange={(e) => setAiBaseUrlDraft(e.target.value)}
-                        placeholder="https://api.openai.com/v1"
-                        className="h-9"
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
-                      Model
-                    </Label>
-                    <Input
-                      value={aiModelValue}
-                      onChange={(e) => setAiModelDraft(e.target.value)}
-                      placeholder={
-                        prefs?.aiProvider === "google"
-                          ? "gemini-2.5-flash"
-                          : prefs?.aiProvider === "anthropic"
-                            ? "claude-sonnet-4-5"
-                            : "gpt-4o-mini"
-                      }
-                      className="h-9"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <p className="text-[10px] text-muted-foreground">
-                      Model hints: gemini-2.5-flash, gpt-4o-mini, claude-sonnet-4-5.
-                    </p>
-                    <Button
-                      size="sm"
-                      onClick={saveAiSettings}
-                      disabled={savingAi}
-                      className="shrink-0 gap-1.5"
+                    <Label
+                      htmlFor="ai-base-url"
+                      className="mb-1 block text-[11px] font-medium text-muted-foreground"
                     >
-                      <Icon
-                        name={savingAi ? "Loader2" : "Save"}
-                        className={`h-3.5 w-3.5 ${savingAi ? "animate-spin" : ""}`}
-                      />
-                      Save AI Settings
-                    </Button>
+                      Base URL
+                    </Label>
+                    <Input
+                      id="ai-base-url"
+                      value={aiBaseUrlValue}
+                      onChange={(e) => setAiBaseUrlDraft(e.target.value)}
+                      placeholder="https://api.openai.com/v1"
+                      className="h-9"
+                    />
                   </div>
-                </motion.div>
-              )}
+                )}
+                <div>
+                  <Label
+                    htmlFor="ai-model"
+                    className="mb-1 block text-[11px] font-medium text-muted-foreground"
+                  >
+                    Model
+                  </Label>
+                  <Input
+                    id="ai-model"
+                    value={aiModelValue}
+                    onChange={(e) => setAiModelDraft(e.target.value)}
+                    placeholder={AI_DEFAULT_MODELS[aiProvider]?.main ?? "Model ID"}
+                    className="h-9"
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    onClick={saveAiSettings}
+                    disabled={savingAi}
+                    className="shrink-0 gap-1.5"
+                  >
+                    <Icon
+                      name={savingAi ? "Loader2" : "Save"}
+                      className={`h-3.5 w-3.5 ${savingAi ? "animate-spin" : ""}`}
+                    />
+                    Save AI Settings
+                  </Button>
+                </div>
+              </motion.div>
             </motion.div>
           )}
         </div>

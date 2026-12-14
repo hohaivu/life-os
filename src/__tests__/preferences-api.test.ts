@@ -72,6 +72,23 @@ describe("/api/preferences notifications merge & validation", () => {
     });
   });
 
+  it("shows a legacy provider as the default but keeps it unset in storage on PATCH", async () => {
+    storedRowValue = JSON.stringify({ aiProvider: "z-ai-sdk" });
+    const { GET, PATCH } = getPreferencesHandlers();
+
+    const res = await GET({ request: new Request("http://localhost/api/preferences") });
+    await expect(res.json()).resolves.toMatchObject({ aiProvider: "anthropic" });
+
+    await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currency: "USD" }),
+      }),
+    });
+    expect(JSON.parse(storedRowValue ?? "{}")).not.toHaveProperty("aiProvider");
+  });
+
   it("merges notifications one level deep on PATCH and preserves explicit null quietHours", async () => {
     storedRowValue = JSON.stringify({
       currency: "USD",

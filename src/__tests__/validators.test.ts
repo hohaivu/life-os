@@ -116,6 +116,10 @@ describe("Zod allowlist validators", () => {
     expect(prefs.essentialsPerDay).toBe(100_000);
     expect(prefs.minimumBuffer).toBe(2_000_000);
     expect((prefs as Record<string, unknown>).role).toBeUndefined();
+    expect(updatePreferencesSchema.safeParse({ aiProvider: "z-ai-sdk" }).success).toBe(false);
+    for (const aiProvider of ["google", "openai", "anthropic", "openai-compatible", "custom"]) {
+      expect(updatePreferencesSchema.safeParse({ aiProvider }).success).toBe(true);
+    }
     expect(updatePreferencesSchema.safeParse({ paydayDayOfMonth: 0 }).success).toBe(false);
     expect(updatePreferencesSchema.safeParse({ paydayDayOfMonth: 32 }).success).toBe(false);
     expect(updatePreferencesSchema.safeParse({ essentialsPerDay: -1 }).success).toBe(false);

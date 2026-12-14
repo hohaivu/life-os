@@ -4,6 +4,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { decryptSecret } from "@/lib/crypto";
+import { AI_DEFAULT_MODELS, DEFAULT_AI_PROVIDER, type AiModelTier } from "@/lib/ai/models";
 import { loadStoredPrefs, type StoredPreferences } from "@/lib/services/preferences";
 
 type ResolvedProvider = "google" | "openai" | "anthropic" | "openai-compatible";
@@ -13,13 +14,6 @@ export interface ResolvedLanguageModel {
   provider: ResolvedProvider;
   modelId: string;
 }
-
-const DEFAULT_MODELS: Record<ResolvedProvider, string> = {
-  google: "gemini-2.5-flash",
-  openai: "gpt-4o-mini",
-  anthropic: "claude-sonnet-4-5",
-  "openai-compatible": "gpt-4o-mini",
-};
 
 export class AiConfigurationError extends Error {
   constructor(message: string) {
@@ -63,6 +57,10 @@ function normalizeProvider(prefs: StoredPreferences): ResolvedProvider | null {
   const dbProvider = prefs.aiProvider;
   const hasDbKeyOrUrl = Boolean(prefs.aiApiKey?.trim() || prefs.aiBaseUrl?.trim());
 
+  // Never chosen (or legacy): env vars pick the provider as before; a saved key alone means the default.
+  if (dbProvider === undefined) {
+    return inferEnvProvider() ?? (hasDbKeyOrUrl ? DEFAULT_AI_PROVIDER : null);
+  }
   if (dbProvider === "google" || dbProvider === "openai" || dbProvider === "anthropic") {
     return dbProvider;
   }
@@ -73,7 +71,6 @@ function normalizeProvider(prefs: StoredPreferences): ResolvedProvider | null {
     return "openai-compatible";
   }
 
-  // When DB still has default z-ai-sdk (or unconfigured custom), allow env vars to drive Vercel SDK
   return inferEnvProvider();
 }
 
@@ -95,7 +92,10 @@ function resolveApiKey(provider: ResolvedProvider, prefs: StoredPreferences): st
   }
 }
 
-export async function resolveLanguageModel(userId?: string): Promise<ResolvedLanguageModel> {
+export async function resolveLanguageModel(
+  userId?: string,
+  tier: AiModelTier = "main",
+): Promise<ResolvedLanguageModel> {
   const prefs = await loadDecryptedAiPreferences(userId);
   if (prefs.aiEnabled === false) {
     throw new AiConfigurationError(
@@ -112,7 +112,15 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
 
   const apiKey = resolveApiKey(provider, prefs);
   const baseURL = prefs.aiBaseUrl?.trim() || process.env.AI_BASE_URL?.trim() || undefined;
-  const modelId = prefs.aiModel?.trim() || process.env.AI_MODEL?.trim() || DEFAULT_MODELS[provider];
+  const override = prefs.aiModel?.trim() || process.env.AI_MODEL?.trim();
+  const defaults = AI_DEFAULT_MODELS[provider];
+  // The user's override sets the main tier; a provider without defaults uses it for both tiers.
+  const modelId = tier === "cheap" && defaults ? defaults.cheap : override || defaults?.main;
+  if (!modelId) {
+    throw new AiConfigurationError(
+      `No model set for ${provider}. Set a model ID in Settings → AI or AI_MODEL.`,
+    );
+  }
 
   if (!apiKey && !(provider === "openai-compatible" && baseURL)) {
     throw new AiConfigurationError(
