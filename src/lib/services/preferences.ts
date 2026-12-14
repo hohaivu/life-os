@@ -23,6 +23,7 @@ export interface StoredPreferences {
   paydayDayOfMonth: number | null;
   essentialsPerDay: number;
   minimumBuffer: number;
+  northStar: string;
 }
 
 export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
@@ -39,6 +40,7 @@ export const DEFAULT_STORED_PREFERENCES: StoredPreferences = {
   paydayDayOfMonth: null,
   essentialsPerDay: 0,
   minimumBuffer: 0,
+  northStar: "",
 };
 
 /**
@@ -56,7 +58,7 @@ async function resolvePrefsUserId(userId?: string): Promise<string | null> {
   return primaryUser?.id ?? null;
 }
 
-function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
+export function mergeStoredPrefs(raw: string | null | undefined): StoredPreferences {
   const saved = parseJsonObject<Partial<StoredPreferences>>(raw);
   return {
     ...DEFAULT_STORED_PREFERENCES,

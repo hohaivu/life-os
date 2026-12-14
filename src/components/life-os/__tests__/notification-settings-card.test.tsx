@@ -26,6 +26,7 @@ function makePrefs(notifications?: Partial<NotificationPrefs>): PreferencesDTO {
     essentialsPerDay: 0,
     minimumBuffer: 0,
     hasApiKey: false,
+    northStar: "",
   };
 }
 
