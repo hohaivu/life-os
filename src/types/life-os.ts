@@ -17,11 +17,13 @@ import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type {
   CommitmentState,
+  EntrySurface,
   EnvelopeType,
   FinanceAccountType,
   FinanceTransactionKind,
   PendingActionPayload,
   PendingActionPayloadEntry,
+  UpkeepSurface,
 } from "@/lib/validators";
 
 export type {
@@ -278,14 +280,14 @@ export interface DashboardStatsDTO {
 
 export interface SystemCostDTO {
   upkeep7d: {
-    minutes: Record<"check_in" | "inbox" | "proposals" | "fix_data", number>;
+    minutes: Record<UpkeepSurface, number>;
     totalMinutes: number;
   };
   abandonment30d: {
     abandoned: number;
     started: number;
     rate: number | null;
-    bySurface: Record<"quick_capture" | "item_editor", { abandoned: number; started: number }>;
+    bySurface: Record<EntrySurface, { abandoned: number; started: number }>;
   };
   timeToResume: {
     daysSinceLastActive: number | null;

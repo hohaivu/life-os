@@ -8,7 +8,8 @@ import { QuickCapture } from "../quick-capture";
 const captureMutateAsync = vi.fn().mockResolvedValue({ id: "idea-1" });
 const createMutateAsync = vi.fn().mockResolvedValue({ id: "task-1" });
 
-vi.mock("@/lib/hooks", () => ({
+vi.mock("@/lib/hooks", async (importOriginal) => ({
+  recordUsage: (await importOriginal<typeof import("@/lib/hooks")>()).recordUsage,
   useQuickCapture: () => ({ mutateAsync: captureMutateAsync, isPending: false }),
   useCreateItem: () => ({ mutateAsync: createMutateAsync, isPending: false }),
   useDomains: () => ({ data: { domains: [] } }),

@@ -1,7 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
-import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
+import { dateKeyToStoredDate, formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { db } from "@/lib/db";
 import { ENTRY_SURFACES, UPKEEP_SURFACES } from "@/lib/validators";
+import type { EntrySurface, UpkeepSurface } from "@/lib/validators";
 import type { SystemCostDTO } from "@/types/life-os";
 
 const DAY_MS = 86_400_000;
@@ -59,7 +60,7 @@ export async function getActivityTimestamps(
 }
 
 function dayNumber(key: string): number {
-  return Date.parse(`${key}T00:00:00Z`) / DAY_MS;
+  return dateKeyToStoredDate(key).getTime() / DAY_MS;
 }
 
 function median(values: number[]): number | null {
@@ -88,13 +89,11 @@ export async function getSystemCost(
   ]);
 
   const upkeepMs = Object.fromEntries(UPKEEP_SURFACES.map((s) => [s, 0])) as Record<
-    (typeof UPKEEP_SURFACES)[number],
+    UpkeepSurface,
     number
   >;
-  for (const row of upkeepRows) {
-    if (row.surface in upkeepMs)
-      upkeepMs[row.surface as keyof typeof upkeepMs] += row.durationMs ?? 0;
-  }
+  // Rows were validated by usageEventSchema on write.
+  for (const row of upkeepRows) upkeepMs[row.surface as UpkeepSurface] += row.durationMs ?? 0;
   const minutes = Object.fromEntries(
     UPKEEP_SURFACES.map((s) => [s, Math.round(upkeepMs[s] / 60_000)]),
   ) as SystemCostDTO["upkeep7d"]["minutes"];
@@ -105,8 +104,7 @@ export async function getSystemCost(
     ENTRY_SURFACES.map((s) => [s, { abandoned: 0, started: 0 }]),
   ) as SystemCostDTO["abandonment30d"]["bySurface"];
   for (const row of entryRows) {
-    const counts = bySurface[row.surface as keyof typeof bySurface];
-    if (!counts) continue;
+    const counts = bySurface[row.surface as EntrySurface];
     counts.started += 1;
     if (row.kind === "entry_abandoned") counts.abandoned += 1;
   }

@@ -8,7 +8,8 @@ import { ItemEditor } from "../item-editor";
 const createMutateAsync = vi.fn().mockResolvedValue({ id: "created-1" });
 const updateMutateAsync = vi.fn().mockResolvedValue({ id: "updated-1" });
 
-vi.mock("@/lib/hooks", () => ({
+vi.mock("@/lib/hooks", async (importOriginal) => ({
+  recordUsage: (await importOriginal<typeof import("@/lib/hooks")>()).recordUsage,
   useCreateItem: () => ({ mutateAsync: createMutateAsync, isPending: false }),
   useUpdateItem: () => ({ mutateAsync: updateMutateAsync, isPending: false }),
   useProjects: () => ({ data: { projects: [] } }),

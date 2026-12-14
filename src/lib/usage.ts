@@ -1,32 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { ENTRY_SURFACES, MAX_UPKEEP_SPAN_MS, UPKEEP_SURFACES } from "@/lib/validators";
-import type { UsageEventInput } from "@/lib/validators";
+import { recordUsage } from "@/lib/hooks";
+import { MAX_UPKEEP_SPAN_MS } from "@/lib/validators";
+import type { EntrySurface, UpkeepSurface } from "@/lib/validators";
 
 const SPAN_GAP_MS = 120_000;
 // A one-tap check-in still costs a few seconds of reading and deciding, so every span gets 5 s.
 const SPAN_FLOOR_MS = 5_000;
 
-/** Fire and forget: metrics must never throw into, or wait inside, UI code. */
-export function recordUsage(event: UsageEventInput): void {
-  try {
-    fetch("/api/usage-events", {
-      method: "POST",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event),
-    }).catch(() => {});
-  } catch {
-    // fetch itself can throw synchronously (e.g. keepalive body limits); metrics are best effort.
-  }
-}
-
 /**
  * Times interaction spans on an upkeep surface. Attach the returned handler to the surface root
  * as `onPointerDownCapture` and `onKeyDownCapture`.
  */
-export function useUpkeepSpan(surface: (typeof UPKEEP_SURFACES)[number], active = true) {
+export function useUpkeepSpan(surface: UpkeepSurface, active = true) {
   const span = useRef<{ first: number; last: number } | null>(null);
 
   const flush = useCallback(() => {
@@ -65,11 +52,7 @@ export function useUpkeepSpan(surface: (typeof UPKEEP_SURFACES)[number], active 
  * Records at most one entry event per opening of an entry surface: `entry_saved` via the
  * returned callback, or `entry_abandoned` when it closes with a non-empty draft and no save.
  */
-export function useEntryOutcome(
-  surface: (typeof ENTRY_SURFACES)[number],
-  open: boolean,
-  draft: string,
-) {
+export function useEntryOutcome(surface: EntrySurface, open: boolean, draft: string) {
   const wasOpen = useRef(open);
   const saved = useRef(false);
 
