@@ -11,7 +11,7 @@ function makePrefs(notifications?: Partial<NotificationPrefs>): PreferencesDTO {
   return {
     aiEnabled: true,
     aiSmartInbox: true,
-    aiProvider: "z-ai-sdk",
+    aiProvider: "anthropic",
     aiBaseUrl: "",
     aiModel: "",
     qrLoginEnabled: true,

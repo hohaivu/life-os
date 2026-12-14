@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AI_PROVIDER_VALUES } from "@/lib/ai/models";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
 import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
@@ -248,9 +249,7 @@ const updateNotificationPrefsSchema = z
 export const updatePreferencesSchema = z.object({
   aiEnabled: z.boolean().optional(),
   aiSmartInbox: z.boolean().optional(),
-  aiProvider: z
-    .enum(["google", "openai", "anthropic", "openai-compatible", "z-ai-sdk", "custom"])
-    .optional(),
+  aiProvider: z.enum(AI_PROVIDER_VALUES).optional(),
   aiApiKey: z.string().optional(),
   aiBaseUrl: z.string().optional(),
   aiModel: z.string().optional(),

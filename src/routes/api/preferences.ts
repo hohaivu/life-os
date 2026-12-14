@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { DEFAULT_AI_PROVIDER } from "@/lib/ai/models";
 import { getEffectiveTimezone } from "@/lib/ai/timezone";
 import { ok, bad, parseValidatedBody } from "@/lib/api";
 import { withApiAuth } from "@/lib/api-auth";
@@ -15,6 +16,7 @@ function serializePreferences(prefs: StoredPreferences) {
   const { aiApiKey, ...safePrefs } = prefs;
   return {
     ...safePrefs,
+    aiProvider: prefs.aiProvider ?? DEFAULT_AI_PROVIDER,
     timezone: getEffectiveTimezone(prefs.timezone),
     hasApiKey: !!aiApiKey,
   };
