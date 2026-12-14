@@ -38,7 +38,7 @@ export async function loadDecryptedAiPreferences(userId?: string): Promise<Store
   return { ...prefs, aiApiKey };
 }
 
-function inferEnvProvider(): ResolvedProvider | null {
+export function inferEnvProvider(): ResolvedProvider | null {
   const envProvider = process.env.AI_PROVIDER?.trim().toLowerCase();
   if (envProvider === "google" || envProvider === "openai" || envProvider === "anthropic") {
     return envProvider;

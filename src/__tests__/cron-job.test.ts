@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { APICallError } from "ai";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 
 interface CronRouteHandlers {
@@ -234,7 +235,7 @@ describe("POST /api/cron/$job notification gate", () => {
     expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
       data: { jobKey: "memory", dateKey: "2026-12-13", channel: "system" },
     });
-    expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1));
     expect(mockPostSlackMessage).not.toHaveBeenCalled();
   });
 
@@ -298,9 +299,9 @@ describe("POST /api/cron/$job notification gate", () => {
       skipped: true,
       reason: "Slack is not configured",
       scheduler: { recurringUpdated: 0, financeUpdated: 0 },
-      memoryInsights: { ok: true, insights: 1, expired: 0 },
     });
     expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1));
     expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
       data: { jobKey: "scheduler", dateKey: "2026-12-13", channel: "system" },
     });
@@ -345,6 +346,7 @@ describe("POST /api/cron/$job notification gate", () => {
     await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
     const again = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
 
+    await vi.waitFor(() => expect(taken.has("memory:2026-12-13")).toBe(true));
     expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1);
     expect(mockRunMemoryInsights).toHaveBeenCalledWith(new Date("2026-12-13T01:00:00.000Z"));
     const body = await again.json();
@@ -352,23 +354,44 @@ describe("POST /api/cron/$job notification gate", () => {
     expect(body).not.toHaveProperty("memoryInsights");
   });
 
-  it("still sends the morning briefing when the memory insight pass throws", async () => {
+  it("sends the morning briefing while the memory lock and insight pass never settle", async () => {
     vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
     setStoredPrefs({});
-    mockRunMemoryInsights.mockRejectedValue(new Error("model timeout"));
+    const never = new Promise<never>(() => {});
+    mockDb.notificationLog.create.mockImplementation(
+      async ({ data }: { data: { jobKey: string } }) =>
+        data.jobKey === "memory" ? never : { id: data.jobKey },
+    );
+    mockRunMemoryInsights.mockReturnValue(never);
+    const POST = getCronPostHandler();
+
+    const res = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+    await expect(res.json()).resolves.toMatchObject({ ok: true, job: "morning", sent: true });
+    expect(mockPostSlackMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a fixed code and the provider status, never the model request, when the pass fails", async () => {
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
+    setStoredPrefs({});
+    mockRunMemoryInsights.mockRejectedValue(
+      new APICallError({
+        message: "invalid x-api-key",
+        url: "https://api.anthropic.com/v1/messages",
+        requestBodyValues: { prompt: "PRIVATE owner message" },
+        statusCode: 401,
+        responseBody: "PRIVATE response",
+        isRetryable: false,
+      }),
+    );
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const POST = getCronPostHandler();
 
     const res = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toMatchObject({
-      ok: true,
-      job: "morning",
-      sent: true,
-      memoryInsights: { error: "memory_insights_failed" },
-    });
-    expect(mockPostSlackMessage).toHaveBeenCalledTimes(1);
-    expect(errorSpy).toHaveBeenCalled();
+    await expect(res.json()).resolves.toMatchObject({ ok: true, job: "morning", sent: true });
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalled());
+    expect(errorSpy.mock.calls).toEqual([
+      ["[cron] memory insights failed", { code: "memory_insights_failed", status: 401 }],
+    ]);
     errorSpy.mockRestore();
   });
 

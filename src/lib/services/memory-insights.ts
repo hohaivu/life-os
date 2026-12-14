@@ -61,7 +61,9 @@ export async function runMemoryInsights(now: Date = new Date()): Promise<MemoryI
     throw err;
   }
 
+  // `gt`, not `gte`: a row expiring exactly now is no longer in use, so its key must not be offered for reuse.
   const existing = await db.userMemory.findMany({
+    where: { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     orderBy: { updatedAt: "desc" },
     take: 50,
     select: { key: true, value: true, source: true },
@@ -79,8 +81,11 @@ export async function runMemoryInsights(now: Date = new Date()): Promise<MemoryI
     prompt,
     output: Output.object({ schema: insightsSchema }),
     abortSignal: AbortSignal.timeout(30_000),
+    // The daily lock allows one model request per day; SDK retries would send up to three.
+    maxRetries: 0,
   });
 
+  const seen = new Set<string>();
   let insights = 0;
   for (const raw of output.insights.slice(0, MAX_INSIGHTS)) {
     const key = normalizeKey(raw.key).slice(0, 120);
@@ -90,6 +95,9 @@ export async function runMemoryInsights(now: Date = new Date()): Promise<MemoryI
     if (!key || !category || !value || key === ADDRESS_FORM_KEY || key.startsWith("slip:")) {
       continue;
     }
+    // One response may name the same pattern twice ("late_start", "Late Start"); count it once.
+    if (seen.has(key)) continue;
+    seen.add(key);
     await observeMemory({ key, category, value, source: "inferred" }, now);
     insights++;
   }

@@ -147,6 +147,8 @@ export function SettingsView() {
     setSavingAi(true);
     try {
       const saved = await updatePrefs({
+        // Pin the provider on screen so the key never lands on a different, env-inferred one.
+        aiProvider,
         ...(aiApiKeyDraft.trim() ? { aiApiKey: aiApiKeyDraft.trim() } : {}),
         aiBaseUrl: aiBaseUrlValue.trim(),
         aiModel: aiModelValue.trim(),

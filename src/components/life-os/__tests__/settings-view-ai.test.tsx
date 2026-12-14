@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PreferencesDTO } from "@/types/life-os";
 
 const prefs: Partial<PreferencesDTO> = {
@@ -14,11 +14,13 @@ const prefs: Partial<PreferencesDTO> = {
   hasApiKey: false,
 };
 
+const { mockSavePrefs } = vi.hoisted(() => ({ mockSavePrefs: vi.fn() }));
+
 vi.mock("@/lib/hooks", () => ({
   applyHydratedPreferences: vi.fn(),
   invalidateHabitDayQueries: vi.fn(),
   usePreferences: () => ({ data: prefs, isPending: false }),
-  useUpdatePreferences: () => ({ mutateAsync: vi.fn() }),
+  useUpdatePreferences: () => ({ mutateAsync: mockSavePrefs }),
   useSlackStatus: () => ({ data: undefined }),
   useGoogleCalendarStatus: () => ({ data: undefined }),
   useSyncGoogleCalendar: () => ({ mutate: vi.fn(), isPending: false }),
@@ -58,5 +60,24 @@ describe("SettingsView AI credentials", () => {
       "https://api.openai.com/v1",
     );
     expect(screen.getByLabelText("Model")).toHaveProperty("placeholder", "Model ID");
+  });
+
+  it("saves the shown provider together with a new API key", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { headers: { "Content-Type": "application/json" } })),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SettingsView />
+      </QueryClientProvider>,
+    );
+    fireEvent.change(screen.getByLabelText(/^API Key/), { target: { value: "sk-new" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save AI Settings/ }));
+    await waitFor(() =>
+      expect(mockSavePrefs).toHaveBeenCalledWith(
+        expect.objectContaining({ aiProvider: "openai-compatible", aiApiKey: "sk-new" }),
+      ),
+    );
   });
 });

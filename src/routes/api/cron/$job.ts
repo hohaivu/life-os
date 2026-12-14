@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import { APICallError } from "ai";
 import { createFileRoute } from "@tanstack/react-router";
 import { ok, bad, isPrismaErrorCode, notFound } from "@/lib/api";
+import { runInBackground } from "@/lib/background";
 import { db } from "@/lib/db";
 import { formatCurrency } from "@/lib/currency";
 import { loadStoredPrefs } from "@/lib/services/preferences";
@@ -77,13 +79,17 @@ async function tryRunDailyScheduler(dateKey: string, now: Date, timezone: string
   return acquired ? runScheduler(db, now, timezone) : null;
 }
 
-async function tryRunDailyMemoryInsights(dateKey: string, now: Date) {
+async function runDailyMemoryInsights(dateKey: string, now: Date): Promise<void> {
   try {
-    if (!(await acquireNotificationLock("memory", dateKey, "system"))) return null;
-    return await runMemoryInsights(now);
+    if (!(await acquireNotificationLock("memory", dateKey, "system"))) return;
+    console.info("[cron] memory insights", await runMemoryInsights(now));
   } catch (err) {
-    console.error("[cron] memory insights failed", err);
-    return { error: "memory_insights_failed" };
+    // Never log the raw error: provider errors carry the request body (owner messages and memories).
+    const status = APICallError.isInstance(err) ? err.statusCode : undefined;
+    console.error("[cron] memory insights failed", {
+      code: "memory_insights_failed",
+      ...(typeof status === "number" ? { status } : {}),
+    });
   }
 }
 
@@ -133,11 +139,9 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const morningScheduler =
     job === "morning" ? await tryRunDailyScheduler(dateKey, now, timezone) : null;
   // Vercel Hobby allows one daily cron, so the memory insight pass rides the morning run too.
-  const memoryInsights = job === "morning" ? await tryRunDailyMemoryInsights(dateKey, now) : null;
-  const morningExtra = {
-    ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
-    ...(memoryInsights ? { memoryInsights } : {}),
-  };
+  // It runs in the background so lock waits, DB work or the model call never delay the briefing.
+  if (job === "morning") runInBackground(() => runDailyMemoryInsights(dateKey, now));
+  const morningExtra = morningScheduler ? { scheduler: morningScheduler.summary } : {};
 
   if (!isSlackConfigured()) {
     return skipped("Slack is not configured", morningExtra);

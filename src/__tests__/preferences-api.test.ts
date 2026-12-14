@@ -72,6 +72,17 @@ describe("/api/preferences notifications merge & validation", () => {
     });
   });
 
+  it("shows the env-inferred provider when none is saved, so a saved key matches it", async () => {
+    vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "env-google-key");
+    try {
+      const { GET } = getPreferencesHandlers();
+      const res = await GET({ request: new Request("http://localhost/api/preferences") });
+      await expect(res.json()).resolves.toMatchObject({ aiProvider: "google" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("shows a legacy provider as the default but keeps it unset in storage on PATCH", async () => {
     storedRowValue = JSON.stringify({ aiProvider: "z-ai-sdk" });
     const { GET, PATCH } = getPreferencesHandlers();

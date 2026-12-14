@@ -1,3 +1,4 @@
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createUserMemoryFake } from "./helpers/user-memory-fake-db";
@@ -119,5 +120,66 @@ describe("runMemoryInsights", () => {
       expiresAt: null,
       evidenceCount: 2,
     });
+  });
+
+  it("makes exactly one model attempt when the provider fails with a retryable error", async () => {
+    let attempts = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        attempts++;
+        throw new APICallError({
+          message: "overloaded",
+          url: "https://api.anthropic.com/v1/messages",
+          requestBodyValues: {},
+          statusCode: 529,
+          isRetryable: true,
+        });
+      },
+    });
+    mockResolve.mockResolvedValue({ model });
+
+    await expect(runMemoryInsights(NOW)).rejects.toBeInstanceOf(APICallError);
+    expect(attempts).toBe(1);
+  });
+
+  it("writes one observation for keys that normalize to the same key", async () => {
+    mockResolve.mockResolvedValue({
+      model: modelReturning(
+        ["late_start", "Late Start", "late-start"].map((key) => ({
+          key,
+          category: "timing",
+          value: "Starts late.",
+        })),
+      ),
+    });
+
+    await expect(runMemoryInsights(NOW)).resolves.toEqual({ ok: true, insights: 1, expired: 0 });
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({ key: "late_start", evidenceCount: 1 });
+  });
+
+  it("offers only unexpired memories for key reuse and deletes only rows expired before now", async () => {
+    for (const [key, expiresAt] of [
+      ["null_expiry", null],
+      ["future_expiry", new Date(NOW.getTime() + 1)],
+      ["equal_expiry", NOW],
+      ["past_expiry", new Date(NOW.getTime() - 1)],
+    ] as const) {
+      const row = await observeMemory({ key, category: "c", value: "v", source: "inferred" }, NOW);
+      store.rows.find((r) => r.id === row.id)!.expiresAt = expiresAt;
+    }
+    const model = modelReturning([]);
+    mockResolve.mockResolvedValue({ model });
+
+    await expect(runMemoryInsights(NOW)).resolves.toEqual({ ok: true, insights: 0, expired: 1 });
+    expect(store.rows.map((r) => r.key).sort()).toEqual([
+      "equal_expiry",
+      "future_expiry",
+      "null_expiry",
+    ]);
+    const prompt = JSON.stringify(model.doGenerateCalls[0]?.prompt);
+    expect(prompt).toContain("null_expiry");
+    expect(prompt).toContain("future_expiry");
+    expect(prompt).not.toContain("equal_expiry");
   });
 });
