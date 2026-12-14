@@ -36,7 +36,8 @@ Each cron job belongs to one group. The policy reads this mapping.
 
 - The group 1 row in the settings card stays on and locked. The card says that the owner cannot turn it off because it is a real consequence.
 - The `scheduler` job has no group. It runs without the policy gate.
-- The `morning` job runs the scheduler too. See Cron order.
+- The memory insight pass has no group. It runs without the policy gate. See `docs/specs/memory.md`.
+- The `morning` job runs the scheduler and the memory insight pass too. See Cron order.
 - The `morning` (`info`) briefing also lists up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks them sent only when Slack returns `ok`. When the policy skips `morning`, those reminders stay unsent until a later digest (see `docs/specs/reminders.md`).
 
 ## Send decision
@@ -59,14 +60,15 @@ The cron route runs these steps in order:
 2. It accepts only the `scheduler` job or a notification job. Any other name returns `404`.
 3. The `scheduler` job acquires the lock `scheduler` for the day. A duplicate lock returns `already_executed`. Otherwise it runs the scheduler and returns.
 4. The `morning` job acquires the same `scheduler` lock for the day. When it gets the lock, it runs the scheduler before the Slack check and the policy gate.
-5. When Slack is not configured, the route returns `skipped` with reason `Slack is not configured`.
-6. For a notification job, the policy gate runs. A held message returns `skipped` with its reason, before any lock is written.
-7. The route acquires a lock row for the job and the day, on the Slack channel. A duplicate lock returns `already_executed`.
-8. The job body runs. The `morning` job posts the Slack briefing with up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks those reminders sent only when Slack returns `ok`.
+5. The `morning` job acquires the lock `memory` for the day. When it gets the lock, it runs the memory insight pass before the Slack check and the policy gate.
+6. When Slack is not configured, the route returns `skipped` with reason `Slack is not configured`.
+7. For a notification job, the policy gate runs. A held message returns `skipped` with its reason, before any lock is written.
+8. The route acquires a lock row for the job and the day, on the Slack channel. A duplicate lock returns `already_executed`.
+9. The job body runs. The `morning` job posts the Slack briefing with up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks those reminders sent only when Slack returns `ok`.
 
-Reason: the owner rule is that the scheduler is never gated. The `morning` job is the only Vercel cron in `vercel.json`, so it runs the scheduler even when its briefing is held.
+Reason: the owner rule is that the scheduler is never gated. The `morning` job is the only Vercel cron in `vercel.json`, so it runs the scheduler even when its briefing is held. The memory pass follows the scheduler placement. See `docs/decisions/2026-12-13-memory-insights-in-morning-cron.md`.
 
-Note: the scheduler lock is written before the scheduler runs. A failed run leaves the day locked. See Open questions.
+Note: the scheduler lock is written before the scheduler runs. A failed run leaves the day locked. See Open questions. The `memory` lock works the same way. A failed pass leaves the day locked. See `docs/specs/memory.md`, Insight pass failures.
 
 ## Browser alert
 
@@ -93,6 +95,7 @@ Reason: report §4.3 maps the alert to the voluntary group.
 - A held message is dropped. It is not queued or digested. Reason: see the decision `2026-12-13-notification-groups-and-quiet-hours.md`.
 - Quiet hours use the owner's timezone. Reason: the owner sees quiet hours in local time.
 - The `morning` job runs the scheduler before the policy gate. Reason: the scheduler must not depend on the owner's notification settings.
+- The `morning` job runs the memory insight pass before the policy gate. Reason: the pass follows the scheduler placement.
 
 ## Open questions
 
@@ -101,3 +104,4 @@ Reason: report §4.3 maps the alert to the voluntary group.
 ## Related decisions
 
 - `docs/decisions/2026-12-13-notification-groups-and-quiet-hours.md`
+- `docs/decisions/2026-12-13-memory-insights-in-morning-cron.md`
