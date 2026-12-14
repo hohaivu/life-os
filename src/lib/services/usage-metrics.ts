@@ -116,8 +116,8 @@ export async function getSystemCost(
     counts.started += 1;
     if (row.kind === "entry_abandoned") counts.abandoned += 1;
   }
-  const abandoned = ENTRY_SURFACES.reduce((sum, s) => sum + bySurface[s].abandoned, 0);
-  const started = ENTRY_SURFACES.reduce((sum, s) => sum + bySurface[s].started, 0);
+  const started = entryRows.length;
+  const abandoned = entryRows.filter((row) => row.kind === "entry_abandoned").length;
 
   const activeDays = [
     ...new Set(activity.map((d) => dayNumber(formatDateKeyInTimezone(d, timezone)))),
