@@ -69,6 +69,7 @@ model Item {
   durationMinutes    Int?
   timeBlockStart     DateTime?
   timeBlockEnd       DateTime?
+  allDay             Boolean   @default(false) // Google all-day event; not busy time
   rescheduleCount    Int       @default(0)
   lastSlipReason     String?
   recurrenceRule     String?

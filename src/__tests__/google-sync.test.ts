@@ -249,6 +249,56 @@ describe("google calendar sync service", () => {
     });
   });
 
+  it("marks a date-only (all-day) event as allDay and a timed event as not", async () => {
+    mockDb.calendarSyncState.findUnique.mockResolvedValue({
+      id: "sync-1",
+      userId: "user-1",
+      calendarId: "primary",
+      accessTokenEnc: "plain-access",
+      refreshTokenEnc: "plain-refresh",
+      tokenExpiry: null,
+      syncToken: "sync-tok",
+      lastSyncedAt: null,
+      enabled: true,
+    });
+    mockEventsList.mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: "gcal-birthday",
+            etag: '"etag-b"',
+            status: "confirmed",
+            summary: "Birthday",
+            start: { date: "2026-12-11" },
+            end: { date: "2026-12-12" },
+          },
+          {
+            id: "gcal-timed",
+            etag: '"etag-t"',
+            status: "confirmed",
+            summary: "Standup",
+            start: { dateTime: "2026-12-11T02:00:00.000Z" },
+            end: { dateTime: "2026-12-11T02:30:00.000Z" },
+          },
+        ],
+        nextSyncToken: "sync-tok-2",
+      },
+    });
+    mockDb.item.findUnique.mockResolvedValue(null);
+    mockDb.domain.findFirst.mockResolvedValue({ id: "dom-work" });
+    mockDb.item.create.mockResolvedValueOnce({ id: "ev-b" }).mockResolvedValueOnce({ id: "ev-t" });
+    mockDb.item.findMany.mockResolvedValueOnce([]);
+
+    await syncGoogleCalendar("user-1");
+
+    expect(mockDb.item.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ externalEventId: "gcal-birthday", allDay: true }),
+    });
+    expect(mockDb.item.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ externalEventId: "gcal-timed", allDay: false }),
+    });
+  });
+
   it("falls back to -7d..+30d full window pull when syncToken returns 410 Gone", async () => {
     mockDb.calendarSyncState.findUnique.mockResolvedValue({
       id: "sync-1",

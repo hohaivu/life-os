@@ -85,11 +85,17 @@ export interface CalendarEventsDbClient {
         timeBlockStart: { not: null; lt: Date };
         OR: [{ timeBlockEnd: { gt: Date } }, { timeBlockEnd: null; timeBlockStart: { gte: Date } }];
       };
-      select: { id: true; title: true; timeBlockStart: true; timeBlockEnd: true };
+      select: { id: true; title: true; timeBlockStart: true; timeBlockEnd: true; allDay: true };
       orderBy: { timeBlockStart: "asc" };
       take: number;
     }): Promise<
-      Array<{ id: string; title: string; timeBlockStart: Date | null; timeBlockEnd: Date | null }>
+      Array<{
+        id: string;
+        title: string;
+        timeBlockStart: Date | null;
+        timeBlockEnd: Date | null;
+        allDay: boolean;
+      }>
     >;
   };
 }
@@ -110,12 +116,13 @@ export async function loadFreeMinutes(
       timeBlockStart: { not: null, lt: todayEnd },
       OR: [{ timeBlockEnd: { gt: now } }, { timeBlockEnd: null, timeBlockStart: { gte: now } }],
     },
-    select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true },
+    select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true, allDay: true },
     orderBy: { timeBlockStart: "asc" },
     take: 20,
   });
-  const events = rows.flatMap((row) =>
-    row.timeBlockStart ? [{ ...row, timeBlockStart: row.timeBlockStart }] : [],
+  // All-day events (birthdays, holidays, OOO) are markers, not busy time.
+  const events = rows.flatMap(({ allDay, ...row }) =>
+    row.timeBlockStart && !allDay ? [{ ...row, timeBlockStart: row.timeBlockStart }] : [],
   );
   return computeFreeMinutes(events, now);
 }

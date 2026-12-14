@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "Item" ADD COLUMN "allDay" BOOLEAN NOT NULL DEFAULT false;

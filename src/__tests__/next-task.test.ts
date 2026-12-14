@@ -445,8 +445,8 @@ describe("loadFreeMinutes", () => {
     const now = new Date("2026-12-13T03:00:00.000Z");
     const todayEnd = new Date("2026-12-13T16:59:59.999Z");
     const findMany = vi.fn<CalendarEventsDbClient["item"]["findMany"]>().mockResolvedValue([
-      { id: "ev-1", title: "Họp", timeBlockStart: now, timeBlockEnd: null },
-      { id: "ev-bad", title: "No start", timeBlockStart: null, timeBlockEnd: null },
+      { id: "ev-1", title: "Họp", timeBlockStart: now, timeBlockEnd: null, allDay: false },
+      { id: "ev-bad", title: "No start", timeBlockStart: null, timeBlockEnd: null, allDay: false },
     ]);
 
     const result = await loadFreeMinutes(
@@ -461,13 +461,43 @@ describe("loadFreeMinutes", () => {
         timeBlockStart: { not: null, lt: todayEnd },
         OR: [{ timeBlockEnd: { gt: now } }, { timeBlockEnd: null, timeBlockStart: { gte: now } }],
       },
-      select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true },
+      select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true, allDay: true },
       orderBy: { timeBlockStart: "asc" },
       take: 20,
     });
     expect(result).toEqual({
       freeMinutes: 0,
       nextEvent: { id: "ev-1", title: "Họp", startsAt: now.toISOString() },
+    });
+  });
+
+  it("ignores all-day events for free minutes and the next event", async () => {
+    const now = new Date("2026-12-13T03:00:00.000Z");
+    const findMany = vi.fn<CalendarEventsDbClient["item"]["findMany"]>().mockResolvedValue([
+      {
+        id: "birthday",
+        title: "Sinh nhật",
+        timeBlockStart: new Date("2026-12-13T00:00:00.000Z"),
+        timeBlockEnd: new Date("2026-12-14T00:00:00.000Z"),
+        allDay: true,
+      },
+      {
+        id: "standup",
+        title: "Standup",
+        timeBlockStart: new Date("2026-12-13T04:00:00.000Z"),
+        timeBlockEnd: new Date("2026-12-13T04:30:00.000Z"),
+        allDay: false,
+      },
+    ]);
+
+    const result = await loadFreeMinutes(
+      { item: { findMany } },
+      { now, timezone: "Asia/Ho_Chi_Minh" },
+    );
+
+    expect(result).toEqual({
+      freeMinutes: 60,
+      nextEvent: { id: "standup", title: "Standup", startsAt: "2026-12-13T04:00:00.000Z" },
     });
   });
 });
