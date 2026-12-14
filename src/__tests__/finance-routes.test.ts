@@ -166,6 +166,65 @@ describe("Finance routes read FinanceTransaction and timezone month bounds", () 
     );
   });
 
+  it("GET /api/stats returns habit momentum7d over the last 7 local days in the user timezone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 2026-07-01T18:00Z is 2026-07-02 01:00 in Asia/Ho_Chi_Minh
+    vi.setSystemTime(new Date("2026-07-01T18:00:00.000Z"));
+    try {
+      mockDb.item.count.mockResolvedValue(0);
+      mockDb.item.findMany.mockImplementation(
+        async ({ where }: { where?: { type?: string } } = {}) =>
+          where?.type === "habit"
+            ? [
+                {
+                  id: "hab-1",
+                  title: "Read",
+                  metadata: JSON.stringify({ target: 10, unit: "pages", minLabel: "1 page" }),
+                  habitLogs: [
+                    { date: new Date("2026-07-02T00:00:00.000Z"), level: "minimum" },
+                    { date: new Date("2026-06-26T00:00:00.000Z"), level: "normal" },
+                  ],
+                },
+              ]
+            : [],
+      );
+      mockDb.project.count.mockResolvedValue(0);
+      mockDb.review.findMany.mockResolvedValue([]);
+      mockDb.item.groupBy.mockResolvedValue([]);
+      mockDb.domain.findMany.mockResolvedValue([]);
+      mockDb.financeTransaction.findMany.mockResolvedValue([]);
+
+      const GET = getHandler(StatsRoute, "GET");
+      const res = await GET({ request: new Request("http://localhost/api/stats") });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+
+      expect(body.habitStats).toEqual([
+        {
+          id: "hab-1",
+          title: "Read",
+          target: 10,
+          unit: "pages",
+          minLabel: "1 page",
+          momentum7d: ["normal", null, null, null, null, null, "minimum"],
+        },
+      ]);
+      expect(mockDb.item.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { type: "habit", status: "active" },
+          include: {
+            habitLogs: {
+              where: { date: { gte: new Date("2026-06-26T00:00:00.000Z") } },
+              select: { date: true, level: true },
+            },
+          },
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("GET /api/projects/:id computes stats.income/expense/net from FinanceTransaction and ignores Item(type='finance') income/expense", async () => {
     mockDb.project.findUnique.mockResolvedValueOnce({
       id: "proj-1",

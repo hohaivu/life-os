@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HABIT_LEVELS } from "@/lib/constants";
 
 const backupDateSchema = z
   .union([z.string().min(1), z.date()])
@@ -108,6 +109,7 @@ const backupHabitLogSchema = z.object({
   date: backupDateSchema,
   value: z.number().int().optional(),
   note: z.string().nullable().optional(),
+  level: z.enum(HABIT_LEVELS).optional(),
   createdAt: backupDateSchema.optional(),
 });
 
@@ -148,6 +150,9 @@ const backupFinanceBudgetSchema = z.object({
   category: z.string().min(1),
   limitAmount: backupDecimalSchema,
   currency: z.string().optional(),
+  envelopeType: z.string().optional(),
+  carryoverAmount: backupDecimalSchema.optional(),
+  rolledOver: z.boolean().optional(),
   ...requiredTimestamps,
 });
 
@@ -162,6 +167,7 @@ const backupFinanceTransactionSchema = z.object({
   accountId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
   recurringRule: z.string().nullable().optional(),
+  source: z.string().nullable().optional(),
   ...requiredTimestamps,
 });
 
@@ -199,6 +205,22 @@ const backupAgentMessageSchema = z.object({
   ...requiredCreatedAt,
 });
 
+const backupCheckInSchema = z.object({
+  id: z.string().min(1),
+  energy: z.number().int(),
+  valence: z.number().int().nullable().optional(),
+  ...requiredCreatedAt,
+});
+
+const backupFocusSessionSchema = z.object({
+  id: z.string().min(1),
+  itemId: z.string().nullable().optional(),
+  durationMinutes: z.number().int(),
+  startedAt: backupDateSchema,
+  endedAt: backupDateSchema.nullable(),
+  parkNote: z.string().nullable().optional(),
+});
+
 const backupV1PayloadSchema = z.object({
   version: z.literal(1),
   exportedAt: z.string().optional(),
@@ -230,6 +252,8 @@ const backupV2PayloadSchema = z.object({
   userMemories: z.array(backupUserMemorySchema).optional(),
   pendingActions: z.array(backupPendingActionSchema).optional(),
   agentMessages: z.array(backupAgentMessageSchema).optional(),
+  checkIns: z.array(backupCheckInSchema).optional(),
+  focusSessions: z.array(backupFocusSessionSchema).optional(),
 });
 
 export const backupPayloadSchema = z.union([backupV1PayloadSchema, backupV2PayloadSchema]);

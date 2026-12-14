@@ -11,6 +11,7 @@ const useStatsMock = vi.fn<() => { data?: Partial<DashboardStatsDTO> }>();
 vi.mock("@/lib/hooks", () => ({
   useItems: () => useItemsMock(),
   useStats: () => useStatsMock(),
+  useTodayKey: () => "2026-06-15",
 }));
 
 function makeTask(overrides: Partial<ItemDTO> & Pick<ItemDTO, "id" | "title">): ItemDTO {

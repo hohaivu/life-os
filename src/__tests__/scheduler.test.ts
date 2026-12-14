@@ -21,7 +21,7 @@ describe("scheduler service", () => {
     expect(caughtUp.toISOString().slice(0, 10)).toBe("2025-01-22");
   });
 
-  it("computes gentle 7-day habit consistency % without punitive streak resets", () => {
+  it("computes gentle 7-day habit consistency %", () => {
     const now = new Date("2026-12-10T12:00:00.000Z");
     const logs = [
       new Date("2026-12-10T00:00:00.000Z"),
@@ -37,11 +37,12 @@ describe("scheduler service", () => {
     expect(computeSevenDayConsistency([], now)).toBe(0);
   });
 
-  it("runScheduler advances recurring finance & tasks and preserves habit streak (never resets to 0)", async () => {
+  it("runScheduler advances recurring finance & tasks and preserves other habit metadata", async () => {
     const now = new Date("2026-12-10T12:00:00.000Z");
     const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
 
     const prismaMock = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -65,12 +66,12 @@ describe("scheduler service", () => {
               metadata: null,
             },
           ])
-          // 3. habits (missed > 2 days, has existing streak: 12)
+          // 3. habits (missed > 2 days)
           .mockResolvedValueOnce([
             {
               id: "hab-1",
               title: "Meditate",
-              metadata: JSON.stringify({ streak: 12, target: 10 }),
+              metadata: JSON.stringify({ target: 10, unit: "min" }),
               habitLogs: [
                 { date: new Date("2026-12-05T00:00:00.000Z") },
                 { date: new Date("2026-12-04T00:00:00.000Z") },
@@ -92,8 +93,42 @@ describe("scheduler service", () => {
     const habitUpdate = updates.find((u) => u.where.id === "hab-1");
     expect(habitUpdate).toBeDefined();
     const updatedMeta = JSON.parse(String(habitUpdate?.data.metadata));
-    expect(updatedMeta.streak).toBe(12); // NEVER reset to 0!
+    expect(updatedMeta).toMatchObject({ target: 10, unit: "min" });
     expect(updatedMeta.consistency7d).toBe(29); // 2/7 days -> 29%
+  });
+
+  it("runScheduler still advances tasks and habits when the fund rollover fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const prismaMock = {
+      financeBudget: { findMany: vi.fn().mockRejectedValue(new Error("numeric field overflow")) },
+      item: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              id: "task-1",
+              title: "Weekly review",
+              dueDate: new Date("2026-12-01T09:00:00.000Z"),
+              recurrenceRule: "weekly",
+              metadata: null,
+            },
+          ])
+          .mockResolvedValueOnce([
+            { id: "hab-1", title: "Meditate", metadata: null, habitLogs: [] },
+          ]),
+        update: vi.fn(async () => ({})),
+      },
+    };
+
+    const result = await runScheduler(prismaMock as never, new Date("2026-12-10T12:00:00.000Z"));
+    expect(result.summary).toMatchObject({
+      fundsRolledOver: 0,
+      tasksUpdated: 1,
+      habitsEvaluated: 1,
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it("runScheduler anchors 7-day habit window and consistency in the supplied timezone", async () => {
@@ -103,6 +138,7 @@ describe("scheduler service", () => {
 
     const vnUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const vnPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -112,7 +148,7 @@ describe("scheduler service", () => {
             {
               id: "hab-vn",
               title: "Evening read",
-              metadata: JSON.stringify({ streak: 5 }),
+              metadata: JSON.stringify({ target: 5 }),
               habitLogs: [{ date: new Date("2026-12-11T00:00:00.000Z") }],
             },
           ]),
@@ -132,12 +168,13 @@ describe("scheduler service", () => {
     );
     expect(vnUpdates).toHaveLength(1);
     expect(JSON.parse(String(vnUpdates[0]?.data.metadata))).toEqual({
-      streak: 5,
+      target: 5,
       consistency7d: 14,
     });
 
     const laUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const laPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -147,7 +184,7 @@ describe("scheduler service", () => {
             {
               id: "hab-la",
               title: "Evening read",
-              metadata: JSON.stringify({ streak: 5, consistency7d: 14 }),
+              metadata: JSON.stringify({ target: 5, consistency7d: 14 }),
               habitLogs: [{ date: new Date("2026-12-11T00:00:00.000Z") }],
             },
           ]),
@@ -167,7 +204,7 @@ describe("scheduler service", () => {
     );
     expect(laUpdates).toHaveLength(1);
     expect(JSON.parse(String(laUpdates[0]?.data.metadata))).toEqual({
-      streak: 5,
+      target: 5,
       consistency7d: 0,
     });
   });

@@ -35,6 +35,13 @@ import {
   PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
 import { formatDateKeyInTimezone } from "./timezone";
+import {
+  manageHabitOutputSchema,
+  manageJournalOutputSchema,
+  manageSymptomOutputSchema,
+  manageContactOutputSchema,
+  manageTaskOutputSchema,
+} from "./output-schemas/life";
 
 function dateToMs(value: Date | string | null | undefined): number | null {
   if (!value) return null;
@@ -104,12 +111,19 @@ export function buildLifeTools(opts: { timezone: string }) {
         cadence: z.enum(["daily", "weekly", "weekdays"]).optional(),
         target: z.number().positive().max(10000).optional(),
         unit: z.string().trim().max(40).optional(),
+        minLabel: z
+          .string()
+          .trim()
+          .max(120)
+          .optional()
+          .describe('Minimum version of the habit, e.g. "1 trang"; "" clears it'),
         content: z.string().nullable().optional(),
         status: z.enum(["active", "snoozed", "archived"]).optional(),
         includeArchived: z.boolean().optional(),
         limit: z.number().int().min(1).max(50).optional(),
       }),
-      execute: async (args) => {
+      outputSchema: manageHabitOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageHabitOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "list") {
@@ -147,6 +161,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             cadence: args.cadence,
             target: args.target,
             unit: args.unit,
+            minLabel: args.minLabel,
           });
           const created = await db.item.create({
             data: {
@@ -196,13 +211,19 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (suppliedDomainId !== null) {
           updateData.domainId = suppliedDomainId;
         }
-        if (args.cadence !== undefined || args.target !== undefined || args.unit !== undefined) {
+        if (
+          args.cadence !== undefined ||
+          args.target !== undefined ||
+          args.unit !== undefined ||
+          args.minLabel !== undefined
+        ) {
           const existingMeta = parseItemMetadata(existing.metadata);
           updateData.metadata = JSON.stringify(
             buildHabitMetadata({
               cadence: args.cadence,
               target: args.target,
               unit: args.unit,
+              minLabel: args.minLabel,
               existing: existingMeta ?? {},
             }),
           );
@@ -247,7 +268,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         includeContent: z.boolean().optional(),
         limit: z.number().int().min(1).max(30).optional(),
       }),
-      execute: async (args) => {
+      outputSchema: manageJournalOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageJournalOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "list") {
@@ -435,7 +457,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         days: z.number().int().min(1).max(365).optional(),
         limit: z.number().int().min(1).max(50).optional(),
       }),
-      execute: async (args) => {
+      outputSchema: manageSymptomOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageSymptomOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "list") {
@@ -617,7 +640,8 @@ export function buildLifeTools(opts: { timezone: string }) {
           .describe("When action is 'list', return only contacts overdue for follow-up"),
         limit: z.number().int().min(1).max(50).optional(),
       }),
-      execute: async (args) => {
+      outputSchema: manageContactOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageContactOutputSchema>> => {
         const now = new Date();
 
         if (args.action === "list") {
@@ -846,7 +870,8 @@ export function buildLifeTools(opts: { timezone: string }) {
         timeBlockStart: z.string().nullable().optional().describe("ISO datetime or null to clear"),
         timeBlockEnd: z.string().nullable().optional().describe("ISO datetime or null to clear"),
       }),
-      execute: async (args) => {
+      outputSchema: manageTaskOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageTaskOutputSchema>> => {
         const suppliedDomainId = await resolveCanonicalDomainId(args.domainKey);
 
         if (args.action === "get") {

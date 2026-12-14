@@ -67,7 +67,7 @@ function sanitizeMetadata(
   return {
     ...raw,
     target: toNumericField(raw.target),
-    streak: toNumericField(raw.streak),
+    minLabel: raw.minLabel?.trim() || undefined,
     consistency7d: toNumericField(raw.consistency7d),
     amount: toNumericField(raw.amount),
     current: toNumericField(raw.current),
@@ -788,6 +788,21 @@ export function ItemEditor() {
                       placeholder="min"
                     />
                   </div>
+                </div>
+                <div className="mt-2">
+                  <FieldLabel>Bản tối thiểu</FieldLabel>
+                  <Input
+                    aria-label="Bản tối thiểu"
+                    value={form.metadata?.minLabel || ""}
+                    onChange={(e) => setMeta("minLabel", e.target.value)}
+                    className="h-9"
+                    placeholder="1 hít đất"
+                    maxLength={120}
+                    aria-describedby="habit-min-label-help"
+                  />
+                  <p id="habit-min-label-help" className="mt-1 text-xs text-muted-foreground">
+                    Tùy chọn. Bản nhỏ nhất vẫn tính là làm hôm nay. Tối đa 120 ký tự.
+                  </p>
                 </div>
               </MetadataSection>
             )}

@@ -29,7 +29,7 @@ export const siteConfig = {
     "open source habit tracker",
     "self hosted habit tracker",
     "daily habit tracker",
-    "habit streak tracker",
+    "habit momentum tracker",
     "journal app",
     "open source journal app",
     "daily journal app",

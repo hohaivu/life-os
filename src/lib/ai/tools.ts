@@ -1,9 +1,11 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
+import { parseItemMetadata } from "@/lib/api";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { normalizeFinanceCategory } from "@/lib/finance-commitments";
+import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
+import { HABIT_LEVELS } from "@/lib/constants";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -17,16 +19,33 @@ import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
+  ENVELOPE_TYPES,
   FINANCE_CURRENCY_ENUM,
   isCommittedState,
   normalizeObligationFields,
   PROMISED_TO_SCHEMA,
 } from "@/lib/validators";
+import { buildCoolingOffTools } from "./cooling-off-tools";
 import { buildFinanceTools } from "./finance-tools";
-import { buildFinanceTransactionTools } from "./finance-transaction-tools";
+import { buildFinanceTransactionTools, type LoggedTransaction } from "./finance-transaction-tools";
+import {
+  completeTaskOutputSchema,
+  getTodayContextOutputSchema,
+  proposalOutputSchema,
+  proposeBudgetUpdateOutputSchema,
+  proposeDailyTimeBlocksOutputSchema,
+  proposeGoalDecompositionOutputSchema,
+  proposeGuiltFreeRescheduleOutputSchema,
+  quickCaptureItemOutputSchema,
+  saveUserMemoryOutputSchema,
+  searchItemsOutputSchema,
+  toggleHabitOutputSchema,
+} from "./output-schemas/core";
+import { buildCaptureTools } from "./capture-tools";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
+import { buildPracticeTools } from "./practice-tools";
 import { buildReminderTools } from "./reminder-tools";
 import { buildSafeToSpendTools } from "./safe-to-spend-tools";
 import {
@@ -43,6 +62,7 @@ export interface BuildManagerToolsOptions {
   createdProposals: PendingAction[];
   defaultCurrency: "VND" | "USD";
   timezone: string;
+  loggedTransactions?: LoggedTransaction[];
 }
 
 export function buildManagerTools(opts: BuildManagerToolsOptions) {
@@ -53,7 +73,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     summary: string,
     payload: PendingActionPayload,
     extra?: T,
-  ) {
+  ): Promise<z.infer<typeof proposalOutputSchema> & T> {
     const proposal = await createPendingAction({
       source,
       channelRef,
@@ -67,7 +87,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       status: proposal.status,
       actionType: proposal.actionType,
       summary: proposal.summary,
-      ...extra,
+      ...(extra as T),
     };
   }
 
@@ -76,7 +96,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       description:
         "Fetch today's active tasks, scheduled time blocks, overdue tasks, active habits with today's logs, active projects, current month's finance summary & budgets, and long-term user memories.",
       inputSchema: z.object({}),
-      execute: async () => {
+      outputSchema: getTodayContextOutputSchema,
+      execute: async (): Promise<z.infer<typeof getTodayContextOutputSchema>> => {
         const now = new Date();
         const { dateKey, start: todayStart, end: todayEnd } = getDayBoundsInTimezone(now, timezone);
         const monthKey = formatMonthKeyInTimezone(now, timezone);
@@ -159,20 +180,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         let totalIncome = 0;
         let totalExpense = 0;
         let totalSaving = 0;
-        const expenseByCategoryMap = new Map<string, number>();
+        const expenseByCategoryMap = sumExpenseByCategory(monthTransactions);
 
         for (const tx of monthTransactions) {
           const amt = Number(tx.amount);
           if (tx.kind === "income") totalIncome += amt;
           else if (tx.kind === "saving") totalSaving += amt;
-          else if (tx.kind === "expense") {
-            totalExpense += amt;
-            const categoryKey = normalizeFinanceCategory(tx.category);
-            expenseByCategoryMap.set(
-              categoryKey,
-              (expenseByCategoryMap.get(categoryKey) ?? 0) + amt,
-            );
-          }
+          else if (tx.kind === "expense") totalExpense += amt;
         }
 
         return {
@@ -218,6 +232,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             return {
               id: h.id,
               title: h.title,
+              minLabel: parseItemMetadata(h.metadata)?.minLabel ?? null,
               doneToday,
               consistency7d: computeSevenDayConsistency(
                 h.habitLogs.map((l) => l.date),
@@ -239,16 +254,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             totalExpense,
             totalSaving,
             expenseByCategory: Object.fromEntries(expenseByCategoryMap),
-            budgets: monthBudgets.map((b) => {
-              const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
-              return {
-                category: b.category,
-                limitAmount: Number(b.limitAmount),
-                spent,
-                remaining: Number(b.limitAmount) - spent,
-                currency: b.currency,
-              };
-            }),
+            budgets: monthBudgets.map((b) => ({
+              category: b.category,
+              envelopeType: b.envelopeType,
+              ...budgetBalance(b, expenseByCategoryMap),
+              currency: b.currency,
+            })),
           },
           memories: memories.map((m) => ({
             category: m.category,
@@ -269,7 +280,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         status: z.string().optional(),
         limit: z.number().int().min(1).max(30).optional(),
       }),
-      execute: async (input) => {
+      outputSchema: searchItemsOutputSchema,
+      execute: async (input): Promise<z.infer<typeof searchItemsOutputSchema>> => {
         const { query, domainKey, type, status, limit = 15 } = input;
         const where: Prisma.ItemWhereInput = {};
         if (type) where.type = type;
@@ -355,7 +367,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         dueDate: z.string().optional().describe("ISO date/datetime string"),
         projectId: z.string().optional(),
       }),
-      execute: async (args) => {
+      outputSchema: quickCaptureItemOutputSchema,
+      execute: async (args): Promise<z.infer<typeof quickCaptureItemOutputSchema>> => {
         const domainId = await requireCanonicalDomainId(args.domainKey);
         const parsedDue = args.dueDate ? new Date(args.dueDate) : null;
         const dueDate = parsedDue && !Number.isNaN(parsedDue.getTime()) ? parsedDue : null;
@@ -405,7 +418,9 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       },
     }),
 
-    ...buildFinanceTransactionTools({ defaultCurrency, timezone }),
+    ...buildFinanceTransactionTools(opts),
+
+    ...buildCoolingOffTools(opts),
 
     ...buildFinanceTools({ defaultCurrency }),
 
@@ -416,7 +431,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
       inputSchema: z.object({
         itemId: z.string().min(1),
       }),
-      execute: async ({ itemId }) => {
+      outputSchema: completeTaskOutputSchema,
+      execute: async ({ itemId }): Promise<z.infer<typeof completeTaskOutputSchema>> => {
         const updated = await db.item.update({
           where: { id: itemId },
           data: { status: "done", completedAt: new Date() },
@@ -432,7 +448,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     toggleHabit: tool({
       description:
-        "Toggle today's completion log for an active habit without resetting streaks (supports optional quantitative `value`).",
+        "Toggle a day's completion log for an active habit (supports optional quantitative `value`). Pass `level: \"minimum\"` when the owner did only the habit's minimum version (`minLabel`): the minimum counts fully toward the 7-day momentum and must never be called a miss. Toggling the same level again removes that day's log; toggling the other level switches it.",
       inputSchema: z.object({
         itemId: z.string().min(1),
         date: z.string().optional().describe("YYYY-MM-DD date; defaults to today in user timezone"),
@@ -444,18 +460,24 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .optional()
           .describe("Completion count/amount for quantitative habits; defaults to 1"),
         note: z.string().optional(),
+        level: z
+          .enum(HABIT_LEVELS)
+          .optional()
+          .describe("normal (default) or minimum (the habit's minLabel version)"),
       }),
-      execute: async (input) => {
+      outputSchema: toggleHabitOutputSchema,
+      execute: async (input): Promise<z.infer<typeof toggleHabitOutputSchema>> => {
         const { itemId, date, value, note } = input;
         const now = new Date();
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
 
-        const { logged } = await toggleHabitLogForDayKey({
+        const toggled = await toggleHabitLogForDayKey({
           itemId,
           dateKey,
           value,
           note,
+          level: input.level,
         });
 
         const recentLogs = await db.habitLog.findMany({
@@ -466,14 +488,24 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           todayUtc,
         );
 
-        return { itemId, date: dateKey, logged, value: logged ? (value ?? 1) : 0, consistency7d };
+        return {
+          itemId,
+          date: dateKey,
+          logged: toggled.logged,
+          level: toggled.level,
+          // The persisted value: a level switch keeps the day's existing value.
+          value: toggled.logged ? toggled.log.value : 0,
+          consistency7d,
+        };
       },
     }),
 
     ...buildLifeTools({ timezone }),
+    ...buildPracticeTools({ timezone }),
     ...buildReminderTools({ timezone }),
     ...buildItemTools(),
     ...buildFocusTools({ timezone }),
+    ...buildCaptureTools({ timezone }),
 
     saveUserMemory: tool({
       description:
@@ -484,7 +516,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         value: z.string().min(1).max(1000),
         confidence: z.number().min(0).max(1).optional(),
       }),
-      execute: async ({ category, key, value, confidence = 1 }) => {
+      outputSchema: saveUserMemoryOutputSchema,
+      execute: async ({
+        category,
+        key,
+        value,
+        confidence = 1,
+      }): Promise<z.infer<typeof saveUserMemoryOutputSchema>> => {
         const mem = await db.userMemory.upsert({
           where: { key: key.trim() },
           update: { category: category.trim(), value: value.trim(), confidence },
@@ -523,7 +561,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(12),
       }),
-      execute: async (args) => {
+      outputSchema: proposeGoalDecompositionOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeGoalDecompositionOutputSchema>> => {
         await requireCanonicalDomainId(args.domainKey);
         return recordProposal(
           "decompose_goal",
@@ -560,7 +599,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(12),
       }),
-      execute: async (args) => {
+      outputSchema: proposeDailyTimeBlocksOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeDailyTimeBlocksOutputSchema>> => {
         const suppliedDomainKeys = new Set<string>();
         for (const block of args.blocks) {
           if (block.domainKey !== undefined) {
@@ -600,7 +640,8 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .min(1)
           .max(15),
       }),
-      execute: async (args) => {
+      outputSchema: proposeGuiltFreeRescheduleOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeGuiltFreeRescheduleOutputSchema>> => {
         const itemIds = Array.from(new Set(args.updates.map((u) => u.itemId)));
         const referencedItems = await db.item.findMany({
           where: { id: { in: itemIds } },
@@ -640,13 +681,16 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         category: z.string().min(1).max(80),
         limitAmount: z.number().nonnegative(),
         currency: FINANCE_CURRENCY_ENUM.optional(),
+        envelopeType: z.enum(ENVELOPE_TYPES).optional(),
       }),
-      execute: async (args) =>
+      outputSchema: proposeBudgetUpdateOutputSchema,
+      execute: async (args): Promise<z.infer<typeof proposeBudgetUpdateOutputSchema>> =>
         recordProposal("budget_update", args.summary, {
           month: args.month,
           category: args.category,
           limitAmount: args.limitAmount,
           currency: args.currency ?? defaultCurrency,
+          envelopeType: args.envelopeType,
         }),
     }),
   };

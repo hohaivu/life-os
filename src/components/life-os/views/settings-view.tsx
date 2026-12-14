@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS } from "@/store/life-os";
 import {
   applyHydratedPreferences,
-  invalidateHabitDayQueries,
+  invalidateDayQueries,
   usePreferences,
   useUpdatePreferences,
   useSlackStatus,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { McpSettingsCard } from "../mcp-settings-card";
+import { BedtimeSetting } from "../bedtime-setting";
 import { NotificationSettingsCard } from "../notification-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -720,7 +721,7 @@ export function SettingsView() {
                   const updated = await updatePrefs({ timezone: v });
                   if (!updated) return;
                   setTimezone(updated.timezone || v);
-                  invalidateHabitDayQueries(queryClient);
+                  invalidateDayQueries(queryClient);
                 }}
               >
                 <SelectTrigger className="h-9">
@@ -736,6 +737,7 @@ export function SettingsView() {
               </Select>
             </div>
           </div>
+          <BedtimeSetting />
           <NotificationSettingsCard />
         </div>
       </SectionCard>

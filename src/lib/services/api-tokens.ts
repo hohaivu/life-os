@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import { db } from "@/lib/db";
+import type { ApiTokenScope } from "@/lib/validators";
 
 export interface ApiTokenSummary {
   id: string;
   name: string;
+  scope: string;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
   createdAt: Date;
@@ -12,6 +14,7 @@ export interface ApiTokenSummary {
 const API_TOKEN_SUMMARY_SELECT = {
   id: true,
   name: true,
+  scope: true,
   lastUsedAt: true,
   revokedAt: true,
   createdAt: true,
@@ -21,6 +24,7 @@ function toApiTokenSummary(row: ApiTokenSummary): ApiTokenSummary {
   return {
     id: row.id,
     name: row.name,
+    scope: row.scope,
     lastUsedAt: row.lastUsedAt ?? null,
     revokedAt: row.revokedAt ?? null,
     createdAt: row.createdAt,
@@ -43,10 +47,11 @@ export async function listApiTokens(): Promise<ApiTokenSummary[]> {
 
 export async function createApiToken(
   name: string,
+  scope: ApiTokenScope = "full",
 ): Promise<{ token: ApiTokenSummary; rawToken: string }> {
   const { rawToken, tokenHash } = generateApiToken();
   const created = await db.apiToken.create({
-    data: { name, tokenHash },
+    data: { name, tokenHash, scope },
     select: API_TOKEN_SUMMARY_SELECT,
   });
   return {

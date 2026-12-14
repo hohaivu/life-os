@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
-import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
+import { DOMAIN_KEYS, HABIT_LEVELS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 import { HHMM_REGEX } from "@/lib/notification-policy";
+import { parseJsonObject } from "@/lib/api";
 
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
 export const COMMITTED_STATES = ["commit", "scheduled"] as const;
@@ -132,12 +133,14 @@ const nullableIdSchema = z.preprocess(
   z.string().min(1).nullable().optional(),
 );
 
+export const HABIT_MIN_LABEL_MAX = 120;
+
 export const itemMetadataSchema = z.object({
   estimate: z.string().optional(),
   cadence: z.string().optional(),
   target: z.number().optional(),
   unit: z.string().optional(),
-  streak: z.number().optional(),
+  minLabel: z.string().trim().max(HABIT_MIN_LABEL_MAX).optional(),
   consistency7d: z.number().optional(),
   kind: z.string().optional(),
   amount: z.number().optional(),
@@ -197,6 +200,41 @@ export const createItemSchema = z.object({
 
 export const updateItemSchema = createItemSchema.partial();
 
+type ItemMetadataWrite = z.infer<typeof createItemSchema>["metadata"];
+
+/**
+ * Habit metadata write, object or JSON string: trims `minLabel` (empty clears it, over 120
+ * characters is refused) and keeps stored keys the editable schema does not know (legacy data).
+ */
+export function normalizeHabitMetadataWrite(
+  metadata: ItemMetadataWrite,
+  storedMetadata?: string | null,
+): { ok: true; metadata: ItemMetadataWrite } | { ok: false; error: string } {
+  if (metadata == null) return { ok: true, metadata };
+  const incoming = typeof metadata === "string" ? parseJsonObject(metadata) : metadata;
+  if (!incoming) return { ok: true, metadata };
+  const next: Record<string, unknown> = { ...incoming };
+  if (next.minLabel !== undefined) {
+    if (typeof next.minLabel !== "string") return { ok: false, error: "minLabel must be text" };
+    const label = next.minLabel.trim();
+    if (label.length > HABIT_MIN_LABEL_MAX) {
+      return { ok: false, error: `minLabel must be at most ${HABIT_MIN_LABEL_MAX} characters` };
+    }
+    if (label) next.minLabel = label;
+    else delete next.minLabel;
+  }
+  for (const [key, value] of Object.entries(parseJsonObject(storedMetadata) ?? {})) {
+    if (!(key in itemMetadataSchema.shape) && !(key in next)) next[key] = value;
+  }
+  return {
+    ok: true,
+    metadata:
+      typeof metadata === "string"
+        ? JSON.stringify(next)
+        : (next as z.infer<typeof itemMetadataSchema>),
+  };
+}
+
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1, "name is required").max(200),
   description: z.string().nullable().optional(),
@@ -233,6 +271,16 @@ export const createReviewSchema = z.object({
 
 export const updateReviewSchema = createReviewSchema.partial();
 
+export const createCheckInSchema = z.object({
+  energy: z.number().int().min(1).max(3),
+  valence: z.number().int().min(-2).max(2).nullable().optional(),
+});
+
+export const createFocusSessionSchema = z.object({
+  itemId: z.string().min(1).nullable().optional(),
+  durationMinutes: z.number().int().min(1).max(180),
+});
+
 const hhmmSchema = z.string().regex(HHMM_REGEX, "Time must be in HH:mm format");
 
 const updateNotificationPrefsSchema = z
@@ -262,6 +310,7 @@ export const updatePreferencesSchema = z.object({
   paydayDayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
   essentialsPerDay: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
   minimumBuffer: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
+  bedtime: hhmmSchema.nullable().optional(),
 });
 
 export const aiChatSchema = z.object({
@@ -305,6 +354,7 @@ const pendingActionPayloadEntrySchema = z.object({
   category: z.string().optional(),
   limitAmount: z.number().optional(),
   currency: z.string().optional(),
+  envelopeType: z.string().optional(),
 });
 
 const pendingActionPayloadEntryListSchema = z
@@ -337,6 +387,7 @@ export const pendingActionPayloadSchema = z.object({
   amount: z.number().optional(),
   limitAmount: z.number().optional(),
   currency: z.string().optional(),
+  envelopeType: z.string().optional(),
   category: z.string().optional(),
   note: z.string().optional(),
   month: z.string().optional(),
@@ -399,11 +450,17 @@ export const createFinanceTransactionSchema = z.object({
 
 export const updateFinanceTransactionSchema = createFinanceTransactionSchema.partial();
 
+export const ENVELOPE_TYPES = ["category", "flexible", "seasonal"] as const;
+export type EnvelopeType = (typeof ENVELOPE_TYPES)[number];
+export const isEnvelopeType = (value: unknown): value is EnvelopeType =>
+  ENVELOPE_TYPES.includes(value as EnvelopeType);
+
 export const upsertFinanceBudgetSchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   category: z.string().trim().min(1).max(80),
   limitAmount: z.coerce.number().nonnegative(),
   currency: FINANCE_CURRENCY_ENUM.default("VND"),
+  envelopeType: z.enum(ENVELOPE_TYPES).optional(),
 });
 
 export const FINANCE_ACCOUNT_TYPES = ["cash", "bank", "credit", "savings", "debt"] as const;
@@ -440,7 +497,13 @@ export const payInstallmentSchema = z.object({
 
 export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;
 
-export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
+export const API_TOKEN_SCOPES = ["read", "full"] as const;
+export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
+
+export const createApiTokenSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  scope: z.enum(API_TOKEN_SCOPES).default("full"),
+});
 
 const LINK_TYPE_VALUES = [
   "related",
@@ -479,6 +542,7 @@ export const toggleHabitLogSchema = z.object({
     .optional(),
   value: z.number().int().min(0).max(10000).optional(),
   note: z.string().max(500).nullable().optional(),
+  level: z.enum(HABIT_LEVELS).optional(),
 });
 
 export const createLinkSchema = z.object({

@@ -33,21 +33,13 @@ export const Route = createFileRoute("/api/finance/budgets")({
           return bad(parsed.error.issues[0]?.message || "Invalid budget payload", 400);
         }
 
-        const { month, category, limitAmount, currency } = parsed.data;
+        const { month, category, limitAmount, currency, envelopeType } = parsed.data;
         const budget = await db.financeBudget.upsert({
           where: {
             month_category: { month, category },
           },
-          update: {
-            limitAmount,
-            currency,
-          },
-          create: {
-            month,
-            category,
-            limitAmount,
-            currency,
-          },
+          update: { limitAmount, currency, envelopeType },
+          create: { month, category, limitAmount, currency, envelopeType },
         });
 
         return ok({ budget: serializeBudget(budget) });

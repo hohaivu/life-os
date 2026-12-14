@@ -1,5 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
+import { manageReminderOutputSchema } from "@/lib/ai/output-schemas/core";
 import { formatDateKeyInTimezone, formatTimeInTimezone } from "@/lib/ai/timezone";
 import {
   createReminder,
@@ -79,7 +80,8 @@ export function buildReminderTools(opts: BuildReminderToolsOptions) {
           .optional()
           .describe("Max reminders to return when action is 'list' (default 50)"),
       }),
-      execute: async (args) => {
+      outputSchema: manageReminderOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageReminderOutputSchema>> => {
         if (args.action === "list") {
           const rows = await listReminders({
             itemId: args.itemId,

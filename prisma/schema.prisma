@@ -165,6 +165,7 @@ model HabitLog {
   date      DateTime
   value     Int      @default(1)
   note      String?
+  level     String   @default("normal")
   createdAt DateTime @default(now())
 
   item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
@@ -264,6 +265,28 @@ model AgentMessage {
   @@index([threadId, createdAt])
 }
 
+// ─── Daily Energy Check-In ───────────────────────────────────────────────────
+model CheckIn {
+  id        String   @id @default(cuid())
+  energy    Int // 1..3
+  valence   Int? // -2..+2, optional
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ─── Focus Session ───────────────────────────────────────────────────────────
+model FocusSession {
+  id              String    @id @default(cuid())
+  itemId          String? // no relation: a deleted item leaves a harmless dangling id
+  durationMinutes Int
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  parkNote        String?
+
+  @@index([startedAt])
+}
+
 // ─── Agent Long-Term User Memory ─────────────────────────────────────────────
 model UserMemory {
   id         String   @id @default(cuid())
@@ -292,10 +315,13 @@ model FinanceBudget {
   id          String   @id @default(cuid())
   month       String
   category    String
-  limitAmount Decimal  @db.Decimal(14, 2)
-  currency    String   @default("VND")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  limitAmount     Decimal  @db.Decimal(14, 2)
+  currency        String   @default("VND")
+  envelopeType    String   @default("category")
+  carryoverAmount Decimal  @default(0) @db.Decimal(14, 2)
+  rolledOver      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@unique([month, category])
 }
@@ -312,6 +338,7 @@ model FinanceTransaction {
   account       FinanceAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   projectId     String?
   recurringRule String?
+  source        String?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -339,6 +366,7 @@ model ApiToken {
   id         String    @id @default(cuid())
   name       String
   tokenHash  String    @unique
+  scope      String    @default("full") // read | full
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())

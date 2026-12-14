@@ -10,13 +10,14 @@ import type {
   FinanceAccount,
   FinanceBudget,
 } from "@prisma/client";
-import type { ItemStatus, ItemType } from "@/lib/constants";
+import type { HabitLevel, ItemStatus, ItemType } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type {
   CommitmentState,
+  EnvelopeType,
   FinanceAccountType,
   FinanceTransactionKind,
   PendingActionPayload,
@@ -82,7 +83,7 @@ export interface HabitMetadata {
   cadence?: string;
   target?: number;
   unit?: string;
-  streak?: number;
+  minLabel?: string;
   consistency7d?: number;
 }
 
@@ -99,6 +100,10 @@ export interface FinanceMetadata {
   paidCount?: number;
   provider?: string | null;
   category?: string;
+  /** Cooling-off cart: one-line reason, park-until time, and the expense logged on buy. */
+  reason?: string;
+  coolingOffUntil?: string;
+  transactionId?: string;
 }
 
 export interface BookmarkMetadata {
@@ -260,8 +265,8 @@ export interface DashboardStatsDTO {
     title: string;
     target?: number;
     unit?: string;
-    doneThisWeek: number;
-    streak: number;
+    minLabel?: string;
+    momentum7d: Array<HabitLevel | null>;
   }>;
   lastReview: RawReviewDTO | null;
   reviewCount: number;
@@ -283,7 +288,6 @@ export interface InsightsResponse {
     title: string;
     target?: number;
     unit?: string;
-    streak: number;
     consistency: number;
     days: Array<{ date: string; done: boolean }>;
   }>;
@@ -368,6 +372,7 @@ export interface PreferencesDTO {
   paydayDayOfMonth: number | null;
   essentialsPerDay: number;
   minimumBuffer: number;
+  bedtime: string | null;
   hasApiKey: boolean;
 }
 
@@ -448,14 +453,22 @@ export interface FinanceAccountDTO extends Omit<Serialized<FinanceAccount>, "bal
   balance: number;
 }
 
-export interface FinanceBudgetDTO extends Omit<Serialized<FinanceBudget>, "limitAmount"> {
+export interface FinanceBudgetDTO extends Omit<
+  Serialized<FinanceBudget>,
+  "limitAmount" | "carryoverAmount"
+> {
   limitAmount: number;
+  carryoverAmount: number;
 }
 
 export interface FinanceBudgetItem {
   id: string;
   category: string;
+  envelopeType: string;
   limitAmount: number;
+  carryoverAmount: number;
+  /** limitAmount + carryoverAmount */
+  available: number;
   spent: number;
   remaining: number;
   percent: number;
@@ -656,6 +669,7 @@ export interface GoogleCalendarStatus {
 export interface ApiTokenSummary {
   id: string;
   name: string;
+  scope: "read" | "full";
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
@@ -663,6 +677,7 @@ export interface ApiTokenSummary {
 
 export interface HabitToggleResponse {
   logged: boolean;
+  level: HabitLevel | null;
   log?: HabitLogDTO;
 }
 
@@ -766,6 +781,7 @@ export interface UpsertFinanceBudgetPayload {
   category: string;
   limitAmount: number;
   currency?: CurrencyCode;
+  envelopeType?: EnvelopeType;
 }
 
 export interface CreateFinanceAccountPayload {
@@ -793,6 +809,22 @@ export interface NextTaskResponse {
   main: NextTaskItemDTO | null;
   light: NextTaskItemDTO | null;
   intensity: TaskIntensity;
+}
+
+// ── Check-In DTO ────────────────────────────────────────────────────────────
+
+export interface CheckInDTO {
+  id: string;
+  energy: number;
+  valence: number | null;
+  createdAt: string;
+}
+
+// ── Focus DTO ───────────────────────────────────────────────────────────────
+
+export interface FocusTodayDTO {
+  sessions: number;
+  minutes: number;
 }
 
 export interface CleanSlateItemDTO {

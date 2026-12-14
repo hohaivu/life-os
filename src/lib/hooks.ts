@@ -5,6 +5,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { extractJsonErrorMessage } from "@/lib/api";
 import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/timezone";
 import type { SchedulerResult } from "@/lib/services/scheduler";
+import type { HabitLevel } from "@/lib/constants";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
 import type { UpdatePreferencesInput } from "@/lib/validators";
 import { useLifeOS } from "@/store/life-os";
@@ -12,6 +13,8 @@ import type {
   AgentMessageItem,
   AgentToolCall,
   ApiTokenSummary,
+  CheckInDTO,
+  FocusTodayDTO,
   CalendarResponse,
   CleanSlateApplyPayload,
   CleanSlateApplyResponse,
@@ -104,6 +107,8 @@ export const qk = {
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
   nextTask: ["next-task"] as const,
+  checkInToday: ["check-in", "today"] as const,
+  focusToday: ["focus", "today"] as const,
   cleanSlate: ["clean-slate"] as const,
   preferences: ["preferences"] as const,
 };
@@ -358,9 +363,16 @@ export function useSearch(q: string) {
   });
 }
 
-// ── Habit logs & timezone day helpers ──
-export function invalidateHabitDayQueries(qc: QueryClient): void {
-  invalidateKeys(qc, [["habitLogs"], ["items"], ["item"], qk.stats]);
+// ── Day-scoped queries & timezone day helpers ──
+export function invalidateDayQueries(qc: QueryClient): void {
+  invalidateKeys(qc, [
+    ["habitLogs"],
+    ["items"],
+    ["item"],
+    qk.stats,
+    qk.checkInToday,
+    qk.focusToday,
+  ]);
 }
 
 export function applyHydratedPreferences(
@@ -376,7 +388,7 @@ export function applyHydratedPreferences(
   if (timezoneChanged) {
     state.setTimezone(nextTimezone);
     if (qc) {
-      invalidateHabitDayQueries(qc);
+      invalidateDayQueries(qc);
     }
   }
   return timezoneChanged;
@@ -456,14 +468,17 @@ export function toggleHabitLog({
   id,
   date,
   value,
+  level,
 }: {
   id: string;
   date?: string;
   value?: number;
+  level?: HabitLevel;
 }): Promise<HabitToggleResponse> {
-  const body: { date?: string; value?: number } = {};
+  const body: { date?: string; value?: number; level?: HabitLevel } = {};
   if (date !== undefined) body.date = date;
   if (value !== undefined) body.value = value;
+  if (level !== undefined) body.level = level;
   return jmutate<HabitToggleResponse>(`/api/items/${id}/habit-logs`, "POST", body);
 }
 
@@ -597,9 +612,36 @@ export function useCreateFinanceTransaction() {
   );
 }
 
+/** Buy a parked cooling-off item: the server writes the expense and closes the Item together. */
+export function useBuyCoolingOffItem() {
+  return useInvalidatingMutation(
+    (body: { itemId: string; amount?: number; currency?: "VND" | "USD" }) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>("/api/finance/cooling-off", "POST", body),
+    (vars) => [
+      ["finance"],
+      qk.stats,
+      ...ITEM_DEPENDENTS,
+      qk.item(vars.itemId),
+      ...ITEM_MUTATION_EXTRA,
+    ],
+  );
+}
+
 export function useDeleteFinanceTransaction() {
   return useInvalidatingMutation(
     (id: string) => jmutate<{ ok: boolean }>(`/api/finance/transactions/${id}`, "DELETE"),
+    [["finance"], qk.stats],
+  );
+}
+
+export function useUpdateFinanceTransaction() {
+  return useInvalidatingMutation(
+    ({ id, ...body }: { id: string } & Partial<CreateFinanceTransactionPayload>) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>(
+        `/api/finance/transactions/${id}`,
+        "PATCH",
+        body,
+      ),
     [["finance"], qk.stats],
   );
 }
@@ -737,7 +779,7 @@ export function useApiTokens() {
 
 export function useCreateApiToken() {
   return useInvalidatingMutation(
-    (body: { name: string }) =>
+    (body: { name: string; scope: ApiTokenSummary["scope"] }) =>
       jmutate<{ token: ApiTokenSummary; rawToken: string }>("/api/tokens", "POST", body),
     [qk.apiTokens],
   );
@@ -786,6 +828,44 @@ export function useDismissCleanSlate() {
     () => jmutate<CleanSlateDismissResponse>("/api/clean-slate", "POST", { action: "dismiss" }),
     [qk.cleanSlate],
   );
+}
+
+// ── Check-In ──
+export function useTodayCheckIn() {
+  return useQuery({
+    queryKey: qk.checkInToday,
+    queryFn: () => jfetch<{ checkIn: CheckInDTO | null }>("/api/check-ins"),
+  });
+}
+
+export function useRecordCheckIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { energy: number; valence: number | null }) =>
+      jmutate<{ checkIn: CheckInDTO }>("/api/check-ins", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.checkInToday, data);
+    },
+  });
+}
+
+// ── Focus Sessions ──
+export function useFocusToday() {
+  return useQuery({
+    queryKey: qk.focusToday,
+    queryFn: () => jfetch<FocusTodayDTO>("/api/focus-sessions"),
+  });
+}
+
+export function useRecordFocusSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { itemId: string | null; durationMinutes: number }) =>
+      jmutate<FocusTodayDTO>("/api/focus-sessions", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.focusToday, data);
+    },
+  });
 }
 
 // ── Preferences ──

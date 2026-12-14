@@ -5,7 +5,11 @@ import { withApiAuth } from "@/lib/api-auth";
 import { db } from "@/lib/db";
 import { normalizeInstallmentItemWrite } from "@/lib/services/finance-installments";
 import { buildItemTagsCreate, ITEM_REST_INCLUDE } from "@/lib/services/life";
-import { createItemSchema, normalizeObligationFields } from "@/lib/validators";
+import {
+  createItemSchema,
+  normalizeHabitMetadataWrite,
+  normalizeObligationFields,
+} from "@/lib/validators";
 
 function parseCsvFilter(value: string | null): string | { in: string[] } | undefined {
   if (!value) return undefined;
@@ -107,8 +111,20 @@ export const Route = createFileRoute("/api/items/")({
           return bad(parsed.error, 400);
         }
 
-        const { metadata, tagNames, commitment, hardDeadline, promisedTo, ...restData } =
-          parsed.data;
+        const {
+          metadata: rawMetadata,
+          tagNames,
+          commitment,
+          hardDeadline,
+          promisedTo,
+          ...restData
+        } = parsed.data;
+        const habitMeta =
+          restData.type === "habit"
+            ? normalizeHabitMetadataWrite(rawMetadata)
+            : { ok: true as const, metadata: rawMetadata };
+        if (!habitMeta.ok) return bad(habitMeta.error, 400);
+        const { metadata } = habitMeta;
         const obligation = normalizeObligationFields({
           commitment,
           hardDeadline,

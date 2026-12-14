@@ -37,6 +37,8 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       userMemory: makeModel(),
       pendingAction: makeModel(),
       agentMessage: makeModel(),
+      checkIn: makeModel(),
+      focusSession: makeModel(),
       user: makeModel(),
       setting: makeModel(),
       apiToken: makeModel(),
@@ -112,7 +114,7 @@ describe("/api/backup v2", () => {
     expect(mockDb.$transaction).not.toHaveBeenCalled();
   });
 
-  it("GET exports version 2 with all 16 user-data models and never queries or exposes excluded tables", async () => {
+  it("GET exports version 2 with all 18 user-data models and never queries or exposes excluded tables", async () => {
     const { GET } = getBackupHandlers();
     seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
 
@@ -143,6 +145,8 @@ describe("/api/backup v2", () => {
       "userMemories",
       "pendingActions",
       "agentMessages",
+      "checkIns",
+      "focusSessions",
     ]) {
       expect(Array.isArray(body[key])).toBe(true);
     }
@@ -196,7 +200,14 @@ describe("/api/backup v2", () => {
       data: [expect.objectContaining({ id: "acc-1", balance: "15250000.5", currency: "VND" })],
     });
     expect(firstRun.financeBudget).toEqual({
-      data: [expect.objectContaining({ id: "bud-1", limitAmount: "2000000" })],
+      data: [
+        expect.objectContaining({
+          id: "bud-1",
+          limitAmount: "2000000",
+          envelopeType: "seasonal",
+          carryoverAmount: "-150000.5",
+        }),
+      ],
     });
     expect(firstRun.financeTransaction).toEqual({
       data: [
@@ -207,6 +218,9 @@ describe("/api/backup v2", () => {
           projectId: "proj-1",
         }),
       ],
+    });
+    expect(firstRun.habitLog).toEqual({
+      data: [expect.objectContaining({ id: "hlog-1", level: "minimum" })],
     });
     expect(firstRun.tagOnItem).toEqual({ data: [{ itemId: "item-1", tagId: "tag-1" }] });
     expect(firstRun.reviewItem).toEqual({
@@ -248,6 +262,19 @@ describe("/api/backup v2", () => {
         expect.objectContaining({ id: "msg-2", toolCalls: Prisma.DbNull }),
       ],
     });
+    expect(firstRun.checkIn).toEqual({
+      data: makeFullDatabaseSnapshot().checkIn.map((row) => ({
+        ...row,
+        createdAt: (row.createdAt as Date).toISOString(),
+      })),
+    });
+    expect(firstRun.focusSession).toEqual({
+      data: makeFullDatabaseSnapshot().focusSession.map((row) => ({
+        ...row,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: row.endedAt?.toISOString() ?? null,
+      })),
+    });
 
     for (const excluded of EXCLUDED_MODELS) {
       const m = getModelMock(excluded);
@@ -263,6 +290,26 @@ describe("/api/backup v2", () => {
     const postRes2 = await POST({ request: makePostRequest(exportedJson) });
     expect(postRes2.status).toBe(200);
     expect(captureCreateManyCalls()).toEqual(firstRun);
+  });
+
+  it("restores a pre-level backup without a level key so the DB default applies, and rejects unknown levels", async () => {
+    const { GET, POST } = getBackupHandlers();
+    seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
+    const getRes = await GET({ request: new Request("http://localhost/api/backup") });
+    const exported = JSON.parse(JSON.stringify(await getRes.json())) as {
+      habitLogs: Array<Record<string, unknown>>;
+    };
+
+    delete exported.habitLogs[0]!.level;
+    const legacyRes = await POST({ request: makePostRequest(exported) });
+    expect(legacyRes.status).toBe(200);
+    const restored = mockDb.habitLog.createMany.mock.calls[0][0].data[0];
+    expect(restored.id).toBe("hlog-1");
+    expect(restored).not.toHaveProperty("level");
+
+    exported.habitLogs[0]!.level = "partial";
+    const badRes = await POST({ request: makePostRequest(exported) });
+    expect(badRes.status).toBe(400);
   });
 
   it("executes deletes before creates and respects every foreign-key dependency order", async () => {

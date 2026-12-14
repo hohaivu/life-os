@@ -27,6 +27,8 @@ const { deletedModels, preservedModels, mockDb, mockRequireAuth } = vi.hoisted((
     "userMemory",
     "pendingAction",
     "agentMessage",
+    "checkIn",
+    "focusSession",
     "setting",
   ] as const;
 
@@ -59,6 +61,8 @@ const { deletedModels, preservedModels, mockDb, mockRequireAuth } = vi.hoisted((
     userMemory: makeModel("userMemory"),
     pendingAction: makeModel("pendingAction"),
     agentMessage: makeModel("agentMessage"),
+    checkIn: makeModel("checkIn"),
+    focusSession: makeModel("focusSession"),
     setting: makeModel("setting"),
     user: makeModel("user"),
     apiToken: makeModel("apiToken"),
@@ -165,7 +169,7 @@ describe("POST /api/reset-db", () => {
     expectNoTableTouched();
   });
 
-  it("deletes all 17 user-data tables in one FK-safe transaction and preserves auth/integration tables", async () => {
+  it("deletes all 19 user-data tables in one FK-safe transaction and preserves auth/integration tables", async () => {
     const post = getResetDbPostHandler();
 
     const res = await post({ request: makeResetRequest() });

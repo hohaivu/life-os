@@ -53,6 +53,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    checkIn: { findFirst: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   };
 
@@ -69,6 +70,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import { runScheduler } from "@/lib/services/scheduler";
+import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { DELETE, GET, OPTIONS, POST } from "@/routes/api/mcp";
 
 const MCP_URL = "http://localhost:3000/api/mcp";
@@ -100,6 +102,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       tokenId: "tok-mcp-1",
       twoFactorVerified: true,
       via: "api-token",
+      scope: "full",
     });
     mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
     mockDb.setting.findUnique.mockResolvedValue({
@@ -111,14 +114,50 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     });
   });
 
-  it("handles OPTIONS preflight with 204 and CORS headers", async () => {
-    const res = await OPTIONS();
+  it("handles OPTIONS with 204, Allow header, and no CORS headers", async () => {
+    const res = await OPTIONS(new Request(MCP_URL, { method: "OPTIONS" }));
 
     expect(res.status).toBe(204);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(res.headers.get("Access-Control-Allow-Methods")).toBe("POST, GET, DELETE, OPTIONS");
-    expect(res.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
-    expect(res.headers.get("Access-Control-Expose-Headers")).toBe("Mcp-Session-Id");
+    expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("rejects a foreign Origin with 403 before auth runs", async () => {
+    const res = await POST(
+      makeJsonRpcPost(
+        { id: 1, method: "tools/list", params: {} },
+        { Origin: "https://evil.example" },
+      ),
+    );
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(mockRequireAuth).not.toHaveBeenCalled();
+    const optionsRes = await OPTIONS(
+      new Request(MCP_URL, { method: "OPTIONS", headers: { Origin: "https://evil.example" } }),
+    );
+    expect(optionsRes.status).toBe(403);
+  });
+
+  it("accepts an Origin matching the request host or APP_BASE_URL, and a missing Origin", async () => {
+    const prevBase = process.env.APP_BASE_URL;
+    process.env.APP_BASE_URL = "https://life.example.com";
+    try {
+      for (const headers of <Record<string, string>[]>[
+        { Origin: "http://localhost:3000" },
+        { Origin: "https://life.example.com" },
+        {},
+      ]) {
+        const res = await POST(
+          makeJsonRpcPost({ id: 1, method: "tools/list", params: {} }, headers),
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+      }
+    } finally {
+      if (prevBase === undefined) delete process.env.APP_BASE_URL;
+      else process.env.APP_BASE_URL = prevBase;
+    }
   });
 
   it("rejects unauthenticated POST with 401, WWW-Authenticate, and JSON-RPC -32001", async () => {
@@ -131,7 +170,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
     expect(res.status).toBe(401);
     expect(res.headers.get("WWW-Authenticate")).toBe('Bearer realm="life-os-mcp"');
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect(json).toEqual({
       jsonrpc: "2.0",
       error: {
@@ -150,7 +189,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       const json = await res.json();
       expect(res.status).toBe(405);
       expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
-      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
       expect(json).toEqual({
         jsonrpc: "2.0",
         error: {
@@ -180,8 +219,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     const json = await res.json();
 
     expect(res.status).toBe(200);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(mockRequireAuth).toHaveBeenCalledWith(expect.any(Request), { allowApiToken: true });
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(mockRequireAuth).toHaveBeenCalledWith(expect.any(Request), {
+      allowApiToken: true,
+      scopeEnforcedByHandler: true,
+    });
     expect(json.result.serverInfo).toEqual({ name: "life-os", version: "1.0.0" });
     expect(json.result.capabilities.tools).toBeDefined();
     expect(json.result.capabilities.resources).toBeDefined();
@@ -189,7 +231,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 31 tools via tools/list", async () => {
+  it("lists all 36 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
@@ -199,23 +241,27 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       inputSchema?: { properties?: { kind?: { enum?: string[] } } };
     }>;
     const toolNames = tools.map((t) => t.name);
-    expect(toolNames).toHaveLength(31);
+    expect(toolNames).toHaveLength(36);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
         "searchItems",
         "quickCaptureItem",
+        "triageChaos",
+        "logFrictionless",
         "logFinanceTransaction",
         "findFinanceTransactions",
         "manageFinanceTransaction",
         "manageSavingsGoal",
         "manageRecurringExpense",
         "manageInstallment",
+        "manageCoolingOffCart",
         "getSafeToSpend",
         "manageSafeToSpendSetup",
         "completeTask",
         "toggleHabit",
         "manageHabit",
+        "logPractice",
         "manageJournal",
         "manageSymptom",
         "manageContact",
@@ -225,6 +271,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageProject",
         "suggestNextTask",
         "unstickMe",
+        "declareBacklogBankruptcy",
         "saveUserMemory",
         "proposeGoalDecomposition",
         "proposeDailyTimeBlocks",
@@ -253,38 +300,240 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     ]);
   });
 
-  it("lists all 4 resources via resources/list", async () => {
+  it("annotates every tool from MCP_TOOL_ANNOTATIONS", async () => {
+    const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
+    const json = await res.json();
+    const tools = json.result.tools as Array<{ name: McpToolName; annotations?: unknown }>;
+
+    expect(tools).toHaveLength(Object.keys(MCP_TOOL_ANNOTATIONS).length);
+    for (const t of tools) {
+      expect(t.annotations).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
+    }
+  });
+
+  it("limits a read-scope token to read-only tools and blocks write calls", async () => {
+    mockRequireAuth.mockResolvedValue({
+      userId: "api-token",
+      tokenId: "tok-mcp-read",
+      twoFactorVerified: true,
+      via: "api-token",
+      scope: "read",
+    });
+
+    const listRes = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
+    const listJson = await listRes.json();
+    const names = (listJson.result.tools as Array<{ name: string }>).map((t) => t.name).sort();
+    expect(names).toEqual(
+      [
+        "findFinanceTransactions",
+        "getFinanceSummary",
+        "getSafeToSpend",
+        "getTodayContext",
+        "listGoalsAndProjects",
+        "listPendingActions",
+        "searchItems",
+        "suggestNextTask",
+      ].sort(),
+    );
+
+    const callRes = await POST(
+      makeJsonRpcPost({
+        id: 3,
+        method: "tools/call",
+        params: { name: "quickCaptureItem", arguments: { title: "Nope", domainKey: "life" } },
+      }),
+    );
+    const callJson = await callRes.json();
+    expect(callJson.result?.isError === true || callJson.error !== undefined).toBe(true);
+    expect(mockDb.item.create).not.toHaveBeenCalled();
+
+    const resourcesRes = await POST(
+      makeJsonRpcPost({ id: 4, method: "resources/list", params: {} }),
+    );
+    expect((await resourcesRes.json()).result.resources).toHaveLength(6);
+    const promptsRes = await POST(makeJsonRpcPost({ id: 5, method: "prompts/list", params: {} }));
+    expect((await promptsRes.json()).result.prompts).toHaveLength(7);
+  });
+
+  it("returns structuredContent equal to the parsed text for object results", async () => {
+    mockDb.pendingAction.findMany.mockResolvedValue([]);
+    const res = await POST(
+      makeJsonRpcPost({
+        id: 6,
+        method: "tools/call",
+        params: { name: "listPendingActions", arguments: {} },
+      }),
+    );
+    const json = await res.json();
+
+    expect(json.result.content[0].text).toBe(
+      JSON.stringify(
+        {
+          count: 0,
+          note: "PendingAction approval and rejection are human-only in the Life OS web UI or Slack.",
+          actions: [],
+        },
+        null,
+        2,
+      ),
+    );
+    expect(json.result.structuredContent).toEqual(JSON.parse(json.result.content[0].text));
+  });
+
+  it("lists all 6 resources via resources/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 3, method: "resources/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const uris = (json.result.resources as Array<{ uri: string }>).map((r) => r.uri);
-    expect(uris).toHaveLength(4);
+    expect(uris).toHaveLength(6);
     expect(uris).toEqual(
       expect.arrayContaining([
         "lifeos://context/today",
         "lifeos://finance/summary",
         "lifeos://actions/pending",
         "lifeos://domains",
+        "lifeos://context/now",
+        "lifeos://goals/north-star",
       ]),
     );
   });
 
-  it("lists all 4 prompts via prompts/list", async () => {
+  it("lists all 7 prompts via prompts/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 4, method: "prompts/list", params: {} }));
     const json = await res.json();
 
     expect(res.status).toBe(200);
     const promptNames = (json.result.prompts as Array<{ name: string }>).map((p) => p.name);
-    expect(promptNames).toHaveLength(4);
+    expect(promptNames).toHaveLength(7);
     expect(promptNames).toEqual(
       expect.arrayContaining([
         "morning_briefing",
         "evening_checkin",
         "goal_breakdown",
         "procrastination_rescue",
+        "weekly_retrospective",
+        "soft_decline_or_catchup",
+        "inbox_bankruptcy",
       ]),
     );
+  });
+
+  it("reads lifeos://context/now with time, timezone and the calendar-aware suggestion", async () => {
+    mockDb.item.findMany.mockResolvedValue([]);
+    mockDb.checkIn.findFirst.mockResolvedValueOnce({ id: "c1", energy: 1, valence: null });
+    const res = await POST(
+      makeJsonRpcPost({ id: 5, method: "resources/read", params: { uri: "lifeos://context/now" } }),
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.result.contents[0].mimeType).toBe("application/json");
+    const payload = JSON.parse(json.result.contents[0].text);
+    expect(payload).toMatchObject({
+      timezone: "Asia/Ho_Chi_Minh",
+      main: null,
+      light: null,
+      intensity: "light",
+      freeMinutes: null,
+      nextEvent: null,
+      energy: 1,
+      energySource: "checkIn",
+    });
+    expect(Number.isNaN(Date.parse(payload.now))).toBe(false);
+    expect(mockDb.checkIn.create).not.toHaveBeenCalled();
+  });
+
+  it("reads lifeos://goals/north-star: top 3 goals and the projects in their domains", async () => {
+    const goal = (id: string, key: string, priority: number) => ({
+      id,
+      title: `Goal ${id}`,
+      content: null,
+      domain: { key, name: key },
+      project: null,
+      priority,
+      dueDate: null,
+    });
+    const project = (id: string, key: string) => ({
+      id,
+      name: `Project ${id}`,
+      description: null,
+      domain: { key, name: key },
+      status: "active",
+      progress: 0,
+      _count: { items: 0 },
+      targetDate: null,
+    });
+    mockDb.project.findMany.mockResolvedValueOnce([
+      project("p-work", "work"),
+      project("p-finance", "finance"),
+    ]);
+    // Already ordered priority desc by the query
+    mockDb.item.findMany.mockResolvedValueOnce([
+      goal("g1", "work", 4),
+      goal("g2", "life", 3),
+      goal("g3", "work", 2),
+      goal("g4", "finance", 1),
+    ]);
+
+    const res = await POST(
+      makeJsonRpcPost({
+        id: 6,
+        method: "resources/read",
+        params: { uri: "lifeos://goals/north-star" },
+      }),
+    );
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.result.contents[0].mimeType).toBe("application/json");
+    const payload = JSON.parse(json.result.contents[0].text);
+    expect(payload.goals.map((g: { id: string }) => g.id)).toEqual(["g1", "g2", "g3"]);
+    expect(payload.projects.map((p: { id: string }) => p.id)).toEqual(["p-work"]);
+    expect(mockDb.item.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { type: "goal", status: "active" },
+        orderBy: [{ priority: "desc" }, { updatedAt: "desc" }],
+      }),
+    );
+  });
+
+  it("returns weekly_retrospective, soft_decline_or_catchup and inbox_bankruptcy naming only registered tools", async () => {
+    // Backticked action and argument names, not tools
+    const nonToolNames = new Set([
+      "list",
+      "dateFrom",
+      "dateTo",
+      "log_contact",
+      'action: "preview"',
+      'action: "apply"',
+      "undo",
+    ]);
+    const texts: string[] = [];
+    for (const [id, name, args] of [
+      [7, "weekly_retrospective", {}],
+      [8, "soft_decline_or_catchup", { person: "chị Lan", situation: "lỡ hẹn cà phê" }],
+      [9, "inbox_bankruptcy", {}],
+    ] as const) {
+      const res = await POST(
+        makeJsonRpcPost({ id, method: "prompts/get", params: { name, arguments: args } }),
+      );
+      const json = await res.json();
+      expect(res.status).toBe(200);
+      texts.push(json.result.messages[0].content.text);
+    }
+
+    expect(texts[0]).toContain("saveUserMemory");
+    expect(texts[1]).toContain("chị Lan");
+    expect(texts[1]).toContain("lỡ hẹn cà phê");
+    expect(texts[2]).toContain("declareBacklogBankruptcy");
+    for (const text of texts) {
+      const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+      expect(named.length).toBeGreaterThan(0);
+      for (const toolName of named.filter((n) => !nonToolNames.has(n))) {
+        expect(Object.keys(MCP_TOOL_ANNOTATIONS)).toContain(toolName);
+      }
+    }
   });
 
   it("executes tools/call listPendingActions cleanly", async () => {
@@ -525,7 +774,19 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       note: string | null;
       recurringRule: string | null;
       occurredAt: Date;
+      accountId: string | null;
+      projectId: string | null;
+      createdAt: Date;
+      updatedAt: Date;
     }
+
+    // Columns every real FinanceTransaction row carries, for rows pushed straight into the store
+    const MOCK_TX_ROW_FIELDS = {
+      accountId: null,
+      projectId: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
 
     interface StoredFinanceBudget {
       id: string;
@@ -792,7 +1053,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
       mockDb.financeBudget.findMany.mockImplementation(
         async ({ where }: { where?: { month?: string } } = {}) =>
-          budgets.filter((b) => (where?.month !== undefined ? b.month === where.month : true)),
+          budgets
+            .filter((b) => (where?.month !== undefined ? b.month === where.month : true))
+            // DB column defaults for rows created before funds existed
+            .map((b) => ({ envelopeType: "category", carryoverAmount: 0, ...b })),
       );
       mockDb.financeBudget.findFirst.mockImplementation(
         async ({
@@ -822,6 +1086,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             note: data.note ?? null,
             recurringRule: data.recurringRule ?? null,
             occurredAt: data.occurredAt,
+            accountId: data.accountId ?? null,
+            projectId: data.projectId ?? null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
           };
           transactions.push(created);
           return { ...created };
@@ -883,6 +1151,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             ...(data.note !== undefined ? { note: data.note } : {}),
             ...(data.recurringRule !== undefined ? { recurringRule: data.recurringRule } : {}),
             ...(data.occurredAt !== undefined ? { occurredAt: data.occurredAt } : {}),
+            updatedAt: new Date(),
           };
           transactions[idx] = updated;
           return cloneTx(updated);
@@ -1516,6 +1785,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         userId: "user-2",
         twoFactorVerified: true,
         via: "session",
+        scope: "full",
       });
       mockDb.user.findFirst.mockResolvedValue({ id: "user-1" });
       mockDb.setting.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => {
@@ -2405,6 +2675,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "November supper",
         recurringRule: null,
         occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
       // 00:30 on 1 Dec in Asia/Ho_Chi_Minh (belongs to 2026-12)
       store.transactions.push({
@@ -2416,6 +2687,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "Late night phở",
         recurringRule: null,
         occurredAt: new Date("2026-11-30T17:30:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
       // Exact exclusive end of 2026-12 in Asia/Ho_Chi_Minh (00:00 Jan 1 VN -> belongs to 2027-01)
       store.transactions.push({
@@ -2427,6 +2699,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "New Year breakfast",
         recurringRule: null,
         occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
 
       const logJson = await callMcpTool(201, "logFinanceTransaction", {
@@ -2441,7 +2714,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(loggedPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "Food",
+        envelopeType: "category",
         limitAmount: 1_000_000,
+        carryoverAmount: 0,
+        available: 1_000_000,
         spentThisMonth: 350_000,
         remaining: 650_000,
         currency: "VND",
@@ -2459,6 +2735,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "Coffee",
         recurringRule: null,
         occurredAt: new Date("2026-12-06T03:00:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
 
       vi.useFakeTimers();
@@ -2472,7 +2749,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         expect(todayPayload.financeSummary.budgets).toEqual([
           {
             category: "Food",
+            envelopeType: "category",
             limitAmount: 1_000_000,
+            carryoverAmount: 0,
+            available: 1_000_000,
             spent: 400_000,
             remaining: 600_000,
             currency: "VND",
@@ -2554,6 +2834,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "November",
           recurringRule: null,
           occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-padded-dec",
@@ -2564,6 +2845,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "Lunch",
           recurringRule: null,
           occurredAt: new Date("2026-12-02T05:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-padded-jan",
@@ -2574,6 +2856,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "January",
           recurringRule: null,
           occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-axb",
@@ -2584,6 +2867,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-03T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-a-underscore-b",
@@ -2594,6 +2878,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-04T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-1000",
@@ -2604,6 +2889,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-100-pct",
@@ -2614,6 +2900,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
       );
 
@@ -2628,7 +2915,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(paddedPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "  Food  ",
+        envelopeType: "category",
         limitAmount: 1_000_000,
+        carryoverAmount: 0,
+        available: 1_000_000,
         spentThisMonth: 350_000,
         remaining: 650_000,
         currency: "VND",
@@ -2647,7 +2937,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(underscorePayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "  A_B  ",
+        envelopeType: "category",
         limitAmount: 500_000,
+        carryoverAmount: 0,
+        available: 500_000,
         spentThisMonth: 125_000,
         remaining: 375_000,
         currency: "VND",
@@ -2664,7 +2957,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(percentPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "100%",
+        envelopeType: "category",
         limitAmount: 400_000,
+        carryoverAmount: 0,
+        available: 400_000,
         spentThisMonth: 80_000,
         remaining: 320_000,
         currency: "VND",
@@ -2701,6 +2997,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-ctor-2",
@@ -2711,6 +3008,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
       );
 
@@ -2725,14 +3023,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         expect(todayPayload.financeSummary.budgets).toEqual([
           {
             category: "Constructor",
+            envelopeType: "category",
             limitAmount: 500_000,
+            carryoverAmount: 0,
+            available: 500_000,
             spent: 150_000,
             remaining: 350_000,
             currency: "VND",
           },
           {
             category: "toString",
+            envelopeType: "category",
             limitAmount: 200_000,
+            carryoverAmount: 0,
+            available: 200_000,
             spent: 0,
             remaining: 200_000,
             currency: "VND",
@@ -3361,7 +3665,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           title: "Morning walk",
           domainId: "dom-life",
           status: "active",
-          metadata: JSON.stringify({ streak: 2 }),
+          metadata: JSON.stringify({ target: 2 }),
         },
       });
       await mockDb.habitLog.create({
@@ -3441,6 +3745,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           title: "Morning walk",
           doneToday: true,
           consistency7d: 14,
+          minLabel: null,
         },
       ]);
 
@@ -3485,7 +3790,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       await runScheduler(mockDb as never, vnNow, "Asia/Ho_Chi_Minh");
       const updatedHabit = store.items.get("hab-la-ctx");
       expect(JSON.parse(String(updatedHabit?.metadata))).toEqual({
-        streak: 2,
+        target: 2,
         consistency7d: 14,
       });
     });
@@ -5505,6 +5810,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(promptRes.status).toBe(200);
     expect(promptJson.result.messages[0].content.text).toContain("unstickMe");
     expect(promptJson.result.messages[0].content.text).toContain("viết báo cáo");
+    expect(promptJson.result.messages[0].content.text).toContain("3. Once I share the obstacle");
+    expect(promptJson.result.messages[0].content.text).toContain(
+      "4. Then offer one If–Then sentence from the returned `ifThen`",
+    );
+    expect(promptJson.result.messages[0].content.text).toContain("Do not save it");
 
     mockDb.item.findMany.mockResolvedValueOnce([
       {

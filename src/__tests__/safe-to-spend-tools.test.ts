@@ -165,6 +165,7 @@ describe("Safe-to-Spend & transaction search AI tools", () => {
       const tools = buildFinanceTransactionTools({
         defaultCurrency: "VND",
         timezone: "Asia/Ho_Chi_Minh",
+        source: "web",
       });
 
       const found = await runTool(tools.findFinanceTransactions, {
@@ -429,6 +430,7 @@ describe("Safe-to-Spend & transaction search AI tools", () => {
     const txTools = buildFinanceTransactionTools({
       defaultCurrency: "VND",
       timezone: "Asia/Ho_Chi_Minh",
+      source: "web",
     });
     const stsTools = buildSafeToSpendTools({
       defaultCurrency: "VND",

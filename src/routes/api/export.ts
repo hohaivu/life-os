@@ -214,10 +214,17 @@ const EXPORT_HANDLERS: Record<CsvExportType, () => Promise<Response>> = {
     const budgets = await db.financeBudget.findMany({
       orderBy: [{ month: "desc" }, { category: "asc" }],
     });
-    const rows = budgets.map((b) => [b.month, b.category, numericCell(b.limitAmount), b.currency]);
+    const rows = budgets.map((b) => [
+      b.month,
+      b.category,
+      numericCell(b.limitAmount),
+      b.currency,
+      b.envelopeType,
+      numericCell(b.carryoverAmount),
+    ]);
     return csvResponse(
       "budgets",
-      ["Month", "Category", "Limit", "Currency"],
+      ["Month", "Category", "Limit", "Currency", "Envelope Type", "Carryover"],
       rows,
       SPREADSHEET_SAFE_CSV,
     );

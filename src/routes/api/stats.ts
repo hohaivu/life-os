@@ -2,15 +2,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { db } from "@/lib/db";
 import { ok, parseJsonObject } from "@/lib/api";
 import { withApiAuth } from "@/lib/api-auth";
+import { getLocalAnchorUtcDate } from "@/lib/ai/timezone";
+import { computeHabitMomentum } from "@/lib/habit-momentum";
 import { sumIncomeExpense } from "@/lib/services/finance";
+import { resolveUserTimezone } from "@/lib/services/preferences";
 import type { HabitMetadata } from "@/types/life-os";
 
 export const Route = createFileRoute("/api/stats")({
   server: {
     handlers: {
       // GET /api/stats — dashboard overview
-      GET: withApiAuth(async () => {
+      GET: withApiAuth(async ({ auth }) => {
         const now = new Date();
+        const timezone = await resolveUserTimezone(auth.userId);
+        const { todayKey, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const startOfToday = new Date(now);
         startOfToday.setHours(0, 0, 0, 0);
         const endOfToday = new Date(now);
@@ -56,7 +61,12 @@ export const Route = createFileRoute("/api/stats")({
           db.project.count({ where: { status: "active" } }),
           db.item.findMany({
             where: { type: "habit", status: "active" },
-            include: { habitLogs: { where: { date: { gte: startOfWeek } } } },
+            include: {
+              habitLogs: {
+                where: { date: { gte: sevenDayWindowStartUtc } },
+                select: { date: true, level: true },
+              },
+            },
           }),
           db.review.findMany({ orderBy: { date: "desc" }, take: 7 }),
           db.item.groupBy({
@@ -88,8 +98,8 @@ export const Route = createFileRoute("/api/stats")({
             title: h.title,
             target: meta?.target,
             unit: meta?.unit,
-            doneThisWeek: h.habitLogs.length,
-            streak: meta?.streak || 0,
+            minLabel: meta?.minLabel,
+            momentum7d: computeHabitMomentum(h.habitLogs, todayKey),
           };
         });
 

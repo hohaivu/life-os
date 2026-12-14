@@ -62,7 +62,7 @@ The cron route runs these steps in order:
 5. When Slack is not configured, the route returns `skipped` with reason `Slack is not configured`.
 6. For a notification job, the policy gate runs. A held message returns `skipped` with its reason, before any lock is written.
 7. The route acquires a lock row for the job and the day, on the Slack channel. A duplicate lock returns `already_executed`.
-8. The job body runs. The `morning` job posts the Slack briefing with up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks those reminders sent only when Slack returns `ok`.
+8. The job body runs. The `morning` job posts the Slack briefing with up to 20 due reminders (`⏰ Nhắc hôm nay:`). It marks those reminders sent only when Slack returns `ok`. Every cron message posts to the Slack default destination. That destination is #today when `SLACK_TODAY_CHANNEL_ID` is set, and otherwise the fallback order in `docs/specs/slack.md`.
 
 Reason: the owner rule is that the scheduler is never gated. The `morning` job is the only Vercel cron in `vercel.json`, so it runs the scheduler even when its briefing is held.
 

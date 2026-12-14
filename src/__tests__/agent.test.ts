@@ -281,6 +281,58 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemPrompt).toContain("mình – bạn");
   });
 
+  it("appends channelNote to the system prompt only when given", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [makeTextResult("Đã ghi."), makeTextResult("Ok.")],
+    });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    await runManagerAgent({
+      threadId: "slack-C1-1",
+      channel: "slack",
+      userMessage: "mua sữa",
+      channelNote: "Tin nhắn này đến từ kênh #dump.",
+    });
+    await runManagerAgent({ threadId: "web-main", channel: "web", userMessage: "chào" });
+
+    const systemPrompts = model.doGenerateCalls.map(
+      (call) => call.prompt.find((m) => m.role === "system")?.content,
+    );
+    expect(systemPrompts[0]).toContain("\n\nTin nhắn này đến từ kênh #dump.\n\nGhi nhớ dài hạn");
+    expect(systemPrompts[1]).not.toContain("#dump");
+    // The last rule is followed by one blank line, with no channel note between.
+    expect(systemPrompts[1]).toMatch(/\.\n\nGhi nhớ dài hạn/);
+  });
+
+  it("sends an image attachment as a prompt part and stores only placeholder text", async () => {
+    const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Hóa đơn 45k.")] });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    await runManagerAgent({
+      threadId: "slack-C1-1",
+      channel: "slack",
+      userMessage: "",
+      attachments: [{ type: "file", mediaType: "image/png", data: new Uint8Array([1, 2, 3]) }],
+    });
+
+    const lastUser = model.doGenerateCalls[0]?.prompt.filter((m) => m.role === "user").at(-1);
+    expect(lastUser?.content).toEqual([
+      expect.objectContaining({ type: "file", mediaType: "image/png" }),
+    ]);
+    const userCreate = mockDb.agentMessage.create.mock.calls.find(
+      ([arg]) => (arg as { data: { role: string } }).data.role === "user",
+    );
+    expect(userCreate?.[0].data.content).toBe("[đã gửi 1 ảnh]");
+  });
+
   it("includes one-main-one-light & unstickMe prompt rules and runs suggestNextTask cleanly", async () => {
     mockDb.item.findMany.mockResolvedValueOnce([
       {
@@ -348,5 +400,55 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemMessage?.content).toContain(
       "Ghi nhanh mặc định là `idea`; chỉ đặt `commit` khi người dùng nói rõ sẽ làm.",
     );
+    const content = String(systemMessage?.content);
+    const ruleNumbers = [...content.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    // Rules 1–14 stay the ordered prefix; later waves may append rules after 14.
+    expect(ruleNumbers.slice(0, 14)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1));
+    expect(content).toMatch(
+      /^9\. \*\*Gỡ kẹt trì hoãn\*\*:.*`ifThen`.*không lưu, không nhắc lại\.$/m,
+    );
+  });
+
+  describe("sleep protection context", () => {
+    async function promptWith(bedtime: string | null) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-13T22:30:00+07:00"));
+      mockLoadDecryptedAiPreferences.mockResolvedValue({
+        aiEnabled: true,
+        aiProvider: "openai",
+        aiApiKey: "test-key",
+        aiBaseUrl: "",
+        aiModel: "mock-model",
+        currency: "VND",
+        timezone: "Asia/Ho_Chi_Minh",
+        bedtime,
+      });
+      const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Ok nhé.")] });
+      mockResolveLanguageModel.mockResolvedValue({ model, provider: "openai", modelId: "m" });
+      try {
+        await runManagerAgent({ threadId: "web-main", channel: "web", userMessage: "hi" });
+      } finally {
+        vi.useRealTimers();
+      }
+      return model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system")?.content as string;
+    }
+
+    it("adds local time always and bedtime with phase only when set", async () => {
+      const withBedtime = await promptWith("23:00");
+      expect(withBedtime).toContain("- Giờ hiện tại: 22:30");
+      expect(withBedtime).toContain("- Giờ đi ngủ: 23:00 (giai đoạn: windDown)");
+
+      const withoutBedtime = await promptWith(null);
+      expect(withoutBedtime).toContain("- Giờ hiện tại: 22:30");
+      expect(withoutBedtime).not.toContain("- Giờ đi ngủ:");
+    });
+
+    it("appends rule 15 without renumbering rules 1-14", async () => {
+      const prompt = await promptWith(null);
+      const ruleNumbers = [...prompt.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+      expect(ruleNumbers).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
+      expect(prompt).toMatch(/^14\. \*\*Trả lời ngắn gọn/m);
+      expect(prompt).toMatch(/^15\. \*\*Bảo vệ giấc ngủ\*\* \(chỉ khi có Giờ đi ngủ\)/m);
+    });
   });
 });

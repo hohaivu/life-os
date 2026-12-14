@@ -14,6 +14,7 @@ import {
   updatePreferencesSchema,
   updateFinanceAccountSchema,
 } from "@/lib/validators";
+import { buildHabitMetadata } from "@/lib/services/life";
 
 describe("Zod allowlist validators", () => {
   it("createItemSchema accepts valid payloads with time-blocking fields and strips unknown mass-assignment fields", () => {
@@ -368,5 +369,18 @@ describe("Zod allowlist validators", () => {
       hardDeadline: false,
       promisedTo: null,
     });
+  });
+
+  it("habit minLabel is trimmed, capped at 120 chars, and cleared by an empty string", () => {
+    const habit = (minLabel: string) =>
+      createItemSchema.safeParse({ type: "habit", title: "Read", metadata: { minLabel } });
+    const ok = habit("  1 page  ");
+    expect(ok.success && ok.data.metadata).toMatchObject({ minLabel: "1 page" });
+    expect(habit("x".repeat(120)).success).toBe(true);
+    expect(habit("x".repeat(121)).success).toBe(false);
+
+    const existing = { cadence: "daily", target: 1, minLabel: "1 page" };
+    expect(buildHabitMetadata({ existing, minLabel: "" })).toEqual({ cadence: "daily", target: 1 });
+    expect(buildHabitMetadata({ existing, unit: "pages" })).toMatchObject({ minLabel: "1 page" });
   });
 });

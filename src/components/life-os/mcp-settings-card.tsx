@@ -12,6 +12,14 @@ import { notify } from "@/lib/toast";
 import { Icon } from "./icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,6 +60,7 @@ export function McpSettingsCard() {
   const revokeToken = useRevokeApiToken();
 
   const [tokenName, setTokenName] = useState("");
+  const [tokenScope, setTokenScope] = useState<ApiTokenSummary["scope"]>("full");
   const [createdToken, setCreatedToken] = useState<{
     name: string;
     rawToken: string;
@@ -69,11 +78,12 @@ export function McpSettingsCard() {
       return;
     }
     createToken.mutate(
-      { name: trimmed },
+      { name: trimmed, scope: tokenScope },
       {
         onSuccess: (res) => {
           setCreatedToken({ name: res.token.name, rawToken: res.rawToken });
           setTokenName("");
+          setTokenScope("full");
           notify.success("API token created");
         },
         onError: (err: Error) => {
@@ -160,6 +170,19 @@ export function McpSettingsCard() {
             className="h-8 flex-1 min-w-[180px] text-xs"
             disabled={createToken.isPending}
           />
+          <Select
+            value={tokenScope}
+            onValueChange={(v) => setTokenScope(v as ApiTokenSummary["scope"])}
+            disabled={createToken.isPending}
+          >
+            <SelectTrigger className="h-8 w-[130px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="full">Full access</SelectItem>
+              <SelectItem value="read">Read only</SelectItem>
+            </SelectContent>
+          </Select>
           <Button
             type="submit"
             size="sm"
@@ -252,7 +275,14 @@ export function McpSettingsCard() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/40 px-2.5 py-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{token.name}</p>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <p className="truncate font-medium">{token.name}</p>
+                      {token.scope === "read" && (
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          Read only
+                        </Badge>
+                      )}
+                    </div>
                     <p className="text-[11px] text-muted-foreground">
                       Created {fmtDate(token.createdAt, "MMM d, yyyy")} · Last used{" "}
                       {token.lastUsedAt ? fmtDate(token.lastUsedAt, "MMM d, HH:mm") : "Never"}

@@ -139,7 +139,6 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
             </p>
             <div className="space-y-1">
               {healthHabits.slice(0, 3).map((h, i) => {
-                const streak = h.metadata?.streak || 0;
                 return (
                   <motion.button
                     key={h.id}
@@ -151,12 +150,6 @@ export function HealthOverview({ domainId }: { domainId?: string }) {
                   >
                     <Icon name="Repeat" className="h-3 w-3 text-emerald-500" />
                     <span className="flex-1 truncate text-xs font-medium">{h.title}</span>
-                    {streak > 0 && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600">
-                        <Icon name="Flame" className="h-2.5 w-2.5" />
-                        {streak}
-                      </span>
-                    )}
                   </motion.button>
                 );
               })}

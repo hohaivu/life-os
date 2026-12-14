@@ -66,7 +66,6 @@ export const Route = createFileRoute("/api/insights")({
             title: h.title,
             target: meta?.target,
             unit: meta?.unit,
-            streak: meta?.streak || 0,
             consistency: Math.round((days.filter((d) => d.done).length / 14) * 100),
             days,
           };

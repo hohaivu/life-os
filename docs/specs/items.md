@@ -13,16 +13,17 @@ The items domain stores tasks, notes, ideas, and other personal records in the `
 
 ## Entry points
 
-| Entry point                             | Code                                         | Purpose                                                      |
-| --------------------------------------- | -------------------------------------------- | ------------------------------------------------------------ |
-| `GET` and `POST /api/items`             | `src/routes/api/items/index.ts`              | Lists and creates items.                                     |
-| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts`          | Reads, changes, and deletes one item.                        |
-| `GET` and `POST /api/inbox`             | `src/routes/api/inbox.ts`                    | Lists the inbox and captures an idea.                        |
-| Quick Capture                           | `src/components/life-os/quick-capture.tsx`   | Saves an idea or commits an item from the owner's input.     |
-| Quick Capture tool                      | `src/lib/ai/tools.ts` (`quickCaptureItem`)   | Lets the assistant capture an item.                          |
-| Obligation chips                        | `src/components/life-os/obligation-chip.tsx` | Shows the real deadline and the promise on an item.          |
-| Clean Slate service                     | `src/lib/services/clean-slate.ts`            | Computes, applies, undoes, and dismisses the offer.          |
-| Clean Slate routes                      | `src/routes/api/clean-slate.ts`              | Serves the preview and the apply, undo, and dismiss actions. |
+| Entry point                             | Code                                         | Purpose                                                               |
+| --------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------- |
+| `GET` and `POST /api/items`             | `src/routes/api/items/index.ts`              | Lists and creates items.                                              |
+| `GET`, `PATCH`, `DELETE /api/items/:id` | `src/routes/api/items/$id/index.ts`          | Reads, changes, and deletes one item.                                 |
+| `GET` and `POST /api/inbox`             | `src/routes/api/inbox.ts`                    | Lists the inbox and captures an idea.                                 |
+| Quick Capture                           | `src/components/life-os/quick-capture.tsx`   | Saves an idea or commits an item from the owner's input.              |
+| Quick Capture tool                      | `src/lib/ai/tools.ts` (`quickCaptureItem`)   | Lets the assistant capture an item.                                   |
+| Obligation chips                        | `src/components/life-os/obligation-chip.tsx` | Shows the real deadline and the promise on an item.                   |
+| Clean Slate service                     | `src/lib/services/clean-slate.ts`            | Computes, applies, undoes, and dismisses the offer.                   |
+| Clean Slate routes                      | `src/routes/api/clean-slate.ts`              | Serves the preview and the apply, undo, and dismiss actions.          |
+| Backlog bankruptcy tool                 | `src/lib/ai/focus-tools.ts`                  | AI and MCP preview, apply, and undo over Clean Slate with `idleDays`. |
 
 ## Commitment states
 
@@ -138,7 +139,8 @@ The offer also needs at least one candidate. The owner's last activity comes fro
 
 ### What apply changes
 
-- It snoozes a soft task when the task has been idle for 14 or more days and its soft date is empty or past.
+- It snoozes a soft task when the task has been idle for `idleDays` days or more and its soft date is empty or past.
+- `idleDays` defaults to 14. The default is `DEFAULT_IDLE_DAYS` in `src/lib/services/clean-slate.ts`.
 - It clears the soft date of another soft task with a past date.
 - It sets a pending action to `expired` when the action passed its `expiresAt`, or when the action is older than 48 hours.
 
@@ -158,6 +160,22 @@ Apply checks each submitted id again inside one transaction. It skips an id that
 - A second undo does nothing.
 
 Reason: undo keeps any later edit the owner made after apply.
+
+### Idle threshold
+
+- `idleDays` is an option on `classifyCleanSlateCandidates`, `loadCleanSlateSnapshot`, `getCleanSlatePreview`, and `applyCleanSlate` in `src/lib/services/clean-slate.ts`.
+- The web Clean Slate route and card pass no option. They always use the default of 14 days.
+- The offer rules do not change with `idleDays`.
+
+### Backlog bankruptcy tool
+
+- `declareBacklogBankruptcy` (`src/lib/ai/focus-tools.ts`) exposes Clean Slate to AI and MCP clients.
+- Its actions are `preview`, `apply`, and `undo`. Preview writes nothing.
+- Its `idleDays` is an integer from 7 to 90. It defaults to 14.
+- Apply changes every current candidate. It snoozes tasks and never archives them, so undo can restore them.
+- Undo uses the same single undo slot as the web card. It reverts whichever apply ran last.
+- Obligations and recurring tasks never change. The tool follows the same rules as Clean Slate.
+- The tool is `MUTATE`. Read tokens do not see it.
 
 ### Dismiss
 
