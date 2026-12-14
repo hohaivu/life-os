@@ -2,11 +2,7 @@
 
 import { useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  useFinanceSummary,
-  useCreateFinanceTransaction,
-  useItems,
-} from "@/lib/hooks";
+import { useFinanceSummary, useCreateFinanceTransaction, useItems } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
