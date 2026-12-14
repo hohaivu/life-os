@@ -98,6 +98,7 @@ Reason: the owner wants energy to change the tone of the suggestion, not the cho
 
 - Busy time is an item with type `event` and status `active` or `inbox` that has a time block today.
 - A task time block is a plan, not a conflict. It never reduces `freeMinutes`.
+- An all-day event (`allDay` is `true`) is not busy time. `loadFreeMinutes` ignores it, so it never sets `freeMinutes` or `nextEvent`. See `docs/specs/items.md`.
 - `freeMinutes` is `0` when now falls inside an event. An event is busy from its start up to its end. An event with no end is never busy.
 - Otherwise `freeMinutes` is the whole minutes until the next event that starts at or after now. The next-event rule uses start ≥ now.
 - When no event is left today, `freeMinutes` is `null`.
