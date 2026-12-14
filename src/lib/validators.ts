@@ -262,6 +262,7 @@ export const updatePreferencesSchema = z.object({
   paydayDayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
   essentialsPerDay: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
   minimumBuffer: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
+  northStar: z.string().trim().max(500).optional(),
 });
 
 export const aiChatSchema = z.object({

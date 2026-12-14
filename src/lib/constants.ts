@@ -177,18 +177,12 @@ export const ENERGY_META = [
 
 export const REVIEW_PROMPTS = {
   daily: {
-    wins: "What went well today?",
-    challenges: "What didn't go as planned?",
-    learnings: "What did you learn?",
-    gratitude: "What are you grateful for?",
-    priorities: "What's your top focus for tomorrow?",
+    wins: "What went well?",
+    notes: "Anything else to note?",
   },
   weekly: {
-    wins: "What were this week's wins?",
-    challenges: "What drained you or blocked progress?",
-    learnings: "What did you learn about yourself?",
-    gratitude: "Who or what are you grateful for this week?",
-    priorities: "What 3 things matter most next week?",
+    intentions: "Up to 3 intentions for next week",
+    notes: "Anything else to note?",
   },
 };
 

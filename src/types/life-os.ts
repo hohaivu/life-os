@@ -369,6 +369,7 @@ export interface PreferencesDTO {
   essentialsPerDay: number;
   minimumBuffer: number;
   hasApiKey: boolean;
+  northStar: string;
 }
 
 export interface SmartInboxSuggestion {
