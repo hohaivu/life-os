@@ -5809,6 +5809,11 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(promptRes.status).toBe(200);
     expect(promptJson.result.messages[0].content.text).toContain("unstickMe");
     expect(promptJson.result.messages[0].content.text).toContain("viết báo cáo");
+    expect(promptJson.result.messages[0].content.text).toContain("3. Once I share the obstacle");
+    expect(promptJson.result.messages[0].content.text).toContain(
+      "4. Then offer one If–Then sentence from the returned `ifThen`",
+    );
+    expect(promptJson.result.messages[0].content.text).toContain("Do not save it");
 
     mockDb.item.findMany.mockResolvedValueOnce([
       {

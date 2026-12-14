@@ -543,6 +543,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         expect(res.strategy.reason).toBe(reason);
         expect(res.strategy.timeboxMinutes).toBe(expectedTimeboxes[reason]);
         expect(res.strategy.instruction).toContain("Hoàn thiện slide trình bày");
+        expect(res.strategy.ifThen.startsWith("Sau khi ")).toBe(true);
+        expect(res.strategy.ifThen).toContain("Hoàn thiện slide trình bày");
         expect("stillWorthIt" in res).toBe(false);
 
         const stored = store.get("t-1")!;
@@ -592,6 +594,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         expect(resolved.stillWorthIt).toBe(true);
         expect(resolved.strategy.instruction.endsWith("Việc này còn đáng làm không?")).toBe(true);
         expect(resolved.strategy.instruction).not.toMatch(/\b7\b/);
+        expect(resolved.strategy.ifThen.startsWith("Sau khi ")).toBe(true);
+        expect(resolved.strategy.ifThen).not.toContain("Việc này còn đáng làm không?");
       }
     });
 

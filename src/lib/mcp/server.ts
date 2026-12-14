@@ -471,6 +471,7 @@ export function createLifeOsMcpServer(opts: LifeOsMcpServerOptions): McpServer {
         `1. Call \`unstickMe\` with \`query: "${task}"\` (or \`itemId\` if known) without guessing a \`reason\` first.`,
         "2. Ask at most one short question using the options returned (never ask why I was away, and never mention days-late or total backlog counts).",
         "3. Once I share the obstacle, call `unstickMe` again with the matching `reason` and return one tiny first step with its timebox. Never archive or reschedule without confirmation.",
+        '4. Then offer one If–Then sentence from the returned `ifThen` ("Sau khi <daily cue>, mình <tiny step>"), filling the cue from my routine. Do not save it or set a reminder.',
       ]),
   );
 

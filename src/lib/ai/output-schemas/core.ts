@@ -246,6 +246,7 @@ export const unstickMeOutputSchema = z.union([
       reason: z.string(),
       instruction: z.string(),
       timeboxMinutes: z.number(),
+      ifThen: z.string(),
     }),
   }),
 ]);
