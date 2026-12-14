@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { SUPPORTED_TIMEZONES, isValidIanaTimezone } from "@/lib/ai/timezone";
 import {
+  applyHydratedPreferences,
   useAiCheck,
   useCreateItem,
   useNextTask,
@@ -30,7 +32,6 @@ const TITLES = [
   "Send a test to Slack",
   "Pick one 2-minute task",
 ];
-const MISSING_LABELS = { botToken: "Bot Token", allowedUser: "Allowed User" } as const;
 
 export function OnboardingFlow() {
   const { data: prefs, isError } = usePreferences();
@@ -149,7 +150,7 @@ function TimezoneStep({
   onNext: () => void;
 }) {
   const updatePrefs = useUpdatePreferences();
-  const setTimezone = useLifeOS((s) => s.setTimezone);
+  const queryClient = useQueryClient();
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const detected = browserTz && isValidIanaTimezone(browserTz) ? browserTz : null;
   const options = SUPPORTED_TIMEZONES.includes(currentTimezone)
@@ -160,7 +161,7 @@ function TimezoneStep({
     // mutateAsync, not mutate callbacks: this step unmounts on onNext() before the PATCH settles.
     updatePrefs
       .mutateAsync({ timezone })
-      .then(() => setTimezone(timezone))
+      .then((updated) => applyHydratedPreferences(updated, queryClient))
       .catch(() => {});
     onNext();
   }
@@ -256,6 +257,11 @@ function SlackStep({ onNext }: { onNext: () => void }) {
   const test = useSlackTest();
   const result = test.data;
   const failed = test.isError || (result && !result.ok);
+  const missing = result
+    ? [!result.hasBotToken && "Bot Token", !result.hasAllowedUser && "Allowed User"].filter(
+        (m): m is string => !!m,
+      )
+    : [];
 
   return (
     <>
@@ -267,12 +273,12 @@ function SlackStep({ onNext }: { onNext: () => void }) {
               Retry
             </Button>
           </div>
-          {!!result?.missing.length && (
+          {!!missing.length && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">Missing</span>
-              {result.missing.map((m) => (
+              {missing.map((m) => (
                 <StatusBadge key={m} state="failed">
-                  {MISSING_LABELS[m]}
+                  {m}
                 </StatusBadge>
               ))}
             </div>

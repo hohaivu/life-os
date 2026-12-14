@@ -581,11 +581,7 @@ export function useSlackStatus() {
 
 export function useSlackTest() {
   return useMutation({
-    mutationFn: () =>
-      jmutate<{ ok: boolean; missing: Array<"botToken" | "allowedUser"> }>(
-        "/api/slack/test",
-        "POST",
-      ),
+    mutationFn: () => jmutate<SlackStatus & { ok: boolean }>("/api/slack/test", "POST"),
   });
 }
 

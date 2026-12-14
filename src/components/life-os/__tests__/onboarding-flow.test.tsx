@@ -48,6 +48,14 @@ function renderFlow(prefsResponse: () => Promise<Response>) {
         prefs = { ...prefs, ...body };
         return json(prefs);
       }
+      if (url === "/api/slack/test") {
+        return json({
+          ok: false,
+          hasBotToken: true,
+          hasSigningSecret: true,
+          hasAllowedUser: false,
+        });
+      }
       if (url === "/api/ai/check") return json({ ok: true, provider: "anthropic", model: "m" });
       if (url === "/api/next-task") {
         return json({
@@ -139,6 +147,18 @@ describe("OnboardingFlow", () => {
     await screen.findByText("Confirm your timezone");
     expect(screen.queryByRole("button", { name: "Use" })).toBeNull();
     expect(screen.queryByText("Not/AZone!")).toBeNull();
+  });
+
+  it("lists the missing Slack items from the status after a failed test", async () => {
+    renderFlow(async () => json(makePrefs()));
+    await screen.findByText("Confirm your timezone");
+    fireEvent.click(screen.getByRole("button", { name: "Skip step" }));
+    await screen.findByText(/Connected/);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+
+    expect(await screen.findByText("Allowed User")).toBeTruthy();
+    expect(screen.queryByText("Bot Token")).toBeNull();
   });
 
   it("writes onboardedAt exactly once when closed", async () => {

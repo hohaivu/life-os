@@ -98,7 +98,12 @@ describe("POST /api/slack/test", () => {
 
     const res = await post(SlackTestRoute);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: false, missing: ["botToken", "allowedUser"] });
+    expect(await res.json()).toEqual({
+      ok: false,
+      hasBotToken: false,
+      hasSigningSecret: false,
+      hasAllowedUser: false,
+    });
     expect(mockPostSlackMessage.mock.calls[0][0].channel).toBeUndefined();
   });
 
@@ -111,7 +116,7 @@ describe("POST /api/slack/test", () => {
     mockPostSlackMessage.mockResolvedValue({ ok: true, ts: "1.2", channel: "D1" });
 
     const res = await post(SlackTestRoute);
-    expect(await res.json()).toEqual({ ok: true, missing: [] });
+    expect(await res.json()).toMatchObject({ ok: true, hasBotToken: true });
   });
 
   it("returns ok:false (not 500) when Slack rejects the call", async () => {
@@ -124,6 +129,6 @@ describe("POST /api/slack/test", () => {
 
     const res = await post(SlackTestRoute);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: false, missing: [] });
+    expect(await res.json()).toMatchObject({ ok: false, hasBotToken: true });
   });
 });
