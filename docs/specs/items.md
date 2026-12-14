@@ -59,6 +59,17 @@ Reason: the inbox captures thoughts, and activating an idea commits the owner to
 
 Reason: an idea or a want cannot carry an obligation, so the rule keeps the states consistent.
 
+## All-day calendar events
+
+- `allDay` is a boolean with default `false`.
+- The Google Calendar sync (`src/lib/calendar/google-sync.ts`) sets `allDay` to `true` when the Google event has a date-only start (`start.date` and no `start.dateTime`). The sync writes the start and end of such an event at UTC midnight.
+- Next-task free-time math ignores an item with `allDay` set. See the Calendar rules in `docs/specs/assistant.md`.
+- The migration `20261214000300_item_all_day` sets `allDay` to `true` one time on rows that the sync wrote before the column existed. A row gets the value when `externalEventId` is set, `timeBlockStart` and `timeBlockEnd` are both exactly UTC midnight, and `timeBlockEnd` is after `timeBlockStart`.
+
+Reason: an all-day event (a birthday, a holiday, out of office) is a marker, not busy time. Reason for the backfill: the sync does not write an event again when its etag is the same, so old rows do not get the value from the sync.
+
+Known limit: the backfill also marks a timed Google event that runs exactly from one UTC midnight to a later UTC midnight. Free-time math then ignores that event.
+
 ## Real deadline rules
 
 - The system does not move or shelve an item with `hardDeadline` set to `true` on its own.

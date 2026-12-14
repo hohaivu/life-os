@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { mockEventsList, mockEventsInsert, mockEventsPatch, mockOAuth2Instance, mockDb } =
@@ -247,6 +249,76 @@ describe("google calendar sync service", () => {
         syncToken: "sync-tok-2",
       }),
     });
+  });
+
+  it("marks a date-only (all-day) event as allDay and a timed event as not", async () => {
+    mockDb.calendarSyncState.findUnique.mockResolvedValue({
+      id: "sync-1",
+      userId: "user-1",
+      calendarId: "primary",
+      accessTokenEnc: "plain-access",
+      refreshTokenEnc: "plain-refresh",
+      tokenExpiry: null,
+      syncToken: "sync-tok",
+      lastSyncedAt: null,
+      enabled: true,
+    });
+    mockEventsList.mockResolvedValueOnce({
+      data: {
+        items: [
+          {
+            id: "gcal-birthday",
+            etag: '"etag-b"',
+            status: "confirmed",
+            summary: "Birthday",
+            start: { date: "2026-12-11" },
+            end: { date: "2026-12-12" },
+          },
+          {
+            id: "gcal-timed",
+            etag: '"etag-t"',
+            status: "confirmed",
+            summary: "Standup",
+            start: { dateTime: "2026-12-11T02:00:00.000Z" },
+            end: { dateTime: "2026-12-11T02:30:00.000Z" },
+          },
+        ],
+        nextSyncToken: "sync-tok-2",
+      },
+    });
+    mockDb.item.findUnique.mockResolvedValue(null);
+    mockDb.domain.findFirst.mockResolvedValue({ id: "dom-work" });
+    mockDb.item.create.mockResolvedValueOnce({ id: "ev-b" }).mockResolvedValueOnce({ id: "ev-t" });
+    mockDb.item.findMany.mockResolvedValueOnce([]);
+
+    await syncGoogleCalendar("user-1");
+
+    expect(mockDb.item.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        externalEventId: "gcal-birthday",
+        allDay: true,
+        // The item_all_day migration backfills older rows by this UTC-midnight shape.
+        timeBlockStart: new Date("2026-12-11T00:00:00.000Z"),
+        timeBlockEnd: new Date("2026-12-12T00:00:00.000Z"),
+      }),
+    });
+    expect(mockDb.item.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ externalEventId: "gcal-timed", allDay: false }),
+    });
+  });
+
+  it("backfills allDay in the migration for synced rows with both bounds at UTC midnight", () => {
+    const migrationSql = fs.readFileSync(
+      path.resolve(process.cwd(), "prisma/migrations/20261214000300_item_all_day/migration.sql"),
+      "utf8",
+    );
+    const backfill = migrationSql.slice(migrationSql.indexOf("UPDATE"));
+
+    expect(backfill).toContain('SET "allDay" = true');
+    expect(backfill).toContain('"externalEventId" IS NOT NULL');
+    expect(backfill).toContain('"timeBlockEnd" > "timeBlockStart"');
+    expect(backfill).toContain(`"timeBlockStart" = date_trunc('day', "timeBlockStart")`);
+    expect(backfill).toContain(`"timeBlockEnd" = date_trunc('day', "timeBlockEnd")`);
   });
 
   it("falls back to -7d..+30d full window pull when syncToken returns 410 Gone", async () => {

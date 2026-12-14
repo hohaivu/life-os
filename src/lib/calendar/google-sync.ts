@@ -315,6 +315,7 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
     const startAt = parseGoogleEventDate(event.start);
     const endAt = parseGoogleEventDate(event.end);
     const durationMinutes = computeDurationMinutes(startAt, endAt);
+    const allDay = !event.start?.dateTime && Boolean(event.start?.date);
 
     if (lifeOsItemId) {
       const linkedTask =
@@ -332,6 +333,7 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
           data: {
             timeBlockStart: startAt,
             timeBlockEnd: endAt,
+            allDay,
             scheduledAt: startAt,
             durationMinutes,
             externalEventId: eventId,
@@ -353,6 +355,7 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
           content: event.description ?? existing.content,
           timeBlockStart: startAt,
           timeBlockEnd: endAt,
+          allDay,
           scheduledAt: startAt,
           durationMinutes,
           externalCalendarId: calendarId,
@@ -377,6 +380,7 @@ export async function syncGoogleCalendar(userId?: string): Promise<GoogleSyncRes
           externalEtag: event.etag ?? null,
           timeBlockStart: startAt,
           timeBlockEnd: endAt,
+          allDay,
           scheduledAt: startAt,
           durationMinutes,
         },
