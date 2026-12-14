@@ -53,6 +53,7 @@ The day rule sets the stored day of every HabitLog row. The AI tools, the Web ro
 
 - A candidate that `isValidIanaTimezone` rejects falls back to `Asia/Ho_Chi_Minh`.
   - Reason: not stated in the code.
+- The first-run onboarding timezone step can set the saved `timezone`. See `docs/specs/onboarding.md`.
 
 ### Preferences
 
