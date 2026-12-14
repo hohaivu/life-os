@@ -304,7 +304,8 @@ describe("runManagerAgent tool-error handling", () => {
     );
     expect(systemPrompts[0]).toContain("\n\nTin nhắn này đến từ kênh #dump.\n\nGhi nhớ dài hạn");
     expect(systemPrompts[1]).not.toContain("#dump");
-    expect(systemPrompts[1]).toContain("trên cả Web và Slack.\n\nGhi nhớ dài hạn");
+    // The last rule is followed by one blank line, with no channel note between.
+    expect(systemPrompts[1]).toMatch(/\.\n\nGhi nhớ dài hạn/);
   });
 
   it("sends an image attachment as a prompt part and stores only placeholder text", async () => {
