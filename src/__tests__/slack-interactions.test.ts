@@ -1,18 +1,25 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const { mockRunSlackAgentTurn, mockPostSlackMessage, mockItemFindUnique } = vi.hoisted(() => ({
-  mockRunSlackAgentTurn: vi.fn(),
-  mockPostSlackMessage: vi.fn(),
-  mockItemFindUnique: vi.fn(),
-}));
+const { mockRunSlackAgentTurn, mockPostSlackMessage, mockItemFindUnique, mockTxDeleteMany } =
+  vi.hoisted(() => ({
+    mockRunSlackAgentTurn: vi.fn(),
+    mockPostSlackMessage: vi.fn(),
+    mockItemFindUnique: vi.fn(),
+    mockTxDeleteMany: vi.fn(),
+  }));
 
 vi.mock("@/lib/slack/agent-turn", () => ({
   runSlackAgentTurn: mockRunSlackAgentTurn,
   postProposalCard: vi.fn(),
 }));
 vi.mock("@/lib/slack/client", () => ({ postSlackMessage: mockPostSlackMessage }));
-vi.mock("@/lib/db", () => ({ db: { item: { findUnique: mockItemFindUnique } } }));
+vi.mock("@/lib/db", () => ({
+  db: {
+    item: { findUnique: mockItemFindUnique },
+    financeTransaction: { deleteMany: mockTxDeleteMany },
+  },
+}));
 
 import { Route as SlackInteractionsRoute } from "@/routes/api/slack/interactions";
 
@@ -116,6 +123,31 @@ describe("Slack #today buttons (/api/slack/interactions)", () => {
     await post("unstick_me:gone");
     await flush();
     expect(mockRunSlackAgentTurn).not.toHaveBeenCalled();
+    expect(mockPostSlackMessage).not.toHaveBeenCalled();
+  });
+
+  it("undoes a logged transaction once and answers a repeat tap without throwing", async () => {
+    mockTxDeleteMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    await post("tx_undo:tx-1");
+    await flush();
+    await post("tx_undo:tx-1");
+    await flush();
+    expect(mockTxDeleteMany).toHaveBeenCalledWith({ where: { id: "tx-1" } });
+    expect(mockPostSlackMessage.mock.calls.map((c) => c[0].text)).toEqual([
+      "Đã hoàn tác giao dịch này.",
+      "Giao dịch này đã được xoá trước đó.",
+    ]);
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["blank", "  "],
+  ])("never undoes a transaction when SLACK_ALLOWED_USER_ID is %s", async (_label, value) => {
+    if (value === undefined) delete process.env.SLACK_ALLOWED_USER_ID;
+    else process.env.SLACK_ALLOWED_USER_ID = value;
+    await post("tx_undo:tx-1", "U_ANYONE");
+    await flush();
+    expect(mockTxDeleteMany).not.toHaveBeenCalled();
     expect(mockPostSlackMessage).not.toHaveBeenCalled();
   });
 

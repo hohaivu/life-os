@@ -1,4 +1,4 @@
-import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
+import { MAX_FINANCE_DECIMAL_AMOUNT, parseFinanceInputNumber } from "@/lib/finance-commitments";
 
 export function normalizeCurrencyCode(value: string | null | undefined, fallback = "VND"): string {
   return value?.trim().toUpperCase() || fallback;
@@ -92,4 +92,13 @@ export function parseVietnameseAmount(input: string): VietnameseAmountResult {
   if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_FINANCE_DECIMAL_AMOUNT)
     return unsure;
   return { confidence: "sure", amount };
+}
+
+/** VND accepts "45k" / "1tr2" when the parse is sure; otherwise the plain number parse ("45" = 45). */
+export function parseTxAmountInput(raw: string, currency: string): number {
+  if (currency === "VND") {
+    const parsed = parseVietnameseAmount(raw);
+    if (parsed.confidence === "sure") return parsed.amount;
+  }
+  return parseFinanceInputNumber(raw);
 }

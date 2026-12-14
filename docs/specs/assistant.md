@@ -37,7 +37,7 @@ Reason: the 5-step limit caps the cost of one chat turn. The code does not state
 
 ## Tool classes
 
-- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `suggestNextTask`, `unstickMe`, and `saveUserMemory`.
+- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `manageCoolingOffCart`, `suggestNextTask`, `unstickMe`, and `saveUserMemory`.
 - Proposal tools include `proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, and `proposeBudgetUpdate`.
 - A proposal tool never changes data. It creates a pending action.
 
@@ -162,6 +162,22 @@ Reason: the owner must see the cost of a move before confirming it.
 
 Reason: a capture starts as a thought until the owner commits or activates it. See `docs/specs/items.md`.
 
+## Finance capture
+
+- The agent passes an amount the owner typed in `amountText`. A computed number goes in `amount`.
+- Reason: a clear typed amount logs at once, so only an unclear unit needs the owner.
+- When `logFinanceTransaction` returns `needsConfirmation`, the agent asks once "Bạn muốn ghi bao nhiêu?". It names `suggestedAmount` when the tool returns one.
+- Reason: the owner confirms only an unclear unit. The agent never guesses it.
+- After logging, the agent reports in one short line.
+- The agent offers to park an unplanned purchase when the owner says "cất" or "để sau". It parks the purchase when the owner asks.
+- A park needs one line of reason. The agent asks once for the reason when it is missing.
+- Reason: the reason shows on the cooling-off card, so the owner sees why the purchase waited.
+- After a park, the agent replies with the tool's `message` verbatim.
+- Reason: the fixed line sets the wait time and makes no buy offer.
+- The agent never shows parked items again unless the owner asks.
+- Reason: report §4.4 asks for no buy-again nudges. A nudge asks the owner to buy something the owner chose to wait on.
+- See `docs/specs/finance.md` for the cooling-off cart and the amount rules.
+
 ## Agent rules
 
 The agent prompt contains these rules for the owner's next task and obligations:
@@ -183,6 +199,29 @@ Reason: the owner rules for focus and for obligations.
 
 Reason: not stated in the code.
 
+## Slack input
+
+The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.
+
+- `src/routes/api/slack/events.ts` accepts a message from the allowed user when it has text or media. `hasSlackMedia` (`src/lib/slack/files.ts`) finds the media. Media is an image or audio file. A `slack_audio` file counts as audio.
+- The route passes the raw files to `runSlackAgentTurn` (`src/lib/slack/agent-turn.ts`). The route does not download files.
+- In the background, `prepareSlackMediaInput` (`src/lib/slack/files.ts`) downloads the media with the Slack bot token:
+  - It handles at most 4 media files. The other media files count as skipped.
+  - It skips a file whose declared size is over 10 MB. It stops adding files at a total of 20 MB.
+  - It skips a file whose response is not OK.
+  - It reads each response body in full, then checks the size again against the same limits.
+  - It skips a response whose type is HTML. Slack sends HTML when the bot lacks `files:read`, so HTML may mean that scope is missing. It does not prove it. It logs one warning per process. The check ignores letter case.
+  - A network error stops the turn, and the owner gets the error reply.
+- Skipped files add one note for all of them: `[Không mở được N tệp]`. When the message has no text and no file downloads, one placeholder replaces the note: `[Tin nhắn chỉ có tệp nhưng mình không mở được]`.
+- `buildUserContent` (`src/lib/ai/media-input.ts`) builds the model message from the downloaded files:
+  - Images become file parts for every provider.
+  - Voice becomes a file part for Google.
+  - Voice becomes a transcript for OpenAI. The OpenAI provider sets `transcriptionModel` to `whisper-1` (`src/lib/ai/provider.ts`). The prompt gets `[Tin nhắn thoại] <transcript>`.
+  - Any other provider, or a failed transcription, adds `[Tin nhắn thoại: chưa chuyển được thành chữ, hãy nhờ bạn gõ lại]`. The note tells the agent to ask the owner to type the message.
+- Chat history stores text only: the typed text, placeholders, transcripts, and the voice note. It never stores bytes. Placeholders are `[đã gửi N ảnh]` for images and `[đã gửi 1 tin nhắn thoại]` for each voice clip sent to Google.
+- Required Slack bot scope: `files:read`.
+- Reason: voice uses the configured provider, with no new paid service. See `docs/decisions/2026-12-14-slack-voice-input.md`.
+
 ## Invariants
 
 - A proposal tool never writes the target item. Reason: the owner confirms each change.
@@ -199,3 +238,5 @@ Reason: not stated in the code.
 ## Related decisions
 
 - `docs/decisions/2026-12-13-commitment-and-obligation-columns.md`
+- `docs/decisions/2026-12-14-slack-voice-input.md`
+- `docs/decisions/2026-12-14-cooling-off-cart-as-item.md`

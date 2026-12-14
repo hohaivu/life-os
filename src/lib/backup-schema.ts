@@ -165,6 +165,7 @@ const backupFinanceTransactionSchema = z.object({
   accountId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(),
   recurringRule: z.string().nullable().optional(),
+  source: z.string().nullable().optional(),
   ...requiredTimestamps,
 });
 

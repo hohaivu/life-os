@@ -2,20 +2,16 @@
 
 import { useState } from "react";
 import { useLifeOS } from "@/store/life-os";
-import {
-  useFinanceSummary,
-  useCreateFinanceTransaction,
-  useDeleteFinanceTransaction,
-  useItems,
-} from "@/lib/hooks";
+import { useFinanceSummary, useCreateFinanceTransaction, useItems } from "@/lib/hooks";
 import { Icon } from "./icon";
-import { parseFinanceInputNumber } from "@/lib/finance-commitments";
 import { SectionCard } from "./layout";
 import { FinanceSavingsGoalsCard } from "./finance-savings-goals-card";
 import { FinanceBudgetsCard } from "./finance-budgets-card";
+import { FinanceCoolingOffCard } from "./finance-cooling-off-card";
 import { FinanceRecurringCard } from "./finance-recurring-card";
 import { FinanceInstallmentsCard } from "./finance-installments-card";
 import { FinanceSafeToSpendCard } from "./finance-safe-to-spend-card";
+import { FinanceTransactionsCard } from "./finance-transactions-card";
 import {
   FinanceCommitmentListState,
   FinanceKpiTile,
@@ -30,11 +26,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/currency";
-import { fmtDate } from "@/lib/dates";
+import { formatCurrency, parseTxAmountInput } from "@/lib/currency";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import { addMonths, subMonths, format } from "date-fns";
 
 const CATEGORY_SUGGESTIONS = [
@@ -78,14 +72,18 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
     isError: isSummaryError,
     refetch: refetchSummary,
   } = useFinanceSummary(monthKey);
-  const { data: financeItemsData } = useItems({
+  const {
+    data: financeItemsData,
+    isLoading: isItemsLoading,
+    isError: isItemsError,
+    refetch: refetchItems,
+  } = useItems({
     type: "finance",
     status: "active,done",
     ...(domainId ? { domain: domainId } : {}),
   });
 
   const createTx = useCreateFinanceTransaction();
-  const deleteTx = useDeleteFinanceTransaction();
 
   // Quick Log Bar state
   const [txKind, setTxKind] = useState<"expense" | "income" | "saving">("expense");
@@ -113,7 +111,7 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
 
   async function handleCreateTx(e: React.FormEvent) {
     e.preventDefault();
-    const numericAmount = parseFinanceInputNumber(txAmount);
+    const numericAmount = parseTxAmountInput(txAmount, displayCurrency);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       notify.error("Nhập số tiền hợp lệ");
       return;
@@ -138,15 +136,6 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
       notify.success("Đã ghi nhận giao dịch");
     } catch (err) {
       notify.error(getErrorMessage(err, "Không thể ghi nhận giao dịch"));
-    }
-  }
-
-  async function handleDeleteTx(id: string) {
-    try {
-      await deleteTx.mutateAsync(id);
-      notify.success("Đã xóa giao dịch");
-    } catch (err) {
-      notify.error(getErrorMessage(err, "Không thể xóa giao dịch"));
     }
   }
 
@@ -217,9 +206,8 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
           </div>
           <div className={txKind === "expense" ? "sm:col-span-2" : "sm:col-span-3"}>
             <Input
-              type="number"
-              min="1"
-              step={displayCurrency === "VND" ? "1000" : "0.01"}
+              type="text"
+              inputMode="decimal"
               value={txAmount}
               onChange={(e) => setTxAmount(e.target.value)}
               placeholder={`Số tiền (${displayCurrency})`}
@@ -396,77 +384,20 @@ export function FinanceOverview({ domainId }: { domainId?: string }) {
         />
       </section>
 
-      {/* Monthly Transactions List */}
-      <SectionCard
-        title={
-          summaryStatus === "ready"
-            ? `Giao dịch tháng ${monthLabel} (${transactions.length})`
-            : `Giao dịch tháng ${monthLabel}`
-        }
-        icon="Receipt"
-      >
-        {summaryStatus !== "ready" || transactions.length === 0 ? (
-          <FinanceCommitmentListState
-            state={summaryStatus}
-            loadingLabel="Đang tải giao dịch..."
-            errorLabel="Không thể tải danh sách giao dịch."
-            emptyLabel={`Chưa có giao dịch nào trong tháng ${monthLabel}.`}
-            onRetry={() => void refetchSummary()}
-          />
-        ) : (
-          <div className="space-y-1.5">
-            {transactions.map((tx) => {
-              const isIncome = tx.kind === "income";
-              const isSaving = tx.kind === "saving";
-              return (
-                <div
-                  key={tx.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-background/50 px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{tx.category}</span>
-                      {tx.note && (
-                        <span className="truncate text-muted-foreground">· {tx.note}</span>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-muted-foreground">
-                      {fmtDate(tx.occurredAt, "dd/MM/yyyy")} · {tx.kind}
-                      {tx.recurringRule && tx.recurringRule !== "one-time"
-                        ? ` · ${tx.recurringRule}`
-                        : ""}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "font-semibold tabular-nums",
-                        isIncome
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : isSaving
-                            ? "text-blue-600 dark:text-blue-400"
-                            : "text-foreground",
-                      )}
-                    >
-                      {isIncome ? "+" : "−"}
-                      {formatCurrency(tx.amount, tx.currency || displayCurrency)}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={deleteTx.isPending}
-                      onClick={() => handleDeleteTx(tx.id)}
-                      aria-label="Delete transaction"
-                      className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    >
-                      <Icon name="Trash2" className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </SectionCard>
+      <FinanceTransactionsCard
+        transactions={transactions}
+        status={summaryStatus}
+        monthLabel={monthLabel}
+        displayCurrency={displayCurrency}
+        onRetry={() => void refetchSummary()}
+      />
+
+      <FinanceCoolingOffCard
+        financeItems={financeItems}
+        displayCurrency={displayCurrency}
+        status={getFinanceQueryState(isItemsLoading, isItemsError, Boolean(financeItemsData))}
+        onRetry={() => void refetchItems()}
+      />
     </div>
   );
 }

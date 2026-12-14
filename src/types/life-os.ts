@@ -100,6 +100,10 @@ export interface FinanceMetadata {
   paidCount?: number;
   provider?: string | null;
   category?: string;
+  /** Cooling-off cart: one-line reason, park-until time, and the expense logged on buy. */
+  reason?: string;
+  coolingOffUntil?: string;
+  transactionId?: string;
 }
 
 export interface BookmarkMetadata {

@@ -608,9 +608,36 @@ export function useCreateFinanceTransaction() {
   );
 }
 
+/** Buy a parked cooling-off item: the server writes the expense and closes the Item together. */
+export function useBuyCoolingOffItem() {
+  return useInvalidatingMutation(
+    (body: { itemId: string; amount?: number; currency?: "VND" | "USD" }) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>("/api/finance/cooling-off", "POST", body),
+    (vars) => [
+      ["finance"],
+      qk.stats,
+      ...ITEM_DEPENDENTS,
+      qk.item(vars.itemId),
+      ...ITEM_MUTATION_EXTRA,
+    ],
+  );
+}
+
 export function useDeleteFinanceTransaction() {
   return useInvalidatingMutation(
     (id: string) => jmutate<{ ok: boolean }>(`/api/finance/transactions/${id}`, "DELETE"),
+    [["finance"], qk.stats],
+  );
+}
+
+export function useUpdateFinanceTransaction() {
+  return useInvalidatingMutation(
+    ({ id, ...body }: { id: string } & Partial<CreateFinanceTransactionPayload>) =>
+      jmutate<{ transaction: FinanceTransactionDTO }>(
+        `/api/finance/transactions/${id}`,
+        "PATCH",
+        body,
+      ),
     [["finance"], qk.stats],
   );
 }

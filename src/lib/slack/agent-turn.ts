@@ -2,8 +2,10 @@ import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { runManagerAgent } from "@/lib/ai/agent";
 import { buildProposalCardBlocks } from "./blocks";
+import { prepareSlackMediaInput } from "./files";
 import { SLACK_INTENT_NOTES, slackChannelIntent } from "./channels";
 import { postSlackMessage } from "./client";
+import { postTransactionUndo } from "./transaction-undo";
 
 // Posts the approve/reject card in the thread and records its message ts so the card can be updated on resolve.
 export async function postProposalCard(
@@ -30,18 +32,21 @@ export async function runSlackAgentTurn(input: {
   channelId: string;
   threadTs: string;
   userMessage: string;
+  files?: unknown;
 }): Promise<void> {
-  const { channelId, threadTs, userMessage } = input;
+  const { channelId, threadTs, userMessage, files } = input;
   const threadId = `slack-${channelId}-${threadTs}`;
   const channelNote = SLACK_INTENT_NOTES[slackChannelIntent(channelId) ?? "today"];
 
   try {
+    const media = files ? await prepareSlackMediaInput(files, userMessage) : null;
     const result = await runManagerAgent({
       threadId,
       channel: "slack",
-      userMessage,
+      userMessage: media?.userMessage ?? userMessage,
       channelRef: { channelId, threadTs },
       channelNote,
+      ...(media?.attachments.length ? { attachments: media.attachments } : {}),
     });
 
     await postSlackMessage({
@@ -53,6 +58,11 @@ export async function runSlackAgentTurn(input: {
     for (const proposal of result.pendingActions) {
       await postProposalCard(proposal, channelId, threadTs);
     }
+    await postTransactionUndo({
+      channel: channelId,
+      threadTs,
+      transactions: result.loggedTransactions,
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unexpected assistant error";
     await postSlackMessage({

@@ -26,4 +26,6 @@
 - `docs/decisions/2026-12-13-reminders-morning-digest.md`: reminders are delivered in the daily morning digest, with no frequent scheduler and no web screen.
 - `docs/decisions/2026-12-14-fund-carryover-rollover.md`: fund carry-over is copied at month start by the scheduler, not computed on read.
 - `docs/decisions/2026-12-14-check-in-table-legacy-review-rows-kept.md`: the check-in has its own `CheckIn` table, and old Review rows stay in place.
+- `docs/decisions/2026-12-14-slack-voice-input.md`: Slack voice uses the configured provider, and other providers ask the owner to type.
 - `docs/decisions/2026-12-13-slack-intent-channels-by-env.md`: Slack intent channels are optional env vars, and an intent changes only the AI system prompt.
+- `docs/decisions/2026-12-14-cooling-off-cart-as-item.md`: a parked purchase is a finance Item with `cooling_off` metadata, not a transaction column.

@@ -1,4 +1,4 @@
-import type { LanguageModel } from "ai";
+import type { LanguageModel, TranscriptionModel } from "ai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -12,6 +12,8 @@ export interface ResolvedLanguageModel {
   model: LanguageModel;
   provider: ResolvedProvider;
   modelId: string;
+  // Speech-to-text for audio the chat model cannot take as a file part (OpenAI only).
+  transcriptionModel?: TranscriptionModel;
 }
 
 const DEFAULT_MODELS: Record<ResolvedProvider, string> = {
@@ -132,7 +134,12 @@ export async function resolveLanguageModel(userId?: string): Promise<ResolvedLan
     }
     case "openai": {
       const openai = createOpenAI(sdkOpts);
-      return { model: openai(modelId), provider, modelId };
+      return {
+        model: openai(modelId),
+        provider,
+        modelId,
+        transcriptionModel: openai.transcription("whisper-1"),
+      };
     }
     case "anthropic": {
       const anthropic = createAnthropic(sdkOpts);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatCurrency, parseVietnameseAmount } from "@/lib/currency";
+import { formatCurrency, parseTxAmountInput, parseVietnameseAmount } from "@/lib/currency";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 
 const sure = (amount: number) => ({ confidence: "sure", amount });
@@ -80,5 +80,15 @@ describe("parseVietnameseAmount", () => {
     expect(parseVietnameseAmount("1tr250")).toEqual(sure(1_250_000));
     expect(parseVietnameseAmount("1 200 000")).toEqual(sure(1_200_000));
     expect(parseVietnameseAmount("1.234,5")).toEqual(confirm(null));
+  });
+});
+
+describe("parseTxAmountInput", () => {
+  it("accepts Vietnamese shorthand for VND and keeps plain numbers as typed", () => {
+    expect(parseTxAmountInput("45k", "VND")).toBe(45000);
+    expect(parseTxAmountInput("1tr2", "VND")).toBe(1_200_000);
+    expect(parseTxAmountInput("45", "VND")).toBe(45);
+    expect(parseTxAmountInput("12.5", "USD")).toBe(12.5);
+    expect(parseTxAmountInput("45k", "USD")).toBeNaN();
   });
 });
