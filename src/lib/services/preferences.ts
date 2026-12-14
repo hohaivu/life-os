@@ -20,6 +20,7 @@ export interface StoredPreferences {
   notifications: NotificationPrefs;
   currency: CurrencyCode;
   timezone?: string;
+  onboardedAt?: string;
   paydayDayOfMonth: number | null;
   essentialsPerDay: number;
   minimumBuffer: number;

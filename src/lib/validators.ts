@@ -259,6 +259,7 @@ export const updatePreferencesSchema = z.object({
   notifications: updateNotificationPrefsSchema.optional(),
   currency: FINANCE_CURRENCY_ENUM.optional(),
   timezone: z.string().max(100).refine(isValidIanaTimezone, "Invalid timezone").optional(),
+  onboardedAt: z.iso.datetime().optional(),
   paydayDayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
   essentialsPerDay: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),
   minimumBuffer: z.number().min(0).max(MAX_FINANCE_DECIMAL_AMOUNT).optional(),

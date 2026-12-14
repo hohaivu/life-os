@@ -36,6 +36,7 @@ import { Route as ApiStatsRouteImport } from './routes/api/stats'
 import { Route as ApiTagsRouteImport } from './routes/api/tags'
 import { Route as ApiActionsIndexRouteImport } from './routes/api/actions/index'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
+import { Route as ApiAiCheckRouteImport } from './routes/api/ai/check'
 import { Route as ApiAiProposeRouteImport } from './routes/api/ai/propose'
 import { Route as ApiAiSmartInboxRouteImport } from './routes/api/ai/smart-inbox'
 import { Route as ApiAuth2faStatusRouteImport } from './routes/api/auth/2fa-status'
@@ -60,6 +61,7 @@ import { Route as ApiReviewsIdRouteImport } from './routes/api/reviews/$id'
 import { Route as ApiSlackEventsRouteImport } from './routes/api/slack/events'
 import { Route as ApiSlackInteractionsRouteImport } from './routes/api/slack/interactions'
 import { Route as ApiSlackStatusRouteImport } from './routes/api/slack/status'
+import { Route as ApiSlackTestRouteImport } from './routes/api/slack/test'
 import { Route as ApiTokensIndexRouteImport } from './routes/api/tokens/index'
 import { Route as ApiTokensIdRouteImport } from './routes/api/tokens/$id'
 import { Route as ApiActionsIdResolveRouteImport } from './routes/api/actions/$id/resolve'
@@ -212,6 +214,11 @@ const ApiAiChatRoute = ApiAiChatRouteImport.update({
   path: '/api/ai/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiCheckRoute = ApiAiCheckRouteImport.update({
+  id: '/api/ai/check',
+  path: '/api/ai/check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiProposeRoute = ApiAiProposeRouteImport.update({
   id: '/api/ai/propose',
   path: '/api/ai/propose',
@@ -332,6 +339,11 @@ const ApiSlackStatusRoute = ApiSlackStatusRouteImport.update({
   path: '/api/slack/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSlackTestRoute = ApiSlackTestRouteImport.update({
+  id: '/api/slack/test',
+  path: '/api/slack/test',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTokensIndexRoute = ApiTokensIndexRouteImport.update({
   id: '/api/tokens/',
   path: '/api/tokens/',
@@ -448,6 +460,7 @@ export interface FileRoutesByFullPath {
   '/api/tags': typeof ApiTagsRoute
   '/api/': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/check': typeof ApiAiCheckRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
   '/api/ai/smart-inbox': typeof ApiAiSmartInboxRoute
   '/api/auth/2fa-status': typeof ApiAuth2faStatusRoute
@@ -469,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/api/slack/events': typeof ApiSlackEventsRoute
   '/api/slack/interactions': typeof ApiSlackInteractionsRoute
   '/api/slack/status': typeof ApiSlackStatusRoute
+  '/api/slack/test': typeof ApiSlackTestRoute
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions/': typeof ApiActionsIndexRoute
   '/api/items/': typeof ApiItemsIndexRoute
@@ -517,6 +531,7 @@ export interface FileRoutesByTo {
   '/api/tags': typeof ApiTagsRoute
   '/api': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/check': typeof ApiAiCheckRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
   '/api/ai/smart-inbox': typeof ApiAiSmartInboxRoute
   '/api/auth/2fa-status': typeof ApiAuth2faStatusRoute
@@ -538,6 +553,7 @@ export interface FileRoutesByTo {
   '/api/slack/events': typeof ApiSlackEventsRoute
   '/api/slack/interactions': typeof ApiSlackInteractionsRoute
   '/api/slack/status': typeof ApiSlackStatusRoute
+  '/api/slack/test': typeof ApiSlackTestRoute
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions': typeof ApiActionsIndexRoute
   '/api/items': typeof ApiItemsIndexRoute
@@ -587,6 +603,7 @@ export interface FileRoutesById {
   '/api/tags': typeof ApiTagsRoute
   '/api/': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/check': typeof ApiAiCheckRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
   '/api/ai/smart-inbox': typeof ApiAiSmartInboxRoute
   '/api/auth/2fa-status': typeof ApiAuth2faStatusRoute
@@ -608,6 +625,7 @@ export interface FileRoutesById {
   '/api/slack/events': typeof ApiSlackEventsRoute
   '/api/slack/interactions': typeof ApiSlackInteractionsRoute
   '/api/slack/status': typeof ApiSlackStatusRoute
+  '/api/slack/test': typeof ApiSlackTestRoute
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions/': typeof ApiActionsIndexRoute
   '/api/items/': typeof ApiItemsIndexRoute
@@ -658,6 +676,7 @@ export interface FileRouteTypes {
     | '/api/tags'
     | '/api/'
     | '/api/ai/chat'
+    | '/api/ai/check'
     | '/api/ai/propose'
     | '/api/ai/smart-inbox'
     | '/api/auth/2fa-status'
@@ -679,6 +698,7 @@ export interface FileRouteTypes {
     | '/api/slack/events'
     | '/api/slack/interactions'
     | '/api/slack/status'
+    | '/api/slack/test'
     | '/api/tokens/$id'
     | '/api/actions/'
     | '/api/items/'
@@ -727,6 +747,7 @@ export interface FileRouteTypes {
     | '/api/tags'
     | '/api'
     | '/api/ai/chat'
+    | '/api/ai/check'
     | '/api/ai/propose'
     | '/api/ai/smart-inbox'
     | '/api/auth/2fa-status'
@@ -748,6 +769,7 @@ export interface FileRouteTypes {
     | '/api/slack/events'
     | '/api/slack/interactions'
     | '/api/slack/status'
+    | '/api/slack/test'
     | '/api/tokens/$id'
     | '/api/actions'
     | '/api/items'
@@ -796,6 +818,7 @@ export interface FileRouteTypes {
     | '/api/tags'
     | '/api/'
     | '/api/ai/chat'
+    | '/api/ai/check'
     | '/api/ai/propose'
     | '/api/ai/smart-inbox'
     | '/api/auth/2fa-status'
@@ -817,6 +840,7 @@ export interface FileRouteTypes {
     | '/api/slack/events'
     | '/api/slack/interactions'
     | '/api/slack/status'
+    | '/api/slack/test'
     | '/api/tokens/$id'
     | '/api/actions/'
     | '/api/items/'
@@ -866,6 +890,7 @@ export interface RootRouteChildren {
   ApiTagsRoute: typeof ApiTagsRoute
   ApiIndexRoute: typeof ApiIndexRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  ApiAiCheckRoute: typeof ApiAiCheckRoute
   ApiAiProposeRoute: typeof ApiAiProposeRoute
   ApiAiSmartInboxRoute: typeof ApiAiSmartInboxRoute
   ApiAuth2faStatusRoute: typeof ApiAuth2faStatusRoute
@@ -887,6 +912,7 @@ export interface RootRouteChildren {
   ApiSlackEventsRoute: typeof ApiSlackEventsRoute
   ApiSlackInteractionsRoute: typeof ApiSlackInteractionsRoute
   ApiSlackStatusRoute: typeof ApiSlackStatusRoute
+  ApiSlackTestRoute: typeof ApiSlackTestRoute
   ApiTokensIdRoute: typeof ApiTokensIdRoute
   ApiActionsIndexRoute: typeof ApiActionsIndexRoute
   ApiItemsIndexRoute: typeof ApiItemsIndexRoute
@@ -1100,6 +1126,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/check': {
+      id: '/api/ai/check'
+      path: '/api/ai/check'
+      fullPath: '/api/ai/check'
+      preLoaderRoute: typeof ApiAiCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai/propose': {
       id: '/api/ai/propose'
       path: '/api/ai/propose'
@@ -1268,6 +1301,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSlackStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/slack/test': {
+      id: '/api/slack/test'
+      path: '/api/slack/test'
+      fullPath: '/api/slack/test'
+      preLoaderRoute: typeof ApiSlackTestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/tokens/': {
       id: '/api/tokens/'
       path: '/api/tokens'
@@ -1410,6 +1450,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTagsRoute: ApiTagsRoute,
   ApiIndexRoute: ApiIndexRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  ApiAiCheckRoute: ApiAiCheckRoute,
   ApiAiProposeRoute: ApiAiProposeRoute,
   ApiAiSmartInboxRoute: ApiAiSmartInboxRoute,
   ApiAuth2faStatusRoute: ApiAuth2faStatusRoute,
@@ -1431,6 +1472,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSlackEventsRoute: ApiSlackEventsRoute,
   ApiSlackInteractionsRoute: ApiSlackInteractionsRoute,
   ApiSlackStatusRoute: ApiSlackStatusRoute,
+  ApiSlackTestRoute: ApiSlackTestRoute,
   ApiTokensIdRoute: ApiTokensIdRoute,
   ApiActionsIndexRoute: ApiActionsIndexRoute,
   ApiItemsIndexRoute: ApiItemsIndexRoute,

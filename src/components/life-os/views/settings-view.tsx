@@ -32,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { motion } from "framer-motion";
 import { notify } from "@/lib/toast";
 import { fmtDate, toUtcDateInput } from "@/lib/dates";
+import { SUPPORTED_TIMEZONES } from "@/lib/ai/timezone";
 import { getErrorMessage, parseJsonObject } from "@/lib/api";
 import { backupPayloadSchema } from "@/lib/backup-schema";
 import type { UpdatePreferencesInput } from "@/lib/validators";
@@ -58,10 +59,6 @@ function isAiProvider(v: string): v is PreferencesDTO["aiProvider"] {
   return AI_PROVIDERS.has(v as PreferencesDTO["aiProvider"]);
 }
 
-const SUPPORTED_TIMEZONES: string[] =
-  typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
-    ? Intl.supportedValuesOf("timeZone")
-    : [];
 import QRCode from "qrcode";
 import { useTheme } from "@/components/theme-provider";
 import {
