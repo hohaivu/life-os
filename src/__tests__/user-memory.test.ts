@@ -15,10 +15,13 @@ import {
   getAddressForm,
   isMemoryInUse,
   listPromptMemories,
+  loadPromptAddressForm,
   observeMemory,
+  updateMemoryByOwner,
 } from "@/lib/services/user-memory";
 import { buildManagerTools } from "@/lib/ai/tools";
 import { createUserMemoryFake } from "./helpers/user-memory-fake-db";
+import type { z } from "zod";
 
 const DAY = 86_400_000;
 const T0 = new Date("2026-12-13T00:00:00.000Z");
@@ -97,6 +100,56 @@ describe("observeMemory", () => {
   });
 });
 
+describe("observeMemory under overlapping writes", () => {
+  it("two overlapping first saves of one key give one row with evidenceCount 2", async () => {
+    const input = { key: "address_form", category: "preference", value: "tớ – cậu" } as const;
+    await Promise.all([
+      observeMemory({ ...input, source: "explicit" }, T0),
+      observeMemory({ ...input, source: "explicit" }, T0),
+    ]);
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]?.evidenceCount).toBe(2);
+  });
+
+  it("an owner confirmation that lands before an inferred write is kept", async () => {
+    const row = await observeMemory(
+      { key: "k", category: "c", value: "inferred", source: "inferred" },
+      T0,
+    );
+    const updateMany = store.userMemory.updateMany.getMockImplementation()!;
+    store.userMemory.updateMany.mockImplementationOnce(async (args) => {
+      await updateMemoryByOwner(row.id, { value: "owner" }, T0);
+      return updateMany(args);
+    });
+
+    await observeMemory({ key: "k", category: "c", value: "late", source: "inferred" }, T0);
+    expect(store.rows[0]).toMatchObject({ value: "owner", source: "explicit", evidenceCount: 2 });
+  });
+});
+
+describe("loadPromptAddressForm", () => {
+  it("uses the saved address form even when 25 newer memories fill the prompt list", async () => {
+    const now = new Date();
+    await observeMemory(
+      { key: "address_form", category: "preference", value: "tớ – cậu", source: "explicit" },
+      now,
+    );
+    for (let i = 0; i < 25; i++) {
+      await observeMemory({ key: `e${i}`, category: "c", value: "v", source: "explicit" }, now);
+    }
+    expect((await listPromptMemories(now)).map((m) => m.key)).not.toContain("address_form");
+    expect(await loadPromptAddressForm(now)).toBe("tớ – cậu");
+  });
+
+  it("falls back to the default for a not-in-use address form", async () => {
+    await observeMemory(
+      { key: "address_form", category: "preference", value: "em – anh", source: "inferred" },
+      T0,
+    );
+    expect(await loadPromptAddressForm(T0)).toBe(DEFAULT_ADDRESS_FORM);
+  });
+});
+
 describe("listPromptMemories", () => {
   it("returns only in-use rows, newest first, at most 25", async () => {
     const now = new Date();
@@ -133,5 +186,24 @@ describe("saveUserMemory tool", () => {
     );
     expect(result).toMatchObject({ saved: true, source: "explicit", evidenceCount: 1 });
     expect((await listPromptMemories()).map((m) => m.key)).toEqual(["coffee"]);
+  });
+
+  it("keeps the pre-trim validation contract for calls without source", async () => {
+    const tools = buildManagerTools({
+      source: "web",
+      createdProposals: [],
+      defaultCurrency: "VND",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    const schema = tools.saveUserMemory.inputSchema as z.ZodType;
+    // Spaces-only value passed the base tool's min(1) and was trimmed on write.
+    expect(schema.safeParse({ category: "c", key: "k", value: "   " }).success).toBe(true);
+    // Surrounding spaces count against the max, as in the base tool.
+    expect(
+      schema.safeParse({ category: "c", key: ` ${"k".repeat(120)}`, value: "v" }).success,
+    ).toBe(false);
+    expect(schema.safeParse({ category: "c", key: "k".repeat(120), value: "v" }).success).toBe(
+      true,
+    );
   });
 });

@@ -12,13 +12,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -99,18 +92,24 @@ export function MemoryInspectorCard() {
   const listed = memories.filter((m) => m.key !== ADDRESS_FORM_KEY);
   const saving = createMemory.isPending || updateMemory.isPending;
   const close = () => setEditing(null);
+  // A save that finishes late must not close another editor opened meanwhile.
+  const closeIfStill = (target: string) => () =>
+    setEditing((current) => (current === target ? null : current));
 
   const saveAddress = () => {
     const value = draftValue.trim();
-    const opts = { onSuccess: close, onError: onFail("Chưa lưu được cách xưng hô") };
+    const opts = {
+      onSuccess: closeIfStill("address"),
+      onError: onFail("Chưa lưu được cách xưng hô"),
+    };
     if (addressRow) updateMemory.mutate({ id: addressRow.id, value }, opts);
     else createMemory.mutate({ key: ADDRESS_FORM_KEY, category: "preference", value }, opts);
   };
 
   const saveRow = (id: string) => {
     updateMemory.mutate(
-      { id, value: draftValue.trim(), category: draftCategory },
-      { onSuccess: close, onError: onFail("Chưa lưu được ghi nhớ") },
+      { id, value: draftValue.trim(), category: draftCategory.trim() },
+      { onSuccess: closeIfStill(id), onError: onFail("Chưa lưu được ghi nhớ") },
     );
   };
 
@@ -210,18 +209,11 @@ export function MemoryInspectorCard() {
                         </div>
                         <div className="space-y-1.5">
                           <Label htmlFor={`memory-category-${m.id}`}>Loại</Label>
-                          <Select value={draftCategory} onValueChange={setDraftCategory}>
-                            <SelectTrigger id={`memory-category-${m.id}`} className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {Object.keys({ ...CATEGORY_LABELS, [m.category]: "" }).map((c) => (
-                                <SelectItem key={c} value={c}>
-                                  {categoryLabel(c)}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <Input
+                            id={`memory-category-${m.id}`}
+                            value={draftCategory}
+                            onChange={(e) => setDraftCategory(e.target.value)}
+                          />
                         </div>
                         <p className="text-[11px] text-muted-foreground">
                           Lưu sẽ ghi dấu “Bạn đã xác nhận”. AI sẽ dùng bản này.
@@ -230,7 +222,7 @@ export function MemoryInspectorCard() {
                       <EditActions
                         onCancel={close}
                         onSave={() => saveRow(m.id)}
-                        disabled={saving || !draftValue.trim()}
+                        disabled={saving || !draftValue.trim() || !draftCategory.trim()}
                       />
                     </li>
                   ) : (

@@ -28,7 +28,13 @@ export function createUserMemoryFake() {
       const row = rows.find((r) => (where.id ? r.id === where.id : r.key === where.key));
       return row ? { ...row } : null;
     }),
+    findUniqueOrThrow: vi.fn(async ({ where }: { where: { key: string } }) => {
+      const row = rows.find((r) => r.key === where.key);
+      if (!row) throw new Error("No record found");
+      return { ...row };
+    }),
     create: vi.fn(async ({ data }: { data: Data }) => {
+      if (rows.some((r) => r.key === data.key)) throw new Error("Unique constraint failed on key");
       const row: UserMemory = {
         id: `mem-${++seq}`,
         category: "",
@@ -52,6 +58,23 @@ export function createUserMemoryFake() {
       apply(row, data);
       return { ...row };
     }),
+    // Atomic like Postgres: the where clause is checked at write time.
+    updateMany: vi.fn(
+      async ({ where, data }: { where: { key: string; source: { not: string } }; data: Data }) => {
+        const row = rows.find((r) => r.key === where.key && r.source !== where.source.not);
+        if (!row) return { count: 0 };
+        apply(row, data);
+        return { count: 1 };
+      },
+    ),
+    upsert: vi.fn(
+      async ({ where, create, update }: { where: { key: string }; create: Data; update: Data }) => {
+        const row = rows.find((r) => r.key === where.key);
+        if (!row) return userMemory.create({ data: create });
+        apply(row, update);
+        return { ...row };
+      },
+    ),
     deleteMany: vi.fn(async ({ where }: { where: { id: string } }) => {
       const i = rows.findIndex((r) => r.id === where.id);
       if (i === -1) return { count: 0 };

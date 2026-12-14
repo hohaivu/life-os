@@ -39,22 +39,21 @@ export async function observeMemory(
     ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
     expiresAt: expiryFor(input.source, now),
   };
-  const existing = await db.userMemory.findUnique({ where: { key } });
-  if (!existing) {
-    return db.userMemory.create({
-      data: { key, ...fields, evidenceCount: 1, lastObservedAt: now },
-    });
-  }
-
+  const bump = { evidenceCount: { increment: 1 }, lastObservedAt: now };
   // Explicit wins: a non-explicit observation only adds evidence to an explicit row.
-  const keepExplicit = existing.source === "explicit" && input.source !== "explicit";
-  return db.userMemory.update({
-    where: { id: existing.id },
-    data: {
-      evidenceCount: { increment: 1 },
-      lastObservedAt: now,
-      ...(keepExplicit ? {} : fields),
-    },
+  // The `source` filter is checked inside the UPDATE, so an owner edit racing this write still wins.
+  if (input.source !== "explicit") {
+    const { count } = await db.userMemory.updateMany({
+      where: { key, source: { not: "explicit" } },
+      data: { ...bump, ...fields },
+    });
+    if (count > 0) return db.userMemory.findUniqueOrThrow({ where: { key } });
+  }
+  // One atomic upsert (INSERT … ON CONFLICT), so overlapping first saves count as two observations.
+  return db.userMemory.upsert({
+    where: { key },
+    create: { key, ...fields, evidenceCount: 1, lastObservedAt: now },
+    update: { ...bump, ...(input.source === "explicit" ? fields : {}) },
   });
 }
 
@@ -62,6 +61,12 @@ export async function listPromptMemories(now: Date = new Date()): Promise<UserMe
   // shortcut: in-memory filter over 100 rows, fine for one user; upgrade to a SQL `where` if the table grows past a few hundred rows.
   const rows = await db.userMemory.findMany({ orderBy: { updatedAt: "desc" }, take: 100 });
   return rows.filter((m) => isMemoryInUse(m, now)).slice(0, 25);
+}
+
+// Looked up by key so the address form never falls outside the prompt memory limit.
+export async function loadPromptAddressForm(now: Date = new Date()): Promise<string> {
+  const row = await db.userMemory.findUnique({ where: { key: ADDRESS_FORM_KEY } });
+  return row && isMemoryInUse(row, now) ? row.value : DEFAULT_ADDRESS_FORM;
 }
 
 export function getAddressForm(memories: Pick<UserMemory, "key" | "value">[]): string {

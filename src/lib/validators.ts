@@ -442,10 +442,12 @@ export type UpdatePreferencesInput = z.infer<typeof updatePreferencesSchema>;
 
 export const createApiTokenSchema = z.object({ name: z.string().trim().min(1).max(80) });
 
+export const MEMORY_FIELD_MAX = { key: 120, category: 60, value: 1000 } as const;
+
 export const createMemorySchema = z.object({
-  key: z.string().trim().min(1).max(120),
-  category: z.string().trim().min(1).max(60),
-  value: z.string().trim().min(1).max(1000),
+  key: z.string().trim().min(1).max(MEMORY_FIELD_MAX.key),
+  category: z.string().trim().min(1).max(MEMORY_FIELD_MAX.category),
+  value: z.string().trim().min(1).max(MEMORY_FIELD_MAX.value),
 });
 
 export const updateMemorySchema = createMemorySchema
