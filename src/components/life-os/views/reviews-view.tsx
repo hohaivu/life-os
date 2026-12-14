@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   useReviews,
   useCreateReview,
@@ -27,18 +27,23 @@ const MOOD_LABELS = ["", "Low", "Meh", "Okay", "Good", "Great"];
 const ENERGY_LABELS = ["", "Drained", "Low", "Steady", "Strong", "Charged"];
 const FIELD_LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
 
+function weekOf(review: ReviewDTO) {
+  return `Week of ${fmtDate(review.weekStart ?? review.date, "d MMM")}`;
+}
+
 function reviewTitle(review: ReviewDTO) {
   return review.type === "weekly"
-    ? `Weekly · Week of ${fmtDate(review.date, "d MMM")}`
+    ? `Weekly · ${weekOf(review)}`
     : `Daily · ${fmtDate(review.date, "EEE d MMM")}`;
 }
 
 export function ReviewsView() {
   const [tab, setTab] = useState<ReviewTab>("daily");
-  const { data, isLoading } = useReviews();
+  // Filter by type on the server, before its 50-row limit.
+  const { data, isLoading } = useReviews(tab);
   const [drafting, setDrafting] = useState(false);
 
-  const reviews = (data?.reviews || []).filter((r) => r.type === tab);
+  const reviews = data?.reviews || [];
   // Reviews arrive newest first.
   const thisWeek = tab === "weekly" ? reviews[0] : undefined;
 
@@ -65,7 +70,7 @@ export function ReviewsView() {
 
           {thisWeek?.priorities?.length ? (
             <SectionCard>
-              <p className={FIELD_LABEL}>This week · Week of {fmtDate(thisWeek.date, "d MMM")}</p>
+              <p className={FIELD_LABEL}>This week · {weekOf(thisWeek)}</p>
               <IntentionList items={thisWeek.priorities} />
             </SectionCard>
           ) : null}
@@ -110,6 +115,8 @@ function NorthStarCard() {
   const update = useUpdatePreferences();
   // null = viewing; a string = the unsaved edit.
   const [draft, setDraft] = useState<string | null>(null);
+  // Set when the editor closes, so the Edit button takes focus when it mounts again.
+  const refocusEdit = useRef(false);
 
   if (!prefs) return null;
   const saved = prefs.northStar;
@@ -117,8 +124,25 @@ function NorthStarCard() {
   const value = draft ?? "";
   const dirty = value.trim() !== saved;
 
+  function close() {
+    refocusEdit.current = true;
+    setDraft(null);
+  }
+
   function save() {
-    update.mutate({ northStar: value.trim() }, { onSuccess: () => setDraft(null) });
+    const submitted = value;
+    update.mutate(
+      { northStar: submitted.trim() },
+      {
+        // Keep text typed while the save was pending.
+        onSuccess: () => {
+          refocusEdit.current = true;
+          setDraft((d) => (d === submitted ? null : d));
+        },
+        onError: () =>
+          notify.error("Could not save your North Star. Check your connection and try again."),
+      },
+    );
   }
 
   return (
@@ -132,13 +156,14 @@ function NorthStarCard() {
             id="north-star"
             rows={3}
             maxLength={500}
+            autoFocus={draft !== null}
             value={value}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="What matters most to you right now?"
           />
           {(saved || dirty) && (
             <div className="mt-2 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setDraft(null)}>
+              <Button variant="ghost" onClick={close}>
                 Cancel
               </Button>
               <Button onClick={save} disabled={!dirty || update.isPending}>
@@ -150,7 +175,18 @@ function NorthStarCard() {
       ) : (
         <>
           <p className="whitespace-pre-wrap text-sm">{saved}</p>
-          <Button variant="ghost" size="sm" className="mt-2 px-0" onClick={() => setDraft(saved)}>
+          <Button
+            ref={(el) => {
+              if (el && refocusEdit.current) {
+                refocusEdit.current = false;
+                el.focus();
+              }
+            }}
+            variant="ghost"
+            size="sm"
+            className="mt-2 px-0"
+            onClick={() => setDraft(saved)}
+          >
             Edit
           </Button>
         </>

@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReviewDTO } from "@/types/life-os";
 import { ReviewsView } from "../views/reviews-view";
 
 const createReview = vi.fn(async (_input: unknown) => ({}));
 const updatePrefs = vi.fn();
-const reviewsMock = vi.fn<() => { data?: { reviews: ReviewDTO[] }; isLoading: boolean }>();
+const reviewsMock =
+  vi.fn<(type?: string) => { data?: { reviews: ReviewDTO[] }; isLoading: boolean }>();
+const { notifyError } = vi.hoisted(() => ({ notifyError: vi.fn() }));
 const prefsMock = vi.fn<() => { data?: { northStar: string } }>();
 
 vi.mock("@/lib/hooks", () => ({
-  useReviews: () => reviewsMock(),
+  useReviews: (type?: string) => reviewsMock(type),
   useCreateReview: () => ({ mutateAsync: createReview, isPending: false }),
   useDeleteReview: () => ({ mutate: vi.fn() }),
   usePreferences: () => prefsMock(),
@@ -23,6 +25,8 @@ vi.mock("@/lib/hooks", () => ({
     throw new Error("Reviews must not call useItems");
   },
 }));
+
+vi.mock("@/lib/toast", () => ({ notify: { success: vi.fn(), error: notifyError } }));
 
 function review(overrides: Partial<ReviewDTO>): ReviewDTO {
   return {
@@ -123,6 +127,71 @@ describe("ReviewsView", () => {
       { northStar: "Finish one thing a week" },
       expect.anything(),
     );
+  });
+
+  it("asks the server for the open tab's type, before its row limit", () => {
+    render(<ReviewsView />);
+    expect(reviewsMock).toHaveBeenLastCalledWith("daily");
+    openTab("Weekly");
+    expect(reviewsMock).toHaveBeenLastCalledWith("weekly");
+  });
+
+  it("labels a weekly review by its stored weekStart, not its date", () => {
+    reviewsMock.mockReturnValue({
+      isLoading: false,
+      data: {
+        reviews: [
+          review({
+            id: "w",
+            type: "weekly",
+            date: "2026-12-13T10:00:00.000Z",
+            weekStart: "2026-12-07T00:00:00.000Z",
+            priorities: ["A"],
+          }),
+        ],
+      },
+    });
+    render(<ReviewsView />);
+    openTab("Weekly");
+    expect(screen.getByText("This week · Week of 7 Dec")).toBeTruthy();
+    expect(screen.getByText("Weekly · Week of 7 Dec")).toBeTruthy();
+  });
+
+  it("keeps text typed while the North Star save is pending", () => {
+    render(<ReviewsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const box = screen.getByLabelText("North Star");
+    fireEvent.change(box, { target: { value: "Family first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(box, { target: { value: "Family first, always" } });
+
+    const [, opts] = updatePrefs.mock.calls[0] as [unknown, { onSuccess: () => void }];
+    act(() => opts.onSuccess());
+    expect((screen.getByLabelText("North Star") as HTMLTextAreaElement).value).toBe(
+      "Family first, always",
+    );
+  });
+
+  it("tells the user and keeps the draft when the North Star save fails", () => {
+    render(<ReviewsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("North Star"), { target: { value: "Rest more" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    const [, opts] = updatePrefs.mock.calls[0] as [unknown, { onError: () => void }];
+    act(() => opts.onError());
+    expect(notifyError).toHaveBeenCalledWith(
+      "Could not save your North Star. Check your connection and try again.",
+    );
+    expect((screen.getByLabelText("North Star") as HTMLTextAreaElement).value).toBe("Rest more");
+  });
+
+  it("moves focus into the North Star editor and back to Edit", () => {
+    render(<ReviewsView />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("North Star"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Edit" }));
   });
 
   it("shows the newest weekly intentions as This week", () => {
