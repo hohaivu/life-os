@@ -1,9 +1,6 @@
 import type { UserMemory } from "@prisma/client";
-import { ADDRESS_FORM_KEY, MEMORY_SOURCES, type MemorySource } from "@/lib/constants";
+import { ADDRESS_FORM_KEY, type MemorySource } from "@/lib/constants";
 import { db } from "@/lib/db";
-import type { MemoryDto } from "@/types/life-os";
-
-export { ADDRESS_FORM_KEY, MEMORY_SOURCES, type MemorySource };
 
 export const MEMORY_MIN_EVIDENCE = 3;
 export const MEMORY_TTL_DAYS = 90;
@@ -35,42 +32,28 @@ export async function observeMemory(
   now: Date = new Date(),
 ): Promise<UserMemory> {
   const key = input.key.trim();
-  const category = input.category.trim();
-  const value = input.value.trim();
+  const fields = {
+    category: input.category.trim(),
+    value: input.value.trim(),
+    source: input.source,
+    ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
+    expiresAt: expiryFor(input.source, now),
+  };
   const existing = await db.userMemory.findUnique({ where: { key } });
-
   if (!existing) {
     return db.userMemory.create({
-      data: {
-        key,
-        category,
-        value,
-        source: input.source,
-        ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
-        evidenceCount: 1,
-        lastObservedAt: now,
-        expiresAt: expiryFor(input.source, now),
-      },
+      data: { key, ...fields, evidenceCount: 1, lastObservedAt: now },
     });
   }
 
-  if (existing.source === "explicit" && input.source !== "explicit") {
-    return db.userMemory.update({
-      where: { id: existing.id },
-      data: { evidenceCount: { increment: 1 }, lastObservedAt: now },
-    });
-  }
-
+  // Explicit wins: a non-explicit observation only adds evidence to an explicit row.
+  const keepExplicit = existing.source === "explicit" && input.source !== "explicit";
   return db.userMemory.update({
     where: { id: existing.id },
     data: {
-      category,
-      value,
-      source: input.source,
-      ...(input.confidence !== undefined ? { confidence: input.confidence } : {}),
       evidenceCount: { increment: 1 },
       lastObservedAt: now,
-      expiresAt: expiryFor(input.source, now),
+      ...(keepExplicit ? {} : fields),
     },
   });
 }
@@ -85,19 +68,12 @@ export function getAddressForm(memories: Pick<UserMemory, "key" | "value">[]): s
   return memories.find((m) => m.key === ADDRESS_FORM_KEY)?.value ?? DEFAULT_ADDRESS_FORM;
 }
 
-export function toMemoryDto(m: UserMemory, now: Date = new Date()): MemoryDto {
-  return {
-    id: m.id,
-    key: m.key,
-    category: m.category,
-    value: m.value,
-    source: m.source as MemorySource,
-    evidenceCount: m.evidenceCount,
-    lastObservedAt: m.lastObservedAt.toISOString(),
-    expiresAt: m.expiresAt?.toISOString() ?? null,
-    updatedAt: m.updatedAt.toISOString(),
-    inUse: isMemoryInUse(m, now),
-  };
+export async function listMemories(): Promise<UserMemory[]> {
+  return db.userMemory.findMany({ orderBy: { updatedAt: "desc" } });
+}
+
+export function toMemoryDTO(m: UserMemory, now: Date = new Date()) {
+  return { ...m, inUse: isMemoryInUse(m, now) };
 }
 
 export async function updateMemoryByOwner(

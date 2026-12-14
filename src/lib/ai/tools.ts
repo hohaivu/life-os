@@ -13,11 +13,13 @@ import {
   requireCanonicalDomainId,
   toggleHabitLogForDayKey,
 } from "@/lib/services/life";
-import { ADDRESS_FORM_KEY, listPromptMemories, observeMemory } from "@/lib/services/user-memory";
+import { ADDRESS_FORM_KEY } from "@/lib/constants";
+import { listPromptMemories, observeMemory } from "@/lib/services/user-memory";
 import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
+  createMemorySchema,
   FINANCE_CURRENCY_ENUM,
   isCommittedState,
   normalizeObligationFields,
@@ -475,10 +477,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     saveUserMemory: tool({
       description: `Save or update a durable preference, energy pattern, constraint, or slip pattern in long-term UserMemory. Use source "explicit" only when the user stated it directly; use "inferred" for patterns you noticed (they are used only after repeated evidence). When the user asks to be addressed differently, use key "${ADDRESS_FORM_KEY}" with a value like "tớ – cậu".`,
-      inputSchema: z.object({
-        category: z.string().min(1).max(60),
-        key: z.string().min(1).max(120),
-        value: z.string().min(1).max(1000),
+      inputSchema: createMemorySchema.extend({
         confidence: z.number().min(0).max(1).optional(),
         source: z.enum(["explicit", "inferred"]).optional(),
       }),

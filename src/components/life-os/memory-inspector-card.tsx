@@ -5,7 +5,7 @@ import { ADDRESS_FORM_KEY, type MemorySource } from "@/lib/constants";
 import { fmtDate } from "@/lib/dates";
 import { useCreateMemory, useDeleteMemory, useMemories, useUpdateMemory } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
-import type { MemoryDto } from "@/types/life-os";
+import type { MemoryDTO } from "@/types/life-os";
 import { Icon } from "./icon";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -47,7 +47,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const categoryLabel = (c: string) => CATEGORY_LABELS[c] ?? c;
 
-function metaLine(m: MemoryDto): string {
+function metaLine(m: MemoryDTO): string {
   const parts = [categoryLabel(m.category)];
   if (m.source === "explicit") {
     parts.push(`nhớ từ ${fmtDate(m.lastObservedAt, "dd/MM")}`);

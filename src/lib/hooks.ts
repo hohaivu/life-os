@@ -43,7 +43,7 @@ import type {
   ItemDetailDTO,
   ItemDTO,
   LinkDTO,
-  MemoryDto,
+  MemoryDTO,
   NextTaskResponse,
   OnThisDayResponse,
   PendingActionExecutionResult,
@@ -757,14 +757,14 @@ export function useRevokeApiToken() {
 export function useMemories() {
   return useQuery({
     queryKey: qk.memories,
-    queryFn: () => jfetch<{ memories: MemoryDto[]; addressForm: string }>("/api/memories"),
+    queryFn: () => jfetch<{ memories: MemoryDTO[]; addressForm: string }>("/api/memories"),
   });
 }
 
 export function useCreateMemory() {
   return useInvalidatingMutation(
     (body: { key: string; category: string; value: string }) =>
-      jmutate<{ memory: MemoryDto }>("/api/memories", "POST", body),
+      jmutate<{ memory: MemoryDTO }>("/api/memories", "POST", body),
     [qk.memories],
   );
 }
@@ -772,7 +772,7 @@ export function useCreateMemory() {
 export function useUpdateMemory() {
   return useInvalidatingMutation(
     ({ id, ...body }: { id: string; value?: string; category?: string }) =>
-      jmutate<{ memory: MemoryDto }>(`/api/memories/${encodeURIComponent(id)}`, "PATCH", body),
+      jmutate<{ memory: MemoryDTO }>(`/api/memories/${encodeURIComponent(id)}`, "PATCH", body),
     [qk.memories],
   );
 }

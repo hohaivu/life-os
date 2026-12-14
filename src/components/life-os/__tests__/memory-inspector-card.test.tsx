@@ -3,19 +3,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { MemoryDto } from "@/types/life-os";
+import type { MemoryDTO } from "@/types/life-os";
 import { MemoryInspectorCard } from "../memory-inspector-card";
 
-function mem(over: Partial<MemoryDto>): MemoryDto {
+function mem(over: Partial<MemoryDTO>): MemoryDTO {
   return {
     id: "m1",
     key: "coffee",
     category: "preference",
     value: "Uống cà phê đen",
     source: "explicit",
+    confidence: 1,
     evidenceCount: 1,
     lastObservedAt: "2026-06-14T00:00:00.000Z",
     expiresAt: null,
+    createdAt: "2026-06-14T00:00:00.000Z",
     updatedAt: "2026-06-14T00:00:00.000Z",
     inUse: true,
     ...over,
@@ -24,7 +26,7 @@ function mem(over: Partial<MemoryDto>): MemoryDto {
 
 type Call = { method: string; url: string; body?: Record<string, unknown> };
 
-function renderCard(initial: MemoryDto[], opts: { failPatch?: boolean; failGet?: boolean } = {}) {
+function renderCard(initial: MemoryDTO[], opts: { failPatch?: boolean; failGet?: boolean } = {}) {
   let rows = [...initial];
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) =>

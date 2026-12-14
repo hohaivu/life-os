@@ -9,6 +9,7 @@ import type {
   FinanceTransaction,
   FinanceAccount,
   FinanceBudget,
+  UserMemory,
 } from "@prisma/client";
 import type { ItemStatus, ItemType, MemorySource } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
@@ -72,16 +73,8 @@ export type CsvExportType =
   | "memories"
   | "actions";
 
-export interface MemoryDto {
-  id: string;
-  key: string;
-  category: string;
-  value: string;
+export interface MemoryDTO extends Omit<Serialized<UserMemory>, "source"> {
   source: MemorySource;
-  evidenceCount: number;
-  lastObservedAt: string;
-  expiresAt: string | null;
-  updatedAt: string;
   inUse: boolean;
 }
 

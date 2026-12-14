@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { bad, notFound, ok, parseBody } from "@/lib/api";
 import { requireAuth } from "@/lib/auth";
-import { deleteMemory, toMemoryDto, updateMemoryByOwner } from "@/lib/services/user-memory";
+import { deleteMemory, toMemoryDTO, updateMemoryByOwner } from "@/lib/services/user-memory";
 import { updateMemorySchema } from "@/lib/validators";
 
 type Ctx = { params: Promise<{ id: string }> | { id: string } };
@@ -20,7 +20,7 @@ export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
   const memory = await updateMemoryByOwner(id, parsed.data);
   if (!memory) return notFound("Memory not found");
 
-  return ok({ memory: toMemoryDto(memory) });
+  return ok({ memory: toMemoryDTO(memory) });
 }
 
 // DELETE /api/memories/[id]
