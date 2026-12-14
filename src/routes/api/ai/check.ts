@@ -14,7 +14,8 @@ export const Route = createFileRoute("/api/ai/check")({
           await generateText({
             model,
             prompt: "Reply with OK.",
-            maxOutputTokens: 5,
+            // OpenAI Responses API rejects max_output_tokens below 16.
+            maxOutputTokens: 16,
             abortSignal: AbortSignal.timeout(15_000),
           });
           return ok({ ok: true, provider, model: modelId });

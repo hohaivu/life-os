@@ -33,7 +33,10 @@ function makePrefs(onboardedAt?: string): PreferencesDTO {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-function renderFlow(prefsResponse: () => Promise<Response>) {
+function renderFlow(
+  prefsResponse: () => Promise<Response>,
+  routes: Record<string, () => Response> = {},
+) {
   let prefs = makePrefs();
   const patches: Array<Record<string, unknown>> = [];
   const createdItems: Array<Record<string, unknown>> = [];
@@ -42,6 +45,8 @@ function renderFlow(prefsResponse: () => Promise<Response>) {
     vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      const override = routes[`${method} ${url}`];
+      if (override) return override();
       if (url === "/api/preferences" && method === "GET") return prefsResponse();
       if (url === "/api/preferences" && method === "PATCH") {
         patches.push(body);
@@ -155,10 +160,35 @@ describe("OnboardingFlow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip step" }));
     await screen.findByText(/Connected/);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/default Slack destination/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
-    expect(await screen.findByText("Allowed User")).toBeTruthy();
-    expect(screen.queryByText("Bot Token")).toBeNull();
+    expect(await screen.findByText("SLACK_ALLOWED_USER_ID")).toBeTruthy();
+    expect(screen.queryByText("SLACK_BOT_TOKEN")).toBeNull();
+    expect(screen.getByText(/server environment.*continue without Slack/)).toBeTruthy();
+    expect(screen.queryByText(/Settings › Slack/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "AI features are disabled in Settings.",
+      /Turn on AI features in Settings.*continue without AI/,
+      /Add a key/,
+    ],
+    [
+      'Missing API key for provider "openai".',
+      /Add a key in Settings › AI.*continue without AI/,
+      /Turn on AI/,
+    ],
+  ])("picks the AI recovery copy from the failure reason: %s", async (reason, shown, hidden) => {
+    renderFlow(async () => json(makePrefs()), {
+      "POST /api/ai/check": () => json({ ok: false, reason }),
+    });
+    await screen.findByText("Confirm your timezone");
+    fireEvent.click(screen.getByRole("button", { name: "Skip step" }));
+
+    expect(await screen.findByText(shown)).toBeTruthy();
+    expect(screen.queryByText(hidden)).toBeNull();
   });
 
   it("writes onboardedAt exactly once when closed", async () => {
@@ -186,7 +216,30 @@ describe("OnboardingFlow", () => {
       selectedItemId: "light-1",
       selectedItemType: "task",
     });
+    expect(useLifeOS.getState().view).toBe("focus");
     expect(onboardedPatches(patches)).toHaveLength(1);
+  });
+
+  it("keeps the draft and shows an error when the typed task fails to save", async () => {
+    useLifeOS.setState({ view: "dashboard" });
+    useLifeOS.getState().setFocusTimer({ running: false, selectedItemId: null });
+    const { patches } = renderFlow(async () => json(makePrefs()), {
+      "POST /api/items": () => json({ error: "boom" }, 500),
+    });
+    await goToTaskStep();
+
+    fireEvent.change(screen.getByLabelText("Type a 2-minute task"), {
+      target: { value: "Water the plants" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start 2-minute focus" }));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(/not saved/);
+    expect(screen.getByLabelText<HTMLInputElement>("Type a 2-minute task").value).toBe(
+      "Water the plants",
+    );
+    expect(useLifeOS.getState().focusTimer.running).toBe(false);
+    expect(useLifeOS.getState().view).toBe("dashboard");
+    expect(onboardedPatches(patches)).toHaveLength(0);
   });
 
   it("creates a 2-minute task from typed text and focuses it", async () => {

@@ -220,6 +220,8 @@ function AiStep({ onNext }: { onNext: () => void }) {
   const result = check.data;
   const failed = check.isError || (result && !result.ok);
   const reason = check.isError ? "Could not reach the server." : result?.reason;
+  const disabled = !!reason && /disabled/i.test(reason);
+  const noKey = !disabled && !!reason && /api key/i.test(reason);
 
   return (
     <>
@@ -227,14 +229,19 @@ function AiStep({ onNext }: { onNext: () => void }) {
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
             <StatusBadge state="failed" title={reason}>
-              {reason && /api key/i.test(reason) ? "No API key" : "Not connected"}
+              {disabled ? "AI turned off" : noKey ? "No API key" : "Not connected"}
             </StatusBadge>
             <Button variant="outline" onClick={() => check.mutate()}>
               Retry
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">
-            Add a key in Settings › AI, then retry. You can continue without it.
+            {disabled
+              ? "Turn on AI features in Settings, then retry."
+              : noKey
+                ? "Add a key in Settings › AI, then retry."
+                : "Check your key and model in Settings › AI, then retry."}{" "}
+            You can continue without AI.
           </p>
         </div>
       ) : (
@@ -258,9 +265,10 @@ function SlackStep({ onNext }: { onNext: () => void }) {
   const result = test.data;
   const failed = test.isError || (result && !result.ok);
   const missing = result
-    ? [!result.hasBotToken && "Bot Token", !result.hasAllowedUser && "Allowed User"].filter(
-        (m): m is string => !!m,
-      )
+    ? [
+        !result.hasBotToken && "SLACK_BOT_TOKEN",
+        !result.hasAllowedUser && "SLACK_ALLOWED_USER_ID",
+      ].filter((m): m is string => !!m)
     : [];
 
   return (
@@ -284,7 +292,10 @@ function SlackStep({ onNext }: { onNext: () => void }) {
             </div>
           )}
           <p className="text-sm text-muted-foreground">
-            Fix these in Settings › Slack, then retry.
+            {missing.length
+              ? "Set these in the server environment, then retry."
+              : "Slack did not accept the message. Check the bot setup, then retry."}{" "}
+            You can continue without Slack.
           </p>
         </div>
       ) : result?.ok ? (
@@ -294,7 +305,7 @@ function SlackStep({ onNext }: { onNext: () => void }) {
       ) : (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
-            Sends one message to your allowed Slack user.
+            Sends one message to your default Slack destination.
           </p>
           <div>
             <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
@@ -312,23 +323,32 @@ function SlackStep({ onNext }: { onNext: () => void }) {
 function TaskStep({ onSkip, onStarted }: { onSkip: () => void; onStarted: () => void }) {
   const { data } = useNextTask();
   const createItem = useCreateItem();
-  const { switchFocusMode, setFocusTimer } = useLifeOS();
+  const { switchFocusMode, setFocusTimer, setView } = useLifeOS();
   const suggestions = [
     data?.main && { ...data.main, kind: "Main" },
     data?.light && data.light.id !== data.main?.id && { ...data.light, kind: "Light" },
   ].filter((t) => !!t);
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  const [saveFailed, setSaveFailed] = useState(false);
   const selectedId = typed.trim() ? null : (picked ?? suggestions[0]?.id ?? null);
 
   async function start() {
     const title = typed.trim();
-    const id = title
-      ? (await createItem.mutateAsync({ type: "task", title, durationMinutes: 2 })).id
-      : selectedId;
+    setSaveFailed(false);
+    let id = selectedId;
+    if (title) {
+      try {
+        id = (await createItem.mutateAsync({ type: "task", title, durationMinutes: 2 })).id;
+      } catch {
+        setSaveFailed(true);
+        return;
+      }
+    }
     if (!id) return;
     switchFocusMode("custom", 2);
     setFocusTimer({ selectedItemId: id, selectedItemType: "task", running: true });
+    setView("focus");
     onStarted();
   }
 
@@ -369,6 +389,11 @@ function TaskStep({ onSkip, onStarted }: { onSkip: () => void; onStarted: () => 
         aria-label="Type a 2-minute task"
         className="h-10"
       />
+      {saveFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Task not saved, so focus did not start. Try again.
+        </p>
+      )}
       <StepActions
         onSkip={onSkip}
         primary={

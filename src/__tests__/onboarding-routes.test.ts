@@ -59,7 +59,8 @@ describe("POST /api/ai/check", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, provider: "anthropic", model: "claude-x" });
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
-    expect(mockGenerateText.mock.calls[0][0]).toMatchObject({ maxOutputTokens: 5 });
+    // OpenAI Responses API rejects max_output_tokens below 16.
+    expect(mockGenerateText.mock.calls[0][0].maxOutputTokens).toBeGreaterThanOrEqual(16);
     expect(mockGenerateText.mock.calls[0][0].abortSignal).toBeInstanceOf(AbortSignal);
   });
 
