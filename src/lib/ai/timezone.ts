@@ -2,6 +2,11 @@ const DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
 const IANA_TIMEZONE_RE = /^[A-Za-z][A-Za-z0-9_+\-/]*$/;
 const VALID_TIMEZONE_CACHE = new Set<string>();
 
+export const SUPPORTED_TIMEZONES: string[] =
+  typeof Intl !== "undefined" && typeof Intl.supportedValuesOf === "function"
+    ? Intl.supportedValuesOf("timeZone")
+    : [];
+
 export function isValidIanaTimezone(timeZone: string): boolean {
   if (!IANA_TIMEZONE_RE.test(timeZone)) {
     return false;

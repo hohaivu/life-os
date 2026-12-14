@@ -1,170 +1,407 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Check, Loader2, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Icon } from "./icon";
-import { motion, AnimatePresence } from "framer-motion";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { SUPPORTED_TIMEZONES, isValidIanaTimezone } from "@/lib/ai/timezone";
+import {
+  applyHydratedPreferences,
+  useAiCheck,
+  useCreateItem,
+  useNextTask,
+  usePreferences,
+  useSlackTest,
+  useUpdatePreferences,
+} from "@/lib/hooks";
+import { cn } from "@/lib/utils";
 import { useLifeOS } from "@/store/life-os";
 
-const STEPS = [
-  {
-    icon: "Brain",
-    color: "#a78bfa",
-    title: "Welcome to your Digital Brain",
-    desc: "Life OS connects everything — tasks, notes, journals, habits, finances, and more — into one interconnected system. Nothing lives in isolation.",
-  },
-  {
-    icon: "Zap",
-    color: "#f59e0b",
-    title: "Capture anything, instantly",
-    desc: "Press ⌘K anywhere to capture a thought. It goes to your Inbox. Process it later — no need to decide where it belongs in the moment.",
-  },
-  {
-    icon: "CalendarDays",
-    color: "#06b6d4",
-    title: "One calendar for everything",
-    desc: "Tasks, bills, appointments, and birthdays all appear on your Master Calendar automatically. Toggle layers to see your life through different lenses.",
-  },
-  {
-    icon: "Network",
-    color: "#10b981",
-    title: "Everything connects",
-    desc: "Link a journal entry to a project. Connect a task to a goal. See your whole life as a graph. The connections make your data come alive.",
-  },
-  {
-    icon: "NotebookPen",
-    color: "#ec4899",
-    title: "Reflect and grow",
-    desc: "Daily reflections, weekly reviews, mood tracking, and insights keep your system — and your mind — trustworthy over time.",
-  },
+const TITLES = [
+  "Confirm your timezone",
+  "Check AI connection",
+  "Send a test to Slack",
+  "Pick one 2-minute task",
 ];
 
 export function OnboardingFlow() {
-  const [open, setOpen] = useState(false);
-  const [step, setStep] = useState(0);
-  const { setView } = useLifeOS();
-
-  useEffect(() => {
-    const seen = localStorage.getItem("lifeos-onboarded");
-    if (!seen) {
-      // Small delay to let the app load
-      const timer = setTimeout(() => setOpen(true), 800);
-      return () => clearTimeout(timer);
-    }
-  }, []);
-
-  function next() {
-    if (step < STEPS.length - 1) {
-      setStep(step + 1);
-    } else {
-      finish();
-    }
-  }
+  const { data: prefs, isError } = usePreferences();
+  const updatePrefs = useUpdatePreferences();
+  const [closed, setClosed] = useState(false);
+  const open = !!prefs && !isError && !prefs.onboardedAt && !closed;
 
   function finish() {
-    localStorage.setItem("lifeos-onboarded", "1");
-    setOpen(false);
+    if (closed) return;
+    setClosed(true);
+    updatePrefs.mutate({ onboardedAt: new Date().toISOString() });
   }
-
-  function skip() {
-    localStorage.setItem("lifeos-onboarded", "1");
-    setOpen(false);
-  }
-
-  const current = STEPS[step];
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) skip();
-      }}
-    >
-      <DialogContent className="max-w-md overflow-hidden p-0">
-        <DialogHeader className="sr-only">
-          <DialogTitle>Welcome to Life OS</DialogTitle>
-          <DialogDescription>A quick tour of your digital brain.</DialogDescription>
-        </DialogHeader>
-
-        <div className="relative">
-          {/* Gradient background */}
-          <div
-            className="h-48 overflow-hidden"
-            style={{ background: `linear-gradient(135deg, ${current.color}20, transparent)` }}
-          >
-            <div
-              className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full opacity-20 blur-2xl"
-              style={{ background: current.color }}
-            />
-            <div className="flex h-full items-center justify-center">
-              <motion.div
-                key={step}
-                initial={{ scale: 0, rotate: -20 }}
-                animate={{ scale: 1, rotate: 0 }}
-                transition={{ type: "spring", delay: 0.1 }}
-                className="flex h-20 w-20 items-center justify-center rounded-2xl shadow-lg"
-                style={{ background: `${current.color}22`, color: current.color }}
-              >
-                <Icon name={current.icon} className="h-10 w-10" />
-              </motion.div>
-            </div>
-          </div>
-
-          {/* Content */}
-          <div className="p-6">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={step}
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-              >
-                <h2 className="text-xl font-bold tracking-tight">{current.title}</h2>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{current.desc}</p>
-              </motion.div>
-            </AnimatePresence>
-
-            {/* Progress dots */}
-            <div className="mt-6 flex items-center justify-between">
-              <div className="flex gap-1.5">
-                {STEPS.map((_, i) => (
-                  <button
-                    key={i}
-                    onClick={() => setStep(i)}
-                    className={`h-2 rounded-full transition-all ${i === step ? "w-6 bg-foreground" : "w-2 bg-muted"}`}
-                  />
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                {step < STEPS.length - 1 && (
-                  <Button variant="ghost" size="sm" onClick={skip}>
-                    Skip
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={next}
-                  className="gap-1.5"
-                  style={{ background: current.color, color: "white" }}
-                >
-                  {step < STEPS.length - 1 ? "Next" : "Get started"}
-                  <Icon
-                    name={step < STEPS.length - 1 ? "ArrowRight" : "Check"}
-                    className="h-3.5 w-3.5"
-                  />
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
+    <Dialog open={open} onOpenChange={(o) => !o && finish()}>
+      <DialogContent showCloseButton={false} className="gap-6 p-6 sm:max-w-xl">
+        {open && <OnboardingSteps currentTimezone={prefs.timezone} onFinish={finish} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function OnboardingSteps({
+  currentTimezone,
+  onFinish,
+}: {
+  currentTimezone: string;
+  onFinish: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  const next = () => (step < TITLES.length - 1 ? setStep(step + 1) : onFinish());
+
+  return (
+    <>
+      <header className="flex flex-col gap-6">
+        <div className="flex items-center gap-3">
+          <div className="flex flex-1 gap-1.5">
+            {TITLES.map((t, i) => (
+              <span
+                key={t}
+                className={cn("h-1 flex-1 rounded-full", i <= step ? "bg-foreground" : "bg-muted")}
+              />
+            ))}
+          </div>
+          <span className="text-xs text-muted-foreground tabular-nums">{step + 1}/4</span>
+          <button
+            type="button"
+            aria-label="Close onboarding"
+            onClick={onFinish}
+            className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <DialogTitle className="text-lg font-semibold">{TITLES[step]}</DialogTitle>
+      </header>
+      {step === 0 && <TimezoneStep currentTimezone={currentTimezone} onNext={next} />}
+      {step === 1 && <AiStep onNext={next} />}
+      {step === 2 && <SlackStep onNext={next} />}
+      {step === 3 && <TaskStep onSkip={onFinish} onStarted={onFinish} />}
+    </>
+  );
+}
+
+function StatusBadge({
+  state,
+  children,
+  title,
+}: {
+  state: "checking" | "ok" | "failed";
+  children: React.ReactNode;
+  title?: string;
+}) {
+  return (
+    <span
+      data-state={state}
+      title={title}
+      className={cn(
+        "inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-sm",
+        state === "failed"
+          ? "border-dashed text-muted-foreground"
+          : "border-border bg-muted/50 text-foreground",
+      )}
+    >
+      {state === "checking" ? (
+        <Loader2 className="h-3 w-3 animate-spin" />
+      ) : (
+        <i
+          className={cn(
+            "h-2 w-2 rounded-full",
+            state === "ok" ? "bg-foreground" : "border border-current",
+          )}
+        />
+      )}
+      {children}
+    </span>
+  );
+}
+
+function StepActions({ onSkip, primary }: { onSkip: () => void; primary?: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <Button variant="ghost" onClick={onSkip}>
+        Skip step
+      </Button>
+      {primary}
+    </div>
+  );
+}
+
+function TimezoneStep({
+  currentTimezone,
+  onNext,
+}: {
+  currentTimezone: string;
+  onNext: () => void;
+}) {
+  const updatePrefs = useUpdatePreferences();
+  const queryClient = useQueryClient();
+  const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const detected = browserTz && isValidIanaTimezone(browserTz) ? browserTz : null;
+  const options = SUPPORTED_TIMEZONES.includes(currentTimezone)
+    ? SUPPORTED_TIMEZONES
+    : [currentTimezone, ...SUPPORTED_TIMEZONES];
+
+  function save(timezone: string) {
+    // mutateAsync, not mutate callbacks: this step unmounts on onNext() before the PATCH settles.
+    updatePrefs
+      .mutateAsync({ timezone })
+      .then((updated) => applyHydratedPreferences(updated, queryClient))
+      .catch(() => {});
+    onNext();
+  }
+
+  return (
+    <>
+      <DialogDescription className="-mt-3">
+        Reminders and reviews run on this timezone.
+      </DialogDescription>
+      {detected && (
+        <div className="flex flex-col gap-4 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Browser timezone</span>
+            <span className="text-lg font-semibold">{detected}</span>
+          </div>
+          <Button size="lg" className="w-full sm:w-auto" onClick={() => save(detected)}>
+            Use
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <span className="text-sm">Different timezone</span>
+        <Select value={detected ?? currentTimezone} onValueChange={save}>
+          <SelectTrigger aria-label="Different timezone" className="w-full sm:w-56">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="max-h-72">
+            {(detected && !options.includes(detected) ? [detected, ...options] : options).map(
+              (tz) => (
+                <SelectItem key={tz} value={tz}>
+                  {tz}
+                </SelectItem>
+              ),
+            )}
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <Button variant="ghost" onClick={onNext}>
+          Skip step
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function AiStep({ onNext }: { onNext: () => void }) {
+  const check = useAiCheck();
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    check.mutate();
+  }, [check]);
+
+  const result = check.data;
+  const failed = check.isError || (result && !result.ok);
+  const reason = check.isError ? "Could not reach the server." : result?.reason;
+  const disabled = !!reason && /disabled/i.test(reason);
+  const noKey = !disabled && !!reason && /api key/i.test(reason);
+
+  return (
+    <>
+      {failed ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <StatusBadge state="failed" title={reason}>
+              {disabled ? "AI turned off" : noKey ? "No API key" : "Not connected"}
+            </StatusBadge>
+            <Button variant="outline" onClick={() => check.mutate()}>
+              Retry
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {disabled
+              ? "Turn on AI features in Settings, then retry."
+              : noKey
+                ? "Add a key in Settings › AI, then retry."
+                : "Check your key and model in Settings › AI, then retry."}{" "}
+            You can continue without AI.
+          </p>
+        </div>
+      ) : (
+        <div>
+          {result?.ok ? (
+            <StatusBadge state="ok">
+              Connected · {result.provider} · {result.model}
+            </StatusBadge>
+          ) : (
+            <StatusBadge state="checking">Checking your AI key…</StatusBadge>
+          )}
+        </div>
+      )}
+      <StepActions onSkip={onNext} primary={<Button onClick={onNext}>Continue</Button>} />
+    </>
+  );
+}
+
+function SlackStep({ onNext }: { onNext: () => void }) {
+  const test = useSlackTest();
+  const result = test.data;
+  const failed = test.isError || (result && !result.ok);
+  const missing = result
+    ? [
+        !result.hasBotToken && "SLACK_BOT_TOKEN",
+        !result.hasAllowedUser && "SLACK_ALLOWED_USER_ID",
+      ].filter((m): m is string => !!m)
+    : [];
+
+  return (
+    <>
+      {failed ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <StatusBadge state="failed">Not sent</StatusBadge>
+            <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+              Retry
+            </Button>
+          </div>
+          {!!missing.length && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">Missing</span>
+              {missing.map((m) => (
+                <StatusBadge key={m} state="failed">
+                  {m}
+                </StatusBadge>
+              ))}
+            </div>
+          )}
+          <p className="text-sm text-muted-foreground">
+            {missing.length
+              ? "Set these in the server environment, then retry."
+              : "Slack did not accept the message. Check the bot setup, then retry."}{" "}
+            You can continue without Slack.
+          </p>
+        </div>
+      ) : result?.ok ? (
+        <div>
+          <StatusBadge state="ok">Sent to Slack</StatusBadge>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">
+            Sends one message to your default Slack destination.
+          </p>
+          <div>
+            <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+              {test.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Send test
+            </Button>
+          </div>
+        </div>
+      )}
+      <StepActions onSkip={onNext} primary={<Button onClick={onNext}>Continue</Button>} />
+    </>
+  );
+}
+
+function TaskStep({ onSkip, onStarted }: { onSkip: () => void; onStarted: () => void }) {
+  const { data } = useNextTask();
+  const createItem = useCreateItem();
+  const { switchFocusMode, setFocusTimer, setView } = useLifeOS();
+  const suggestions = [
+    data?.main && { ...data.main, kind: "Main" },
+    data?.light && data.light.id !== data.main?.id && { ...data.light, kind: "Light" },
+  ].filter((t) => !!t);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const [saveFailed, setSaveFailed] = useState(false);
+  const selectedId = typed.trim() ? null : (picked ?? suggestions[0]?.id ?? null);
+
+  async function start() {
+    const title = typed.trim();
+    setSaveFailed(false);
+    let id = selectedId;
+    if (title) {
+      try {
+        id = (await createItem.mutateAsync({ type: "task", title, durationMinutes: 2 })).id;
+      } catch {
+        setSaveFailed(true);
+        return;
+      }
+    }
+    if (!id) return;
+    switchFocusMode("custom", 2);
+    setFocusTimer({ selectedItemId: id, selectedItemType: "task", running: true });
+    setView("focus");
+    onStarted();
+  }
+
+  return (
+    <>
+      {data &&
+        (suggestions.length ? (
+          <div className="flex flex-col gap-2">
+            {suggestions.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                aria-pressed={selectedId === s.id}
+                onClick={() => {
+                  setPicked(s.id);
+                  setTyped("");
+                }}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg border px-4 py-3 text-left",
+                  selectedId === s.id && "border-2 border-foreground px-[15px] py-[11px]",
+                )}
+              >
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                  {s.kind}
+                </span>
+                <span className="flex-1 truncate">{s.title}</span>
+                {selectedId === s.id && <Check className="h-4 w-4" />}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No suggestions yet. Type one below.</p>
+        ))}
+      <Input
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        placeholder="or type a 2-minute task"
+        aria-label="Type a 2-minute task"
+        className="h-10"
+      />
+      {saveFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Task not saved, so focus did not start. Try again.
+        </p>
+      )}
+      <StepActions
+        onSkip={onSkip}
+        primary={
+          <Button disabled={(!selectedId && !typed.trim()) || createItem.isPending} onClick={start}>
+            Start 2-minute focus
+          </Button>
+        }
+      />
+    </>
   );
 }

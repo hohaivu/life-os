@@ -154,4 +154,38 @@ describe("/api/preferences notifications merge & validation", () => {
 
     expect(mockDb.setting.upsert).not.toHaveBeenCalled();
   });
+  it("round-trips onboardedAt on PATCH then GET and keeps other prefs", async () => {
+    storedRowValue = JSON.stringify({ currency: "USD", timezone: "Europe/Berlin" });
+    const { GET, PATCH } = getPreferencesHandlers();
+    const onboardedAt = "2026-12-14T08:00:00.000Z";
+
+    const res = await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardedAt }),
+      }),
+    });
+    expect(res.status).toBe(200);
+
+    const getRes = await GET({ request: new Request("http://localhost/api/preferences") });
+    await expect(getRes.json()).resolves.toMatchObject({
+      onboardedAt,
+      currency: "USD",
+      timezone: "Europe/Berlin",
+    });
+  });
+
+  it("rejects a non-ISO onboardedAt with 400", async () => {
+    const { PATCH } = getPreferencesHandlers();
+    const res = await PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardedAt: "yesterday" }),
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(mockDb.setting.upsert).not.toHaveBeenCalled();
+  });
 });

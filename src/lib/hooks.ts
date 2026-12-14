@@ -579,6 +579,22 @@ export function useSlackStatus() {
   });
 }
 
+export function useSlackTest() {
+  return useMutation({
+    mutationFn: () => jmutate<SlackStatus & { ok: boolean }>("/api/slack/test", "POST"),
+  });
+}
+
+export function useAiCheck() {
+  return useMutation({
+    mutationFn: () =>
+      jmutate<{ ok: boolean; provider?: string; model?: string; reason?: string }>(
+        "/api/ai/check",
+        "POST",
+      ),
+  });
+}
+
 // ── Finance (Monthly VND) ──
 export function useFinanceSummary(month: string) {
   return useQuery({
