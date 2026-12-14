@@ -74,7 +74,10 @@ export function SystemCostCard({ data }: { data: SystemCostDTO }) {
           <div className="mb-1.5 text-xs text-muted-foreground">Time to resume</div>
           <KeyValue label="Days since last active" value={days(timeToResume.daysSinceLastActive)} />
           <KeyValue label="Last gap after absence" value={days(timeToResume.lastResumeDays)} />
-          <KeyValue label="Median comeback gap (90 days)" value={days(timeToResume.medianResumeDays)} />
+          <KeyValue
+            label="Median comeback gap (90 days)"
+            value={days(timeToResume.medianResumeDays)}
+          />
         </div>
         <div className="border-t border-border/60 pt-4 sm:border-t-0 sm:pt-0">
           <div className="mb-1.5 flex items-baseline justify-between">

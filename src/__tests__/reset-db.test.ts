@@ -38,6 +38,7 @@ const { deletedModels, preservedModels, mockDb, mockRequireAuth } = vi.hoisted((
     "calendarSyncState",
     "qrLoginToken",
     "notificationLog",
+    "usageEvent",
   ] as const;
 
   const makeModel = (name: string) => ({
@@ -69,6 +70,7 @@ const { deletedModels, preservedModels, mockDb, mockRequireAuth } = vi.hoisted((
     calendarSyncState: makeModel("calendarSyncState"),
     qrLoginToken: makeModel("qrLoginToken"),
     notificationLog: makeModel("notificationLog"),
+    usageEvent: makeModel("usageEvent"),
     $transaction: vi.fn(),
   };
 

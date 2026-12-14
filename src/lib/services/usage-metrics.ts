@@ -15,38 +15,38 @@ export async function getActivityTimestamps(
   prisma: PrismaClient = db,
   opts: { since?: Date; latestOnly?: boolean } = {},
 ): Promise<Date[]> {
-  const page = opts.latestOnly ? { take: 1 } : {};
+  const take = opts.latestOnly ? 1 : undefined;
   const since = opts.since ? { gte: opts.since } : undefined;
   const [created, completed, habitLogs, userMessages, checkIns] = await Promise.all([
     prisma.item.findMany({
       where: { createdAt: since },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
-      ...page,
+      take,
     }),
     prisma.item.findMany({
       where: { completedAt: { not: null, ...since } },
       orderBy: { completedAt: "desc" },
       select: { completedAt: true },
-      ...page,
+      take,
     }),
     prisma.habitLog.findMany({
       where: { createdAt: since },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
-      ...page,
+      take,
     }),
     prisma.agentMessage.findMany({
       where: { role: "user", createdAt: since },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
-      ...page,
+      take,
     }),
     prisma.checkIn.findMany({
       where: { createdAt: since },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
-      ...page,
+      take,
     }),
   ]);
   return [
@@ -92,7 +92,8 @@ export async function getSystemCost(
     number
   >;
   for (const row of upkeepRows) {
-    if (row.surface in upkeepMs) upkeepMs[row.surface as keyof typeof upkeepMs] += row.durationMs ?? 0;
+    if (row.surface in upkeepMs)
+      upkeepMs[row.surface as keyof typeof upkeepMs] += row.durationMs ?? 0;
   }
   const minutes = Object.fromEntries(
     UPKEEP_SURFACES.map((s) => [s, Math.round(upkeepMs[s] / 60_000)]),
@@ -116,7 +117,10 @@ export async function getSystemCost(
     ...new Set(activity.map((d) => dayNumber(formatDateKeyInTimezone(d, timezone)))),
   ].sort((a, b) => a - b);
   // A gap of 1 is consecutive days; 2 or more means at least one whole day away.
-  const absences = activeDays.slice(1).map((d, i) => d - activeDays[i]).filter((gap) => gap >= 2);
+  const absences = activeDays
+    .slice(1)
+    .map((d, i) => d - activeDays[i])
+    .filter((gap) => gap >= 2);
   const lastActive = activeDays.at(-1);
 
   return {

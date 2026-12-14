@@ -158,6 +158,7 @@ describe("/api/backup v2", () => {
       "calendarSyncStates",
       "qrLoginTokens",
       "notificationLogs",
+      "usageEvents",
     ]) {
       expect(body[forbidden]).toBeUndefined();
     }

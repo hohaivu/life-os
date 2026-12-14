@@ -23,6 +23,24 @@ const mockInsightsData: InsightsResponse = {
     savingsGoals: [],
   },
   projectHealth: [],
+  systemCost: {
+    upkeep7d: { minutes: { check_in: 0, inbox: 0, proposals: 0, fix_data: 0 }, totalMinutes: 0 },
+    abandonment30d: {
+      abandoned: 0,
+      started: 0,
+      rate: null,
+      bySurface: {
+        quick_capture: { abandoned: 0, started: 0 },
+        item_editor: { abandoned: 0, started: 0 },
+      },
+    },
+    timeToResume: {
+      daysSinceLastActive: null,
+      lastResumeDays: null,
+      medianResumeDays: null,
+      resumeCount: 0,
+    },
+  },
 };
 
 vi.mock("@/lib/hooks", () => ({

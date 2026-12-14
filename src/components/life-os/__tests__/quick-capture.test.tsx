@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLifeOS } from "@/store/life-os";
 import { QuickCapture } from "../quick-capture";
 
@@ -23,16 +23,60 @@ vi.mock("@/lib/toast", () => ({
   },
 }));
 
+const fetchMock = vi.fn(async () => new Response("{}"));
+const usageKinds = () =>
+  fetchMock.mock.calls.map(
+    (call) =>
+      (JSON.parse((call as unknown as [string, RequestInit])[1].body as string) as { kind: string })
+        .kind,
+  );
+
 describe("QuickCapture", () => {
   beforeEach(() => {
     captureMutateAsync.mockClear();
     createMutateAsync.mockClear();
+    fetchMock.mockClear();
+    vi.stubGlobal("fetch", fetchMock);
     useLifeOS.setState({ quickCaptureOpen: true });
   });
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     useLifeOS.setState({ quickCaptureOpen: false });
+  });
+
+  it("records entry_abandoned when closed with a draft and no save", () => {
+    render(<QuickCapture />);
+    fireEvent.change(screen.getByPlaceholderText(/Ghi một ý nghĩ/i), {
+      target: { value: "half a thought" },
+    });
+    act(() => useLifeOS.setState({ quickCaptureOpen: false }));
+    expect(usageKinds()).toEqual(["entry_abandoned"]);
+  });
+
+  it("records only entry_saved for an opening that saved, even when closed with a new draft", async () => {
+    render(<QuickCapture />);
+    const textarea = screen.getByPlaceholderText(/Ghi một ý nghĩ/i);
+    fireEvent.change(textarea, { target: { value: "saved idea" } });
+    fireEvent.keyDown(textarea, { key: "Enter", code: "Enter" });
+    await waitFor(() => expect(usageKinds()).toEqual(["entry_saved"]));
+    fireEvent.change(textarea, { target: { value: "second draft" } });
+    act(() => useLifeOS.setState({ quickCaptureOpen: false }));
+    expect(usageKinds()).toEqual(["entry_saved"]);
+  });
+
+  it("records nothing for an empty open and close, or a hand-off to the full editor", () => {
+    render(<QuickCapture />);
+    act(() => useLifeOS.setState({ quickCaptureOpen: false }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    act(() => useLifeOS.setState({ quickCaptureOpen: true }));
+    fireEvent.change(screen.getByPlaceholderText(/Ghi một ý nghĩ/i), {
+      target: { value: "needs more detail" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Chi tiết hơn →" }));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("saves Enter as commitment idea via /api/inbox and hides obligation fields until Cam kết… is clicked", async () => {

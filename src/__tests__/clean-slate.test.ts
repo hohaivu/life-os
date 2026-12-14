@@ -49,6 +49,7 @@ describe("Clean Slate rules and service", () => {
     store.items = [];
     store.actions = [];
     store.habitLogs = [];
+    store.checkIns = [];
     store.agentMessages = [];
     store.settings.clear();
     mockRequireAuth.mockResolvedValue({ userId: "user-1", via: "session" });
@@ -178,6 +179,14 @@ describe("Clean Slate rules and service", () => {
 
     const last = await computeLastActiveAt(mockDb as unknown as PrismaClient);
     expect(last?.toISOString()).toBe(new Date(NOW.getTime() - 4 * DAY_MS).toISOString());
+  });
+
+  it("counts a check-in as activity for computeLastActiveAt", async () => {
+    store.habitLogs = [{ id: "h1", createdAt: new Date(NOW.getTime() - 4 * DAY_MS) }];
+    store.checkIns = [{ id: "c1", createdAt: new Date(NOW.getTime() - 2 * DAY_MS) }];
+
+    const last = await computeLastActiveAt(mockDb as unknown as PrismaClient);
+    expect(last?.toISOString()).toBe(new Date(NOW.getTime() - 2 * DAY_MS).toISOString());
   });
 
   it("evaluates offer conditions: 3+ away days OR 5+ soft tasks, respects 3-day dismiss, and hides when nothing changes", () => {

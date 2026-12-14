@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useLifeOS } from "@/store/life-os";
 import { ItemEditor } from "../item-editor";
 
@@ -198,5 +198,52 @@ describe("ItemEditor commitment & obligation fields", () => {
     fireEvent.keyDown(ideaRadio, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(scheduledRadio);
     expect(scheduledRadio.getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("ItemEditor entry metrics", () => {
+  const fetchMock = vi.fn(async () => new Response("{}"));
+  const usageKinds = () =>
+    fetchMock.mock.calls.map(
+      (call) =>
+        (
+          JSON.parse((call as unknown as [string, RequestInit])[1].body as string) as {
+            kind: string;
+          }
+        ).kind,
+    );
+
+  beforeEach(() => {
+    fetchMock.mockClear();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    useLifeOS.setState({ itemEditorOpen: false, itemEditorSeed: null });
+  });
+
+  it("records entry_abandoned when a new item with a title closes unsaved", () => {
+    useLifeOS.setState({ itemEditorOpen: true, itemEditorSeed: { type: "task", title: "Draft" } });
+    render(<ItemEditor />);
+    act(() => useLifeOS.getState().closeItemEditor());
+    expect(usageKinds()).toEqual(["entry_abandoned"]);
+  });
+
+  it("records entry_saved once for a created item and no entry event for an edit", async () => {
+    useLifeOS.setState({ itemEditorOpen: true, itemEditorSeed: { type: "task", title: "New" } });
+    render(<ItemEditor />);
+    fireEvent.click(screen.getByRole("button", { name: /^Create/ }));
+    await waitFor(() => expect(usageKinds()).toEqual(["entry_saved"]));
+
+    act(() =>
+      useLifeOS.setState({
+        itemEditorOpen: true,
+        itemEditorSeed: { id: "item-1", type: "task", title: "Existing" },
+      }),
+    );
+    act(() => useLifeOS.getState().closeItemEditor());
+    expect(usageKinds()).toEqual(["entry_saved"]);
   });
 });
