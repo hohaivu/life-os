@@ -133,6 +133,17 @@ Reason: the owner states that committing is a separate and explicit action.
 - "Quay lại ý tưởng" returns to idea mode.
 - "Chi tiết hơn →" opens the item editor with the same draft.
 
+## Entry outcomes
+
+Quick Capture and the create-mode item editor record one outcome for each opening. The outcome is internal and is not shown on items.
+
+- A save records `entry_saved`. A second save in the same opening records nothing.
+- A close with a non-empty draft and no save records `entry_abandoned`.
+- A close with an empty draft records nothing.
+- "Chi tiết hơn →" in Quick Capture clears the draft and opens the item editor with its text. The editor records the outcome, and Quick Capture records nothing.
+
+Reason: the owner's entry metrics count each entry once. See `docs/specs/metrics.md`.
+
 ## Clean Slate
 
 Clean Slate is offered. It never runs on its own. The owner taps the apply action after the preview.
@@ -146,7 +157,7 @@ The offer appears when both conditions hold:
 - The owner is away for 3 or more days, or 5 or more soft tasks are candidates to move.
 - The owner did not dismiss the offer in the last 3 days.
 
-The offer also needs at least one candidate. The owner's last activity comes from item creation, item completion, a habit log, or a user chat message. It does not come from `updatedAt`.
+The offer also needs at least one candidate. The owner's last activity comes from item creation, item completion, a habit log, a user chat message, or a check-in. It does not come from `updatedAt`.
 
 ### What apply changes
 
