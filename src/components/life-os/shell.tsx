@@ -3,14 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useLifeOS, VALID_VIEWS, type ViewKey } from "@/store/life-os";
 import { DOMAINS, LEGACY_DOMAIN_REMAP } from "@/lib/constants";
-import {
-  applyHydratedPreferences,
-  invalidateHabitDayQueries,
-  subscribeTodayKey,
-  useItems,
-  useToggleHabit,
-} from "@/lib/hooks";
-import { toUtcDateInput } from "@/lib/dates";
+import { applyHydratedPreferences, invalidateDayQueries, subscribeTodayKey } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
@@ -30,7 +23,8 @@ import { ProjectsView } from "./views/projects-view";
 import { ReviewsView } from "./views/reviews-view";
 import { DomainView } from "./views/domain-view";
 import { AllItemsView } from "./views/all-items-view";
-import { FocusView, playFocusChime } from "./views/focus-view";
+import { FocusView } from "./views/focus-view";
+import { FocusTimerRunner } from "./focus-timer-runner";
 import { InsightsView } from "./views/insights-view";
 import { GraphView } from "./views/graph-view";
 import { AgendaView } from "./views/agenda-view";
@@ -271,10 +265,10 @@ export function Shell() {
       .catch(() => {});
   }, [queryClient]);
 
-  // Refresh habit day indicators when local calendar day rolls over in the effective timezone
+  // Refresh day-scoped queries when the local calendar day rolls over in the effective timezone
   useEffect(() => {
     return subscribeTodayKey(timezone, () => {
-      invalidateHabitDayQueries(queryClient);
+      invalidateDayQueries(queryClient);
     });
   }, [timezone, queryClient]);
 
@@ -316,88 +310,6 @@ export function Shell() {
       <OnboardingFlow />
     </div>
   );
-}
-
-function FocusTimerRunner() {
-  const { focusTimer, setFocusTimer, switchFocusMode } = useLifeOS();
-  const { data: habitsData } = useItems({ type: "habit", status: "active" });
-  const toggleHabit = useToggleHabit();
-
-  // Hydrate today's focus stats & sound preference once
-  useEffect(() => {
-    if (focusTimer.hydrated) return;
-    try {
-      const today = toUtcDateInput(new Date());
-      const stored = localStorage.getItem(`lifeos-focus-${today}`);
-      const parsed = stored ? JSON.parse(stored) : {};
-      const soundPref = localStorage.getItem("lifeos-focus-sound");
-      setFocusTimer({
-        completedSessions: parsed.sessions || 0,
-        todayMinutes: parsed.minutes || 0,
-        soundEnabled: soundPref !== null ? soundPref === "true" : true,
-        hydrated: true,
-      });
-    } catch {
-      setFocusTimer({ hydrated: true });
-    }
-  }, [focusTimer.hydrated, setFocusTimer]);
-
-  // Global interval tick so Pomodoro survives view switches
-  useEffect(() => {
-    if (!focusTimer.running) return;
-    const id = setInterval(() => {
-      const cur = useLifeOS.getState().focusTimer;
-      if (!cur.running) return;
-      if (cur.remainingSeconds > 1) {
-        setFocusTimer({ remainingSeconds: cur.remainingSeconds - 1 });
-        return;
-      }
-
-      // Session complete
-      setFocusTimer({ running: false, remainingSeconds: 0 });
-      if (cur.soundEnabled) playFocusChime();
-
-      if (cur.mode === "focus" || cur.mode === "custom") {
-        const elapsedMins = Math.round(cur.durationSeconds / 60);
-        const newSessions = cur.completedSessions + 1;
-        const newMinutes = cur.todayMinutes + elapsedMins;
-        setFocusTimer({ completedSessions: newSessions, todayMinutes: newMinutes });
-        try {
-          const today = toUtcDateInput(new Date());
-          localStorage.setItem(
-            `lifeos-focus-${today}`,
-            JSON.stringify({ sessions: newSessions, minutes: newMinutes }),
-          );
-        } catch {}
-
-        if (cur.selectedItemType === "habit" && cur.selectedItemId) {
-          toggleHabit.mutate({ id: cur.selectedItemId });
-          const habitName = (habitsData?.items || []).find(
-            (h) => h.id === cur.selectedItemId,
-          )?.title;
-          notify.success(
-            `Focus complete! ${elapsedMins} min`,
-            habitName
-              ? `${habitName} logged for today. Take a break!`
-              : "Habit logged for today. Take a break!",
-          );
-        } else if (cur.selectedItemType === "task" && cur.selectedItemId) {
-          notify.success(`Focus complete! ${elapsedMins} min`, "Great work. Take a short break.");
-        } else {
-          notify.success(`Focus complete! ${elapsedMins} min`, "Take a short break.");
-        }
-
-        setTimeout(() => switchFocusMode(newSessions % 4 === 0 ? "long" : "short"), 800);
-      } else {
-        notify.success("Break over — back to focus!", "You've got this.");
-        setTimeout(() => switchFocusMode("focus"), 800);
-      }
-    }, 1000);
-
-    return () => clearInterval(id);
-  }, [focusTimer.running, habitsData?.items, setFocusTimer, switchFocusMode, toggleHabit]);
-
-  return null;
 }
 
 function ViewSwitcher({ view }: { view: string }) {

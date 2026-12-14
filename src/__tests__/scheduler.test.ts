@@ -42,6 +42,7 @@ describe("scheduler service", () => {
     const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
 
     const prismaMock = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -96,6 +97,40 @@ describe("scheduler service", () => {
     expect(updatedMeta.consistency7d).toBe(29); // 2/7 days -> 29%
   });
 
+  it("runScheduler still advances tasks and habits when the fund rollover fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const prismaMock = {
+      financeBudget: { findMany: vi.fn().mockRejectedValue(new Error("numeric field overflow")) },
+      item: {
+        findMany: vi
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              id: "task-1",
+              title: "Weekly review",
+              dueDate: new Date("2026-12-01T09:00:00.000Z"),
+              recurrenceRule: "weekly",
+              metadata: null,
+            },
+          ])
+          .mockResolvedValueOnce([
+            { id: "hab-1", title: "Meditate", metadata: null, habitLogs: [] },
+          ]),
+        update: vi.fn(async () => ({})),
+      },
+    };
+
+    const result = await runScheduler(prismaMock as never, new Date("2026-12-10T12:00:00.000Z"));
+    expect(result.summary).toMatchObject({
+      fundsRolledOver: 0,
+      tasksUpdated: 1,
+      habitsEvaluated: 1,
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("runScheduler anchors 7-day habit window and consistency in the supplied timezone", async () => {
     // 2026-12-10T18:00:00Z is 2026-12-11 01:00 in Asia/Ho_Chi_Minh (day 2026-12-11),
     // and 2026-12-10 10:00 in America/Los_Angeles (day 2026-12-10).
@@ -103,6 +138,7 @@ describe("scheduler service", () => {
 
     const vnUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const vnPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()
@@ -138,6 +174,7 @@ describe("scheduler service", () => {
 
     const laUpdates: Array<{ where: { id: string }; data: Record<string, unknown> }> = [];
     const laPrisma = {
+      financeBudget: { findMany: vi.fn().mockResolvedValue([]) },
       item: {
         findMany: vi
           .fn()

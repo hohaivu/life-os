@@ -208,6 +208,8 @@ describe("GET /api/export", () => {
         category: 'Food, "Out"\nDining',
         limitAmount: decimalLike("5000000.50"),
         currency: "VND",
+        envelopeType: "seasonal",
+        carryoverAmount: decimalLike("-12.30"),
       },
     ]);
 
@@ -224,9 +226,10 @@ describe("GET /api/export", () => {
       orderBy: [{ month: "desc" }, { category: "asc" }],
     });
     expect(await res.text()).toBe(
-      ["Month,Category,Limit,Currency", '2026-06,"Food, ""Out""\nDining",5000000.50,VND'].join(
-        "\n",
-      ),
+      [
+        "Month,Category,Limit,Currency,Envelope Type,Carryover",
+        '2026-06,"Food, ""Out""\nDining",5000000.50,VND,seasonal,-12.30',
+      ].join("\n"),
     );
   });
 

@@ -49,8 +49,6 @@ export interface FocusTimerState {
   running: boolean;
   selectedItemId: string;
   selectedItemType: "task" | "habit" | "";
-  completedSessions: number;
-  todayMinutes: number;
   soundEnabled: boolean;
   hydrated: boolean;
 }
@@ -139,8 +137,6 @@ export const useLifeOS = create<LifeOSState>((set) => ({
     running: false,
     selectedItemId: "",
     selectedItemType: "",
-    completedSessions: 0,
-    todayMinutes: 0,
     soundEnabled: true,
     hydrated: false,
   },

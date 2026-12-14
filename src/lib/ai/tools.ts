@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { normalizeFinanceCategory } from "@/lib/finance-commitments";
+import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -17,6 +17,7 @@ import type { PendingActionPayload } from "@/types/life-os";
 import {
   CANONICAL_DOMAIN_ENUM,
   COMMITMENT_ENUM,
+  ENVELOPE_TYPES,
   FINANCE_CURRENCY_ENUM,
   isCommittedState,
   normalizeObligationFields,
@@ -159,20 +160,13 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         let totalIncome = 0;
         let totalExpense = 0;
         let totalSaving = 0;
-        const expenseByCategoryMap = new Map<string, number>();
+        const expenseByCategoryMap = sumExpenseByCategory(monthTransactions);
 
         for (const tx of monthTransactions) {
           const amt = Number(tx.amount);
           if (tx.kind === "income") totalIncome += amt;
           else if (tx.kind === "saving") totalSaving += amt;
-          else if (tx.kind === "expense") {
-            totalExpense += amt;
-            const categoryKey = normalizeFinanceCategory(tx.category);
-            expenseByCategoryMap.set(
-              categoryKey,
-              (expenseByCategoryMap.get(categoryKey) ?? 0) + amt,
-            );
-          }
+          else if (tx.kind === "expense") totalExpense += amt;
         }
 
         return {
@@ -239,16 +233,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             totalExpense,
             totalSaving,
             expenseByCategory: Object.fromEntries(expenseByCategoryMap),
-            budgets: monthBudgets.map((b) => {
-              const spent = expenseByCategoryMap.get(normalizeFinanceCategory(b.category)) ?? 0;
-              return {
-                category: b.category,
-                limitAmount: Number(b.limitAmount),
-                spent,
-                remaining: Number(b.limitAmount) - spent,
-                currency: b.currency,
-              };
-            }),
+            budgets: monthBudgets.map((b) => ({
+              category: b.category,
+              envelopeType: b.envelopeType,
+              ...budgetBalance(b, expenseByCategoryMap),
+              currency: b.currency,
+            })),
           },
           memories: memories.map((m) => ({
             category: m.category,
@@ -640,6 +630,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         category: z.string().min(1).max(80),
         limitAmount: z.number().nonnegative(),
         currency: FINANCE_CURRENCY_ENUM.optional(),
+        envelopeType: z.enum(ENVELOPE_TYPES).optional(),
       }),
       execute: async (args) =>
         recordProposal("budget_update", args.summary, {
@@ -647,6 +638,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           category: args.category,
           limitAmount: args.limitAmount,
           currency: args.currency ?? defaultCurrency,
+          envelopeType: args.envelopeType,
         }),
     }),
   };

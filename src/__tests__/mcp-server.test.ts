@@ -792,7 +792,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
       mockDb.financeBudget.findMany.mockImplementation(
         async ({ where }: { where?: { month?: string } } = {}) =>
-          budgets.filter((b) => (where?.month !== undefined ? b.month === where.month : true)),
+          budgets
+            .filter((b) => (where?.month !== undefined ? b.month === where.month : true))
+            // DB column defaults for rows created before funds existed
+            .map((b) => ({ envelopeType: "category", carryoverAmount: 0, ...b })),
       );
       mockDb.financeBudget.findFirst.mockImplementation(
         async ({
@@ -2441,7 +2444,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(loggedPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "Food",
+        envelopeType: "category",
         limitAmount: 1_000_000,
+        carryoverAmount: 0,
+        available: 1_000_000,
         spentThisMonth: 350_000,
         remaining: 650_000,
         currency: "VND",
@@ -2472,7 +2478,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         expect(todayPayload.financeSummary.budgets).toEqual([
           {
             category: "Food",
+            envelopeType: "category",
             limitAmount: 1_000_000,
+            carryoverAmount: 0,
+            available: 1_000_000,
             spent: 400_000,
             remaining: 600_000,
             currency: "VND",
@@ -2628,7 +2637,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(paddedPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "  Food  ",
+        envelopeType: "category",
         limitAmount: 1_000_000,
+        carryoverAmount: 0,
+        available: 1_000_000,
         spentThisMonth: 350_000,
         remaining: 650_000,
         currency: "VND",
@@ -2647,7 +2659,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(underscorePayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "  A_B  ",
+        envelopeType: "category",
         limitAmount: 500_000,
+        carryoverAmount: 0,
+        available: 500_000,
         spentThisMonth: 125_000,
         remaining: 375_000,
         currency: "VND",
@@ -2664,7 +2679,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       expect(percentPayload.budgetSummary).toEqual({
         month: "2026-12",
         category: "100%",
+        envelopeType: "category",
         limitAmount: 400_000,
+        carryoverAmount: 0,
+        available: 400_000,
         spentThisMonth: 80_000,
         remaining: 320_000,
         currency: "VND",
@@ -2725,14 +2743,20 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         expect(todayPayload.financeSummary.budgets).toEqual([
           {
             category: "Constructor",
+            envelopeType: "category",
             limitAmount: 500_000,
+            carryoverAmount: 0,
+            available: 500_000,
             spent: 150_000,
             remaining: 350_000,
             currency: "VND",
           },
           {
             category: "toString",
+            envelopeType: "category",
             limitAmount: 200_000,
+            carryoverAmount: 0,
+            available: 200_000,
             spent: 0,
             remaining: 200_000,
             currency: "VND",

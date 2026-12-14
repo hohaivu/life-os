@@ -38,6 +38,8 @@ const DATE_FIELDS = new Set([
   "sentAt",
   "expiresAt",
   "resolvedAt",
+  "startedAt",
+  "endedAt",
 ]);
 
 const DECIMAL_FIELDS = new Set(["balance", "limitAmount", "amount"]);
@@ -68,6 +70,7 @@ const MODELS_WITH_CREATED_AT = new Set<ModelName>([
   "userMemory",
   "pendingAction",
   "agentMessage",
+  "checkIn",
 ]);
 
 const MODEL_DEFAULTS: Partial<Record<ModelName, Row>> = {

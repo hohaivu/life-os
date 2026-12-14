@@ -12,6 +12,8 @@ import type {
   AgentMessageItem,
   AgentToolCall,
   ApiTokenSummary,
+  CheckInDTO,
+  FocusTodayDTO,
   CalendarResponse,
   CleanSlateApplyPayload,
   CleanSlateApplyResponse,
@@ -104,6 +106,8 @@ export const qk = {
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
   nextTask: ["next-task"] as const,
+  checkInToday: ["check-in", "today"] as const,
+  focusToday: ["focus", "today"] as const,
   cleanSlate: ["clean-slate"] as const,
   preferences: ["preferences"] as const,
 };
@@ -358,9 +362,16 @@ export function useSearch(q: string) {
   });
 }
 
-// ── Habit logs & timezone day helpers ──
-export function invalidateHabitDayQueries(qc: QueryClient): void {
-  invalidateKeys(qc, [["habitLogs"], ["items"], ["item"], qk.stats]);
+// ── Day-scoped queries & timezone day helpers ──
+export function invalidateDayQueries(qc: QueryClient): void {
+  invalidateKeys(qc, [
+    ["habitLogs"],
+    ["items"],
+    ["item"],
+    qk.stats,
+    qk.checkInToday,
+    qk.focusToday,
+  ]);
 }
 
 export function applyHydratedPreferences(
@@ -376,7 +387,7 @@ export function applyHydratedPreferences(
   if (timezoneChanged) {
     state.setTimezone(nextTimezone);
     if (qc) {
-      invalidateHabitDayQueries(qc);
+      invalidateDayQueries(qc);
     }
   }
   return timezoneChanged;
@@ -786,6 +797,44 @@ export function useDismissCleanSlate() {
     () => jmutate<CleanSlateDismissResponse>("/api/clean-slate", "POST", { action: "dismiss" }),
     [qk.cleanSlate],
   );
+}
+
+// ── Check-In ──
+export function useTodayCheckIn() {
+  return useQuery({
+    queryKey: qk.checkInToday,
+    queryFn: () => jfetch<{ checkIn: CheckInDTO | null }>("/api/check-ins"),
+  });
+}
+
+export function useRecordCheckIn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { energy: number; valence: number | null }) =>
+      jmutate<{ checkIn: CheckInDTO }>("/api/check-ins", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.checkInToday, data);
+    },
+  });
+}
+
+// ── Focus Sessions ──
+export function useFocusToday() {
+  return useQuery({
+    queryKey: qk.focusToday,
+    queryFn: () => jfetch<FocusTodayDTO>("/api/focus-sessions"),
+  });
+}
+
+export function useRecordFocusSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { itemId: string | null; durationMinutes: number }) =>
+      jmutate<FocusTodayDTO>("/api/focus-sessions", "POST", body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.focusToday, data);
+    },
+  });
 }
 
 // ── Preferences ──

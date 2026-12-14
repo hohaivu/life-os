@@ -37,6 +37,8 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       userMemory: makeModel(),
       pendingAction: makeModel(),
       agentMessage: makeModel(),
+      checkIn: makeModel(),
+      focusSession: makeModel(),
       user: makeModel(),
       setting: makeModel(),
       apiToken: makeModel(),
@@ -112,7 +114,7 @@ describe("/api/backup v2", () => {
     expect(mockDb.$transaction).not.toHaveBeenCalled();
   });
 
-  it("GET exports version 2 with all 16 user-data models and never queries or exposes excluded tables", async () => {
+  it("GET exports version 2 with all 18 user-data models and never queries or exposes excluded tables", async () => {
     const { GET } = getBackupHandlers();
     seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
 
@@ -143,6 +145,8 @@ describe("/api/backup v2", () => {
       "userMemories",
       "pendingActions",
       "agentMessages",
+      "checkIns",
+      "focusSessions",
     ]) {
       expect(Array.isArray(body[key])).toBe(true);
     }
@@ -196,7 +200,14 @@ describe("/api/backup v2", () => {
       data: [expect.objectContaining({ id: "acc-1", balance: "15250000.5", currency: "VND" })],
     });
     expect(firstRun.financeBudget).toEqual({
-      data: [expect.objectContaining({ id: "bud-1", limitAmount: "2000000" })],
+      data: [
+        expect.objectContaining({
+          id: "bud-1",
+          limitAmount: "2000000",
+          envelopeType: "seasonal",
+          carryoverAmount: "-150000.5",
+        }),
+      ],
     });
     expect(firstRun.financeTransaction).toEqual({
       data: [
@@ -247,6 +258,19 @@ describe("/api/backup v2", () => {
         }),
         expect.objectContaining({ id: "msg-2", toolCalls: Prisma.DbNull }),
       ],
+    });
+    expect(firstRun.checkIn).toEqual({
+      data: makeFullDatabaseSnapshot().checkIn.map((row) => ({
+        ...row,
+        createdAt: (row.createdAt as Date).toISOString(),
+      })),
+    });
+    expect(firstRun.focusSession).toEqual({
+      data: makeFullDatabaseSnapshot().focusSession.map((row) => ({
+        ...row,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: row.endedAt?.toISOString() ?? null,
+      })),
     });
 
     for (const excluded of EXCLUDED_MODELS) {

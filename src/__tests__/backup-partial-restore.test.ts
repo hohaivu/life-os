@@ -96,7 +96,59 @@ describe("/api/backup v2 partial restore & compatibility", () => {
     expect(snap.userMemory).toHaveLength(1);
     expect(snap.pendingAction).toHaveLength(2);
     expect(snap.agentMessage).toHaveLength(2);
+    expect(snap.checkIn).toHaveLength(2);
+    expect(snap.focusSession).toHaveLength(2);
     expect(snap.setting).toEqual([{ id: "ai_api_key", value: "encrypted-secret" }]);
+  });
+
+  it("replaces CheckIn rows when a v2 file has checkIns and leaves them untouched when absent", async () => {
+    const POST = getPostHandler();
+    const base = makeFullDatabaseSnapshot();
+    db.seed({ checkIn: base.checkIn });
+
+    const untouched = await POST({ request: makePostRequest({ version: 2, userMemories: [] }) });
+    expect(untouched.status).toBe(200);
+    expect(db.snapshot().checkIn).toEqual(base.checkIn);
+
+    const replaced = await POST({
+      request: makePostRequest({
+        version: 2,
+        checkIns: [{ id: "checkin-9", energy: 1, valence: 2, createdAt: t0.toISOString() }],
+      }),
+    });
+    expect(replaced.status).toBe(200);
+    expect(db.snapshot().checkIn).toEqual([
+      { id: "checkin-9", energy: 1, valence: 2, createdAt: t0 },
+    ]);
+  });
+
+  it("replaces FocusSession rows when a v2 file has focusSessions and leaves them untouched when absent", async () => {
+    const POST = getPostHandler();
+    const base = makeFullDatabaseSnapshot();
+    db.seed({ focusSession: base.focusSession });
+
+    const untouched = await POST({ request: makePostRequest({ version: 2, userMemories: [] }) });
+    expect(untouched.status).toBe(200);
+    expect(db.snapshot().focusSession).toEqual(base.focusSession);
+
+    const replaced = await POST({
+      request: makePostRequest({
+        version: 2,
+        focusSessions: [
+          {
+            id: "focus-9",
+            itemId: null,
+            durationMinutes: 30,
+            startedAt: t0.toISOString(),
+            endedAt: null,
+          },
+        ],
+      }),
+    });
+    expect(replaced.status).toBe(200);
+    expect(db.snapshot().focusSession).toEqual([
+      { id: "focus-9", itemId: null, durationMinutes: 30, startedAt: t0, endedAt: null },
+    ]);
   });
 
   it("partial v2 financeAccounts restore without financeTransactions preserves transaction accountId FK, updates retained accounts, inserts new ones, and deletes unreferenced accounts", async () => {

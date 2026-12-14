@@ -3,6 +3,7 @@ import { parseDateOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { LEGACY_DOMAIN_REMAP, type DomainKey } from "@/lib/constants";
 import { updateSlackProposalMessage } from "@/lib/slack/client";
+import { isEnvelopeType } from "@/lib/validators";
 import type {
   PendingActionPayload,
   PendingActionPayloadEntry,
@@ -307,22 +308,24 @@ async function executeActionPayload(
         const category = String(b.category || "").trim();
         const limitAmount = Number(b.limitAmount);
         const currency = b.currency === "USD" ? "USD" : "VND";
+        const envelopeType = b.envelopeType;
 
         if (
           !/^\d{4}-\d{2}$/.test(month) ||
           !category ||
           !Number.isFinite(limitAmount) ||
-          limitAmount < 0
+          limitAmount < 0 ||
+          (envelopeType !== undefined && !isEnvelopeType(envelopeType))
         ) {
           throw new Error(
-            "budget_update requires valid month (YYYY-MM), category, and non-negative limitAmount",
+            "budget_update requires valid month (YYYY-MM), category, non-negative limitAmount, and a known envelopeType",
           );
         }
 
         const upserted = await tx.financeBudget.upsert({
           where: { month_category: { month, category } },
-          update: { limitAmount, currency },
-          create: { month, category, limitAmount, currency },
+          update: { limitAmount, currency, envelopeType },
+          create: { month, category, limitAmount, currency, envelopeType },
         });
         budgets.push(upserted);
       }

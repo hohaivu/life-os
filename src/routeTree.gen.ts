@@ -16,9 +16,11 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ApiIndexRouteImport } from './routes/api/index'
 import { Route as ApiBackupRouteImport } from './routes/api/backup'
 import { Route as ApiCalendarRouteImport } from './routes/api/calendar'
+import { Route as ApiCheckInsRouteImport } from './routes/api/check-ins'
 import { Route as ApiCleanSlateRouteImport } from './routes/api/clean-slate'
 import { Route as ApiDomainsRouteImport } from './routes/api/domains'
 import { Route as ApiExportRouteImport } from './routes/api/export'
+import { Route as ApiFocusSessionsRouteImport } from './routes/api/focus-sessions'
 import { Route as ApiGraphRouteImport } from './routes/api/graph'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiInboxRouteImport } from './routes/api/inbox'
@@ -112,6 +114,11 @@ const ApiCalendarRoute = ApiCalendarRouteImport.update({
   path: '/api/calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCheckInsRoute = ApiCheckInsRouteImport.update({
+  id: '/api/check-ins',
+  path: '/api/check-ins',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCleanSlateRoute = ApiCleanSlateRouteImport.update({
   id: '/api/clean-slate',
   path: '/api/clean-slate',
@@ -125,6 +132,11 @@ const ApiDomainsRoute = ApiDomainsRouteImport.update({
 const ApiExportRoute = ApiExportRouteImport.update({
   id: '/api/export',
   path: '/api/export',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFocusSessionsRoute = ApiFocusSessionsRouteImport.update({
+  id: '/api/focus-sessions',
+  path: '/api/focus-sessions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiGraphRoute = ApiGraphRouteImport.update({
@@ -428,9 +440,11 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/check-ins': typeof ApiCheckInsRoute
   '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
+  '/api/focus-sessions': typeof ApiFocusSessionsRoute
   '/api/graph': typeof ApiGraphRoute
   '/api/health': typeof ApiHealthRoute
   '/api/inbox': typeof ApiInboxRoute
@@ -497,9 +511,11 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/check-ins': typeof ApiCheckInsRoute
   '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
+  '/api/focus-sessions': typeof ApiFocusSessionsRoute
   '/api/graph': typeof ApiGraphRoute
   '/api/health': typeof ApiHealthRoute
   '/api/inbox': typeof ApiInboxRoute
@@ -567,9 +583,11 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/backup': typeof ApiBackupRoute
   '/api/calendar': typeof ApiCalendarRoute
+  '/api/check-ins': typeof ApiCheckInsRoute
   '/api/clean-slate': typeof ApiCleanSlateRoute
   '/api/domains': typeof ApiDomainsRoute
   '/api/export': typeof ApiExportRoute
+  '/api/focus-sessions': typeof ApiFocusSessionsRoute
   '/api/graph': typeof ApiGraphRoute
   '/api/health': typeof ApiHealthRoute
   '/api/inbox': typeof ApiInboxRoute
@@ -638,9 +656,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/check-ins'
     | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
+    | '/api/focus-sessions'
     | '/api/graph'
     | '/api/health'
     | '/api/inbox'
@@ -707,9 +727,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/check-ins'
     | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
+    | '/api/focus-sessions'
     | '/api/graph'
     | '/api/health'
     | '/api/inbox'
@@ -776,9 +798,11 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/api/backup'
     | '/api/calendar'
+    | '/api/check-ins'
     | '/api/clean-slate'
     | '/api/domains'
     | '/api/export'
+    | '/api/focus-sessions'
     | '/api/graph'
     | '/api/health'
     | '/api/inbox'
@@ -846,9 +870,11 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiBackupRoute: typeof ApiBackupRoute
   ApiCalendarRoute: typeof ApiCalendarRoute
+  ApiCheckInsRoute: typeof ApiCheckInsRoute
   ApiCleanSlateRoute: typeof ApiCleanSlateRoute
   ApiDomainsRoute: typeof ApiDomainsRoute
   ApiExportRoute: typeof ApiExportRoute
+  ApiFocusSessionsRoute: typeof ApiFocusSessionsRoute
   ApiGraphRoute: typeof ApiGraphRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiInboxRoute: typeof ApiInboxRoute
@@ -960,6 +986,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiCalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/check-ins': {
+      id: '/api/check-ins'
+      path: '/api/check-ins'
+      fullPath: '/api/check-ins'
+      preLoaderRoute: typeof ApiCheckInsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/clean-slate': {
       id: '/api/clean-slate'
       path: '/api/clean-slate'
@@ -979,6 +1012,13 @@ declare module '@tanstack/react-router' {
       path: '/api/export'
       fullPath: '/api/export'
       preLoaderRoute: typeof ApiExportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/focus-sessions': {
+      id: '/api/focus-sessions'
+      path: '/api/focus-sessions'
+      fullPath: '/api/focus-sessions'
+      preLoaderRoute: typeof ApiFocusSessionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/graph': {
@@ -1390,9 +1430,11 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiBackupRoute: ApiBackupRoute,
   ApiCalendarRoute: ApiCalendarRoute,
+  ApiCheckInsRoute: ApiCheckInsRoute,
   ApiCleanSlateRoute: ApiCleanSlateRoute,
   ApiDomainsRoute: ApiDomainsRoute,
   ApiExportRoute: ApiExportRoute,
+  ApiFocusSessionsRoute: ApiFocusSessionsRoute,
   ApiGraphRoute: ApiGraphRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiInboxRoute: ApiInboxRoute,

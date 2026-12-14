@@ -4,10 +4,11 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import {
   MAX_FINANCE_DECIMAL_AMOUNT,
+  budgetBalance,
+  sumExpenseByCategory,
   hasLedgerDecimalPrecision,
   normalizeFinanceCategory,
   parseStrictIsoDate,
-  roundCurrency,
 } from "@/lib/finance-commitments";
 import { findSafeToSpendAnchor, resolveBillSplitRepayment } from "@/lib/finance-safe-to-spend";
 import {
@@ -114,7 +115,7 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
               kind: "expense",
               occurredAt: { gte: monthStart, lt: monthEnd },
             },
-            select: { amount: true, category: true },
+            select: { kind: true, amount: true, category: true },
           }),
         ]);
 
@@ -122,16 +123,8 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           monthBudgets.find((b) => b.category === category) ??
           monthBudgets.find((b) => normalizeFinanceCategory(b.category) === normalizedCategory) ??
           null;
-        const spentThisMonth = roundCurrency(
-          monthExpenses.reduce(
-            (sum, row) =>
-              normalizeFinanceCategory(row.category) === normalizedCategory
-                ? sum + Number(row.amount)
-                : sum,
-            0,
-          ),
-        );
-        const budgetLimit = budget ? Number(budget.limitAmount) : null;
+        const spentByCategory = sumExpenseByCategory(monthExpenses);
+        const balance = budget ? budgetBalance(budget, spentByCategory) : null;
 
         return {
           logged: true,
@@ -139,9 +132,12 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           budgetSummary: {
             month: monthKey,
             category: budget ? budget.category : category,
-            limitAmount: budgetLimit,
-            spentThisMonth,
-            remaining: budgetLimit !== null ? roundCurrency(budgetLimit - spentThisMonth) : null,
+            envelopeType: budget ? budget.envelopeType : null,
+            limitAmount: balance?.limitAmount ?? null,
+            carryoverAmount: balance?.carryoverAmount ?? null,
+            available: balance?.available ?? null,
+            spentThisMonth: spentByCategory.get(normalizedCategory) ?? 0,
+            remaining: balance?.remaining ?? null,
             currency: budget ? budget.currency : currency,
           },
         };

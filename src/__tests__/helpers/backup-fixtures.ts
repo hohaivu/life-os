@@ -22,6 +22,8 @@ export const BACKED_UP_MODELS = [
   "userMemory",
   "pendingAction",
   "agentMessage",
+  "checkIn",
+  "focusSession",
 ] as const;
 
 export const EXCLUDED_MODELS = [
@@ -202,6 +204,8 @@ export function makeFullDatabaseSnapshot() {
         category: "Utilities",
         limitAmount: new Prisma.Decimal("2000000.00"),
         currency: "VND",
+        envelopeType: "seasonal",
+        carryoverAmount: new Prisma.Decimal("-150000.50"),
         createdAt: t0,
         updatedAt: t1,
       },
@@ -283,6 +287,28 @@ export function makeFullDatabaseSnapshot() {
         content: "Thanks!",
         toolCalls: null,
         createdAt: t2,
+      },
+    ],
+    checkIn: [
+      { id: "checkin-1", energy: 2, valence: null, createdAt: t1 },
+      { id: "checkin-2", energy: 3, valence: -2, createdAt: t2 },
+    ],
+    focusSession: [
+      {
+        id: "focus-1",
+        itemId: "item-1",
+        durationMinutes: 25,
+        startedAt: t1,
+        endedAt: t2,
+        parkNote: null,
+      },
+      {
+        id: "focus-2",
+        itemId: null,
+        durationMinutes: 50,
+        startedAt: t0,
+        endedAt: null,
+        parkNote: "write tests",
       },
     ],
   };

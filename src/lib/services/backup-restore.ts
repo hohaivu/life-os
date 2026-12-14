@@ -26,6 +26,8 @@ export const EXTENDED_DATA_DELETE_ORDER = [
   "userMemory",
   "pendingAction",
   "agentMessage",
+  "checkIn",
+  "focusSession",
 ] as const;
 
 type DeletableModel =
@@ -439,6 +441,8 @@ async function restoreV2Backup(
   if (body.userMemories !== undefined) await tx.userMemory.deleteMany();
   if (body.pendingActions !== undefined) await tx.pendingAction.deleteMany();
   if (body.agentMessages !== undefined) await tx.agentMessage.deleteMany();
+  if (body.checkIns !== undefined) await tx.checkIn.deleteMany();
+  if (body.focusSessions !== undefined) await tx.focusSession.deleteMany();
 
   if (body.habitLogs !== undefined) await tx.habitLog.deleteMany();
   if (body.reminders !== undefined) await tx.reminder.deleteMany();
@@ -538,6 +542,8 @@ async function restoreV2Backup(
       })),
     }),
   );
+  await createIfNonEmpty(body.checkIns, (data) => tx.checkIn.createMany({ data }));
+  await createIfNonEmpty(body.focusSessions, (data) => tx.focusSession.createMany({ data }));
 }
 
 function isV1Backup(body: BackupPayloadInput): body is BackupV1PayloadInput {

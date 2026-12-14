@@ -11,7 +11,7 @@ The data domain moves owner data in and out of the database. It covers three fea
 - **Absent section**: a backup file that does not have the section key.
 - **Empty section**: a section whose value is an empty array `[]`.
 - **Version 1 file**: a backup file with `version: 1`. It holds seven sections. Earlier app versions wrote these files.
-- **Version 2 file**: a backup file with `version` 2 or higher. The current export writes sixteen sections.
+- **Version 2 file**: a backup file with `version` 2 or higher. The current export writes eighteen sections.
 - **Setting table**: a table that stores app settings. It holds the encrypted AI API key.
 - **Cascade**: a database rule that deletes child rows when their parent row is deleted.
 
@@ -31,7 +31,7 @@ The backup file is the complete copy of the owner data. CSV export does not repl
 
 - `GET /api/backup` accepts a session or an API token. It returns 401 without either. Auth rules are in `docs/specs/auth.md`.
 - The file has `version: 2` and `exportedAt`, an ISO time string.
-- The file has sixteen sections. Each section maps to one table.
+- The file has eighteen sections. Each section maps to one table.
 - Each row is a raw Prisma row with its `id`. Composite-key rows keep their key fields.
 - Decimal values are strings. Json values are stored as JSON.
 - Reason for raw rows: not stated in the code.
@@ -54,6 +54,8 @@ The backup file is the complete copy of the owner data. CSV export does not repl
 | `userMemories`        | `UserMemory`         |
 | `pendingActions`      | `PendingAction`      |
 | `agentMessages`       | `AgentMessage`       |
+| `checkIns`            | `CheckIn`            |
+| `focusSessions`       | `FocusSession`       |
 
 ### Excluded tables
 
@@ -99,6 +101,8 @@ The restore gives each table one mode. The mode depends on which sections the fi
 | `userMemories`        | `UserMemory`         | Replace when present. Untouched when absent.                                                                                                              |
 | `pendingActions`      | `PendingAction`      | Replace when present. Untouched when absent.                                                                                                              |
 | `agentMessages`       | `AgentMessage`       | Replace when present. Untouched when absent.                                                                                                              |
+| `checkIns`            | `CheckIn`            | Replace when present. Untouched when absent.                                                                                                              |
+| `focusSessions`       | `FocusSession`       | Replace when present. Untouched when absent.                                                                                                              |
 | `tagOnItems`          | `TagOnItem`          | Replace when present. Untouched when absent.                                                                                                              |
 | `tags`                | `Tag`                | Replace when `tagOnItems` is also present. Sync when it is not. Untouched when absent.                                                                    |
 | `reviewItems`         | `ReviewItem`         | Replace when present. Untouched when absent.                                                                                                              |
@@ -116,9 +120,9 @@ The restore gives each table one mode. The mode depends on which sections the fi
 #### Order of writes
 
 1. The server reads the Sync tables and checks each planned removal. It writes nothing in this step.
-2. The server deletes the rows of each Replace table. Child tables come first, in this order: `FinanceTransaction`, `FinanceAccount`, `FinanceBudget`, `UserMemory`, `PendingAction`, `AgentMessage`, `HabitLog`, `Reminder`, `ReviewItem`, `Review`, `Link`, `TagOnItem`, `Tag`, `Item`, `Project` and `Domain`.
+2. The server deletes the rows of each Replace table. Child tables come first, in this order: `FinanceTransaction`, `FinanceAccount`, `FinanceBudget`, `UserMemory`, `PendingAction`, `AgentMessage`, `CheckIn`, `FocusSession`, `HabitLog`, `Reminder`, `ReviewItem`, `Review`, `Link`, `TagOnItem`, `Tag`, `Item`, `Project` and `Domain`.
 3. The server deletes the unreferenced removed rows of each Sync table. The order is `Item`, `Project`, `Domain`, `Tag`, `Review` and `FinanceAccount`.
-4. The server updates the kept rows of each Sync table and creates the other rows. Parent tables come first: `Domain`, `Tag`, `Project`, `Item`, `Link`, `Review`, `HabitLog`, `Reminder`, `TagOnItem`, `ReviewItem`, `FinanceAccount`, `FinanceTransaction`, `FinanceBudget`, `UserMemory`, `PendingAction` and `AgentMessage`.
+4. The server updates the kept rows of each Sync table and creates the other rows. Parent tables come first: `Domain`, `Tag`, `Project`, `Item`, `Link`, `Review`, `HabitLog`, `Reminder`, `TagOnItem`, `ReviewItem`, `FinanceAccount`, `FinanceTransaction`, `FinanceBudget`, `UserMemory`, `PendingAction`, `AgentMessage`, `CheckIn` and `FocusSession`.
 5. The server calls `createMany` only for a section with at least one row. An empty section writes nothing.
 
 #### Conflicts (409)
@@ -137,8 +141,9 @@ A removed row returns 409 when a row that the restore keeps still references it.
 
 #### Field rules
 
-- Each row needs the timestamp fields of its table. The schema requires `createdAt` for `Domain`, `Tag`, `Link`, `HabitLog`, `Reminder` and `AgentMessage`. It requires `createdAt` and `updatedAt` for `Project`, `Item`, `Review`, `FinanceAccount`, `FinanceBudget`, `FinanceTransaction`, `UserMemory` and `PendingAction`.
+- Each row needs the timestamp fields of its table. The schema requires `createdAt` for `Domain`, `Tag`, `Link`, `HabitLog`, `Reminder`, `AgentMessage` and `CheckIn`. It requires `createdAt` and `updatedAt` for `Project`, `Item`, `Review`, `FinanceAccount`, `FinanceBudget`, `FinanceTransaction`, `UserMemory` and `PendingAction`.
 - Effect of the timestamp rule: the restore writes the file values, so two restores of one file write the same rows.
+- A `FocusSession` row needs `startedAt` and an `endedAt` key. The `endedAt` value may be `null`. The table has no `createdAt`.
 - Decimal fields accept a string or a number. The fields are `balance`, `limitAmount` and `amount`.
 - `category` and `key` in `UserMemory` accept an empty string. The restore keeps the value as it is.
 - Reason for empty strings: the memory tool can store an empty string, and `GET` returns that row.
@@ -153,7 +158,7 @@ The restore uses the version 1 path only when `version` is 1. A version 1 file h
 2. The server creates the rows of each non-empty section. The order is `domains`, `tags`, `projects`, `items`, `links`, `reviews` and `habitLogs`.
 
 - An absent version 1 section still empties its table. Step 1 runs for every table.
-- A version 1 file never changes `FinanceAccount`, `FinanceBudget`, `FinanceTransaction`, `UserMemory`, `PendingAction` or `AgentMessage` rows.
+- A version 1 file never changes `FinanceAccount`, `FinanceBudget`, `FinanceTransaction`, `UserMemory`, `PendingAction`, `AgentMessage`, `CheckIn` or `FocusSession` rows.
 - Reason for the version 1 path: the code comment states that it keeps v1 compatibility.
 - Reason for emptying `Reminder`, `TagOnItem` and `ReviewItem`: the version 1 file holds no rows for these tables.
 
@@ -163,7 +168,7 @@ The restore uses the version 1 path only when `version` is 1. A version 1 file h
 
 1. The server checks the session or API token. It returns 401 without either.
 2. When `NODE_ENV` is `production`, the server returns 403 `Database reset is disabled in production`. It deletes nothing. Reason: not stated in the code.
-3. Otherwise, the server deletes all rows of 17 tables in one transaction, in this order: `HabitLog`, `Reminder`, `ReviewItem`, `Review`, `Link`, `TagOnItem`, `Tag`, `Item`, `Project`, `Domain`, `FinanceTransaction`, `FinanceAccount`, `FinanceBudget`, `UserMemory`, `PendingAction`, `AgentMessage` and `Setting`.
+3. Otherwise, the server deletes all rows of 19 tables in one transaction, in this order: `HabitLog`, `Reminder`, `ReviewItem`, `Review`, `Link`, `TagOnItem`, `Tag`, `Item`, `Project`, `Domain`, `FinanceTransaction`, `FinanceAccount`, `FinanceBudget`, `UserMemory`, `PendingAction`, `AgentMessage`, `CheckIn`, `FocusSession` and `Setting`.
 4. Child tables come before parent tables. `FinanceTransaction` comes before `FinanceAccount`.
 5. If any delete fails, the transaction undoes every delete. The server returns 500 `Reset failed: …`.
 
@@ -228,4 +233,4 @@ The Settings page shows a "Reset database" button. Its confirmation dialog warns
 
 ## Related decisions
 
-- None yet.
+- `docs/decisions/2026-12-14-check-in-table-legacy-review-rows-kept.md`: the check-in has its own table, and old Review rows stay in place.

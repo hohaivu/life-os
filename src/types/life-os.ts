@@ -17,6 +17,7 @@ import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type {
   CommitmentState,
+  EnvelopeType,
   FinanceAccountType,
   FinanceTransactionKind,
   PendingActionPayload,
@@ -448,14 +449,22 @@ export interface FinanceAccountDTO extends Omit<Serialized<FinanceAccount>, "bal
   balance: number;
 }
 
-export interface FinanceBudgetDTO extends Omit<Serialized<FinanceBudget>, "limitAmount"> {
+export interface FinanceBudgetDTO extends Omit<
+  Serialized<FinanceBudget>,
+  "limitAmount" | "carryoverAmount"
+> {
   limitAmount: number;
+  carryoverAmount: number;
 }
 
 export interface FinanceBudgetItem {
   id: string;
   category: string;
+  envelopeType: string;
   limitAmount: number;
+  carryoverAmount: number;
+  /** limitAmount + carryoverAmount */
+  available: number;
   spent: number;
   remaining: number;
   percent: number;
@@ -766,6 +775,7 @@ export interface UpsertFinanceBudgetPayload {
   category: string;
   limitAmount: number;
   currency?: CurrencyCode;
+  envelopeType?: EnvelopeType;
 }
 
 export interface CreateFinanceAccountPayload {
@@ -793,6 +803,22 @@ export interface NextTaskResponse {
   main: NextTaskItemDTO | null;
   light: NextTaskItemDTO | null;
   intensity: TaskIntensity;
+}
+
+// ── Check-In DTO ────────────────────────────────────────────────────────────
+
+export interface CheckInDTO {
+  id: string;
+  energy: number;
+  valence: number | null;
+  createdAt: string;
+}
+
+// ── Focus DTO ───────────────────────────────────────────────────────────────
+
+export interface FocusTodayDTO {
+  sessions: number;
+  minutes: number;
 }
 
 export interface CleanSlateItemDTO {

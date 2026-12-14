@@ -61,6 +61,9 @@ const { mockDb, mockRequireAuth, mockIsSlackConfigured, mockPostSlackMessage } =
     financeTransaction: {
       aggregate: vi.fn(),
     },
+    financeBudget: {
+      findMany: vi.fn(async () => []),
+    },
     pendingAction: {
       findMany: vi.fn(),
     },
