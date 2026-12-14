@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import type { ApiTokenScope } from "@/lib/validators";
 
 // ─── TOTP (Time-based One-Time Password) ──────────────────────────────────
 // RFC 6238 TOTP implementation — generates 6-digit codes from a shared secret
@@ -132,6 +133,7 @@ export interface AuthContext {
   tokenId?: string;
   twoFactorVerified: boolean;
   via: "session" | "api-token";
+  scope: ApiTokenScope;
 }
 
 export function buildSessionCookie(token: string, maxAgeSeconds: number = 604800): string {
@@ -192,7 +194,7 @@ export async function getUserFromRequest(req: Request): Promise<SessionData | nu
 
 export async function requireAuth(
   req: Request,
-  opts?: { allowApiToken?: boolean; allowPending2FA?: boolean },
+  opts?: { allowApiToken?: boolean; allowPending2FA?: boolean; scopeEnforcedByHandler?: boolean },
 ): Promise<AuthContext | null> {
   const session = await getUserFromRequest(req);
   if (session && (session.twoFactorVerified === true || opts?.allowPending2FA === true)) {
@@ -201,6 +203,7 @@ export async function requireAuth(
       email: session.email,
       twoFactorVerified: session.twoFactorVerified,
       via: "session",
+      scope: "full",
     };
   }
 
@@ -215,6 +218,15 @@ export async function requireAuth(
         where: { tokenHash, revokedAt: null },
       });
       if (!apiToken || apiToken.revokedAt !== null) return null;
+      const scope: ApiTokenScope = apiToken.scope === "read" ? "read" : "full";
+      if (
+        scope === "read" &&
+        req.method !== "GET" &&
+        req.method !== "HEAD" &&
+        !opts.scopeEnforcedByHandler
+      ) {
+        return null;
+      }
 
       await db.apiToken
         .update({
@@ -228,6 +240,7 @@ export async function requireAuth(
         tokenId: apiToken.id,
         twoFactorVerified: true,
         via: "api-token",
+        scope,
       };
     }
   }

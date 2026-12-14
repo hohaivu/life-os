@@ -775,7 +775,7 @@ export function useApiTokens() {
 
 export function useCreateApiToken() {
   return useInvalidatingMutation(
-    (body: { name: string }) =>
+    (body: { name: string; scope: ApiTokenSummary["scope"] }) =>
       jmutate<{ token: ApiTokenSummary; rawToken: string }>("/api/tokens", "POST", body),
     [qk.apiTokens],
   );

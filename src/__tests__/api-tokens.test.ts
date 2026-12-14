@@ -5,6 +5,7 @@ interface StoredToken {
   id: string;
   name: string;
   tokenHash: string;
+  scope: string;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
   createdAt: Date;
@@ -43,7 +44,7 @@ const { mockStore, mockDb, requireAuthSpy } = vi.hoisted(() => {
       ),
       create: vi.fn(
         async (args: {
-          data: { name: string; tokenHash: string };
+          data: { name: string; tokenHash: string; scope?: string };
           select?: Record<string, boolean>;
         }) => {
           seq += 1;
@@ -51,6 +52,7 @@ const { mockStore, mockDb, requireAuthSpy } = vi.hoisted(() => {
             id: `tok-${seq}`,
             name: args.data.name,
             tokenHash: args.data.tokenHash,
+            scope: args.data.scope ?? "full",
             lastUsedAt: null,
             revokedAt: null,
             createdAt: new Date(Date.now() + seq * 1000),
@@ -168,6 +170,7 @@ describe("api-tokens service & routes", () => {
       tokenId: token.id,
       twoFactorVerified: true,
       via: "api-token",
+      scope: "full",
     });
   });
 
@@ -273,12 +276,14 @@ describe("api-tokens service & routes", () => {
       revokedAt: null,
     });
     expect(createdJson.token.tokenHash).toBeUndefined();
+    expect(createdJson.token.scope).toBe("full");
     expect(Object.keys(createdJson.token).sort()).toEqual([
       "createdAt",
       "id",
       "lastUsedAt",
       "name",
       "revokedAt",
+      "scope",
     ]);
 
     // GET /api/tokens -> 200 { tokens } without tokenHash
@@ -299,7 +304,35 @@ describe("api-tokens service & routes", () => {
       "lastUsedAt",
       "name",
       "revokedAt",
+      "scope",
     ]);
+  });
+
+  it("POST /api/tokens stores the requested scope and rejects an invalid one", async () => {
+    const { GET, POST } = await import("@/routes/api/tokens/index");
+    const cookie = await buildSessionCookieHeader(true);
+    const post = (body: unknown) =>
+      POST(
+        new Request("http://localhost/api/tokens", {
+          method: "POST",
+          headers: { cookie, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    expect((await post({ name: "Bad", scope: "admin" })).status).toBe(400);
+
+    const readRes = await post({ name: "Reader", scope: "read" });
+    expect(readRes.status).toBe(201);
+    expect((await readRes.json()).token.scope).toBe("read");
+    expect(mockDb.apiToken.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ scope: "read" }) }),
+    );
+
+    const listJson = await (
+      await GET(new Request("http://localhost/api/tokens", { headers: { cookie } }))
+    ).json();
+    expect(listJson.tokens.map((t: { scope: string }) => t.scope)).toEqual(["read"]);
   });
 
   it("DELETE /api/tokens/[id] returns 404 when missing and 200 { token } when revoked", async () => {
