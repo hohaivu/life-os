@@ -237,6 +237,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         },
         intensity: "normal",
         note: expect.stringContaining("nếu hôm nay hơi đuối"),
+        freeMinutes: null,
+        nextEvent: null,
       });
 
       expect(lowEnergyRes.main).toEqual(normalRes.main);
@@ -265,7 +267,79 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         light: null,
         intensity: "normal",
         note: expect.stringContaining("Không có việc nào đang mở"),
+        freeMinutes: null,
+        nextEvent: null,
       });
+    });
+
+    it("reads today's calendar events: a short gap makes intensity light and the note names the event", async () => {
+      installInMemoryTasks([
+        {
+          id: "t-main",
+          type: "task",
+          title: "Viết báo cáo tuần",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
+          priority: 3,
+          energy: 3,
+          dueDate: null,
+          scheduledAt: null,
+          durationMinutes: 45,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "work" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+        {
+          id: "t-light",
+          type: "task",
+          title: "Dọn hộp thư đến",
+          status: "active",
+          commitment: "commit",
+          hardDeadline: false,
+          promisedTo: null,
+          priority: 1,
+          energy: 1,
+          dueDate: null,
+          scheduledAt: null,
+          durationMinutes: 10,
+          rescheduleCount: 0,
+          lastSlipReason: null,
+          domain: { key: "life" },
+          updatedAt: new Date("2026-12-13T01:00:00.000Z"),
+        },
+      ]);
+      const taskFindMany = mockDb.item.findMany.getMockImplementation();
+      if (!taskFindMany) throw new Error("findMany mock is missing");
+      mockDb.item.findMany.mockImplementation(async (args: { where?: { type?: string } }) =>
+        args.where?.type === "event"
+          ? [
+              {
+                id: "ev-1",
+                title: "Họp nhóm",
+                timeBlockStart: new Date("2026-12-13T03:20:00.000Z"), // now + 20 min
+                timeBlockEnd: new Date("2026-12-13T04:00:00.000Z"),
+              },
+            ]
+          : taskFindMany(args),
+      );
+
+      const tools = buildFocusTools({ timezone: "Asia/Ho_Chi_Minh" });
+      const res = await runSuggestNextTask(tools, { energy: 3 });
+
+      expect(res.main?.id).toBe("t-main");
+      expect(res.light?.id).toBe("t-light");
+      expect(res.intensity).toBe("light");
+      expect(res.freeMinutes).toBe(20);
+      expect(res.nextEvent).toEqual({
+        id: "ev-1",
+        title: "Họp nhóm",
+        startsAt: "2026-12-13T03:20:00.000Z",
+      });
+      expect(res.note).toContain("20 phút");
+      expect(res.note).toContain("Họp nhóm");
     });
 
     it("surfaces hardDeadline and promisedTo, excludes idea/want, and prioritizes real obligations due today", async () => {

@@ -16,13 +16,18 @@ import type {
 } from "@/types/life-os";
 
 export const CLEAN_SLATE_SETTING_ID = "clean-slate";
+export const DEFAULT_IDLE_DAYS = 14;
+
+export interface CleanSlateOptions {
+  /** Days without an update before a soft task is snoozed. */
+  idleDays?: number;
+}
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const AWAY_DAYS_THRESHOLD = 3;
 const SOFT_TASK_OFFER_THRESHOLD = 5;
 const DISMISS_COOLDOWN_MS = 3 * DAY_MS;
-const SNOOZE_IDLE_MS = 14 * DAY_MS;
 const STALE_ACTION_MS = 48 * HOUR_MS;
 
 type CleanSlateClient = PrismaClient | Prisma.TransactionClient;
@@ -113,6 +118,7 @@ async function loadCleanSlateSnapshot(
   client: CleanSlateClient,
   now: Date,
   timezone: string,
+  opts: CleanSlateOptions,
 ): Promise<ClassifiedCleanSlateCandidates & { state: CleanSlateStoredState }> {
   const [tasks, actions, state] = await Promise.all([
     client.item.findMany({
@@ -129,7 +135,7 @@ async function loadCleanSlateSnapshot(
   ]);
 
   return {
-    ...classifyCleanSlateCandidates(tasks, actions, now, timezone),
+    ...classifyCleanSlateCandidates(tasks, actions, now, timezone, opts),
     state,
   };
 }
@@ -160,10 +166,11 @@ export function classifyCleanSlateCandidates(
   actions: CleanSlateActionRow[],
   now: Date,
   timezone: string,
+  { idleDays = DEFAULT_IDLE_DAYS }: CleanSlateOptions = {},
 ): ClassifiedCleanSlateCandidates {
   const { start: todayStart } = getDayBoundsInTimezone(now, timezone);
   const todayStartMs = todayStart.getTime();
-  const snoozeCutoffMs = now.getTime() - SNOOZE_IDLE_MS;
+  const snoozeCutoffMs = now.getTime() - idleDays * DAY_MS;
   const staleActionCutoffMs = now.getTime() - STALE_ACTION_MS;
 
   const snoozeTasks: CleanSlateTaskRow[] = [];
@@ -189,8 +196,8 @@ export function classifyCleanSlateCandidates(
       continue;
     }
 
-    const isIdle14d = task.updatedAt.getTime() < snoozeCutoffMs;
-    if (isIdle14d && (dueMs === null || isPastDue)) {
+    const isIdle = task.updatedAt.getTime() < snoozeCutoffMs;
+    if (isIdle && (dueMs === null || isPastDue)) {
       snoozeTasks.push(task);
     } else if (isPastDue) {
       clearDateTasks.push(task);
@@ -309,9 +316,13 @@ export async function getCleanSlatePreview(
   prisma: PrismaClient,
   now: Date,
   timezone: string,
+  opts: CleanSlateOptions = {},
 ): Promise<CleanSlatePreviewDTO> {
   const [{ snoozeTasks, clearDateTasks, expireActionRows, keepTasks, state }, lastActiveAt] =
-    await Promise.all([loadCleanSlateSnapshot(prisma, now, timezone), computeLastActiveAt(prisma)]);
+    await Promise.all([
+      loadCleanSlateSnapshot(prisma, now, timezone, opts),
+      computeLastActiveAt(prisma),
+    ]);
 
   const { offer, awayDays } = computeCleanSlateOffer({
     lastActiveAt,
@@ -334,26 +345,30 @@ export async function getCleanSlatePreview(
 
 /**
  * Applies Clean Slate changes inside a single transaction after re-checking every submitted ID
- * against current eligibility rules so real obligations, recurring items, or modified items
- * are never touched even if a preview went stale.
+ * against current eligibility rules ("all" takes every eligible row) so real obligations, recurring
+ * items, or modified items are never touched even if a preview went stale.
  */
 export async function applyCleanSlate(
   prisma: PrismaClient,
   now: Date,
   timezone: string,
-  ids: CleanSlateApplyPayload,
+  ids: CleanSlateApplyPayload | "all",
+  opts: CleanSlateOptions = {},
 ): Promise<CleanSlateApplyResponse> {
   return prisma.$transaction(async (tx) => {
     const { snoozeTasks, clearDateTasks, expireActionRows, state } = await loadCleanSlateSnapshot(
       tx,
       now,
       timezone,
+      opts,
     );
 
-    const snoozeTargets = pickEligibleById(ids.snooze, snoozeTasks);
+    const snoozeTargets = ids === "all" ? snoozeTasks : pickEligibleById(ids.snooze, snoozeTasks);
     const snoozeSet = new Set(snoozeTargets.map((t) => t.id));
-    const clearDateTargets = pickEligibleById(ids.clearDate, clearDateTasks, snoozeSet);
-    const actionTargets = pickEligibleById(ids.expireActions, expireActionRows);
+    const clearDateTargets =
+      ids === "all" ? clearDateTasks : pickEligibleById(ids.clearDate, clearDateTasks, snoozeSet);
+    const actionTargets =
+      ids === "all" ? expireActionRows : pickEligibleById(ids.expireActions, expireActionRows);
 
     if (snoozeTargets.length === 0 && clearDateTargets.length === 0 && actionTargets.length === 0) {
       return {

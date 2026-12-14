@@ -22,12 +22,102 @@ export interface PickMainAndLightOptions {
   todayStart: Date;
   todayEnd: Date;
   energy?: EnergyLevel;
+  freeMinutes?: number | null;
 }
 
 export interface PickMainAndLightResult {
   main: NextTaskCandidate | null;
   light: NextTaskCandidate | null;
   intensity: TaskIntensity;
+}
+
+// A gap shorter than this before the next calendar event only fits a light task.
+export const LIGHT_FREE_MINUTES = 30;
+
+export type CalendarEventRow = {
+  id: string;
+  title: string;
+  timeBlockStart: Date;
+  timeBlockEnd: Date | null;
+};
+
+export interface FreeMinutesResult {
+  freeMinutes: number | null;
+  nextEvent: { id: string; title: string; startsAt: string } | null;
+}
+
+/**
+ * Free minutes until the next calendar event: 0 while inside an event, null when no event is left today.
+ */
+export function computeFreeMinutes(events: CalendarEventRow[], now: Date): FreeMinutesResult {
+  const nowMs = now.getTime();
+  const toNext = (event: CalendarEventRow) => ({
+    id: event.id,
+    title: event.title,
+    startsAt: event.timeBlockStart.toISOString(),
+  });
+  const current = events.find((event) => {
+    const start = event.timeBlockStart.getTime();
+    const end = (event.timeBlockEnd ?? event.timeBlockStart).getTime();
+    return start <= nowMs && nowMs < end;
+  });
+  if (current) return { freeMinutes: 0, nextEvent: toNext(current) };
+
+  let next: CalendarEventRow | null = null;
+  for (const event of events) {
+    const start = event.timeBlockStart.getTime();
+    // >= so a zero-length event starting right now (timeBlockEnd null) still counts as next
+    if (start >= nowMs && (next === null || start < next.timeBlockStart.getTime())) next = event;
+  }
+  if (!next) return { freeMinutes: null, nextEvent: null };
+  return {
+    freeMinutes: Math.floor((next.timeBlockStart.getTime() - nowMs) / 60000),
+    nextEvent: toNext(next),
+  };
+}
+
+export interface CalendarEventsDbClient {
+  item: {
+    findMany(args: {
+      where: {
+        type: "event";
+        status: { in: string[] };
+        timeBlockStart: { not: null; lt: Date };
+        OR: [{ timeBlockEnd: { gt: Date } }, { timeBlockEnd: null; timeBlockStart: { gte: Date } }];
+      };
+      select: { id: true; title: true; timeBlockStart: true; timeBlockEnd: true };
+      orderBy: { timeBlockStart: "asc" };
+      take: number;
+    }): Promise<
+      Array<{ id: string; title: string; timeBlockStart: Date | null; timeBlockEnd: Date | null }>
+    >;
+  };
+}
+
+/**
+ * Loads today's remaining active/inbox calendar events (type "event" only; a task's own time block
+ * is a plan, not a conflict) and returns the free minutes until the next one.
+ */
+export async function loadFreeMinutes(
+  dbClient: CalendarEventsDbClient,
+  { now, timezone }: { now: Date; timezone: string },
+): Promise<FreeMinutesResult> {
+  const { end: todayEnd } = getDayBoundsInTimezone(now, timezone);
+  const rows = await dbClient.item.findMany({
+    where: {
+      type: "event",
+      status: { in: ["active", "inbox"] },
+      timeBlockStart: { not: null, lt: todayEnd },
+      OR: [{ timeBlockEnd: { gt: now } }, { timeBlockEnd: null, timeBlockStart: { gte: now } }],
+    },
+    select: { id: true, title: true, timeBlockStart: true, timeBlockEnd: true },
+    orderBy: { timeBlockStart: "asc" },
+    take: 20,
+  });
+  const events = rows.flatMap((row) =>
+    row.timeBlockStart ? [{ ...row, timeBlockStart: row.timeBlockStart }] : [],
+  );
+  return computeFreeMinutes(events, now);
 }
 
 const NEXT_TASK_SELECT = {
@@ -142,13 +232,14 @@ function compareLightCandidates(a: NextTaskCandidate, b: NextTaskCandidate): num
  * Deterministically selects at most one main task (committed/scheduled only; real obligations due
  * today first, then due today or earlier, then priority desc, dueDate asc nulls last, id asc) and
  * at most one light alternative (smallest duration among remaining eligible tasks with
- * durationMinutes <= 15 or energy === 1). Energy only adjusts intensity.
+ * durationMinutes <= 15 or energy === 1). Energy and free calendar minutes only adjust intensity.
  */
 export function pickMainAndLight(
   tasks: NextTaskCandidate[],
   opts: PickMainAndLightOptions,
 ): PickMainAndLightResult {
-  const intensity: TaskIntensity = opts.energy === 1 ? "light" : "normal";
+  const shortGap = typeof opts.freeMinutes === "number" && opts.freeMinutes < LIGHT_FREE_MINUTES;
+  const intensity: TaskIntensity = opts.energy === 1 || shortGap ? "light" : "normal";
   const eligible = tasks.filter((task) => isCommittedState(task.commitment));
   if (eligible.length === 0) {
     return { main: null, light: null, intensity };

@@ -2,9 +2,22 @@ import { tool } from "ai";
 import { z } from "zod";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { suggestNextTaskOutputSchema, unstickMeOutputSchema } from "./output-schemas/core";
+import {
+  applyCleanSlate,
+  DEFAULT_IDLE_DAYS,
+  getCleanSlatePreview,
+  undoCleanSlate,
+} from "@/lib/services/clean-slate";
+import {
+  declareBacklogBankruptcyOutputSchema,
+  suggestNextTaskOutputSchema,
+  unstickMeOutputSchema,
+} from "./output-schemas/core";
 import {
   type EnergyLevel,
+  type FreeMinutesResult,
+  LIGHT_FREE_MINUTES,
+  loadFreeMinutes,
   loadNextTaskCandidates,
   type NextTaskCandidate,
   pickMainAndLight,
@@ -112,9 +125,23 @@ function serializeSuggestedTask(task: NextTaskCandidate | null) {
   };
 }
 
-function buildSuggestNote(hasMain: boolean, hasLight: boolean, intensity: TaskIntensity): string {
+function buildSuggestNote(
+  hasMain: boolean,
+  hasLight: boolean,
+  intensity: TaskIntensity,
+  { freeMinutes, nextEvent }: FreeMinutesResult,
+): string {
   if (!hasMain) {
     return "Không có việc nào đang mở lúc này. Bạn có thể nghỉ ngơi hoặc ghi nhanh một việc nhỏ khi sẵn sàng.";
+  }
+  if (typeof freeMinutes === "number" && freeMinutes < LIGHT_FREE_MINUTES && nextEvent) {
+    const gap =
+      freeMinutes === 0
+        ? `Bạn đang trong lịch "${nextEvent.title}"`
+        : `Còn khoảng ${freeMinutes} phút trước "${nextEvent.title}"`;
+    return hasLight
+      ? `Chỉ gợi ý đúng hai việc này, không liệt kê thêm danh sách. ${gap}, nên đưa phương án nhẹ trước cho vừa khoảng trống, rồi nhắc việc chính để làm sau lịch.`
+      : `Chỉ gợi ý đúng việc chính này, không liệt kê thêm danh sách. ${gap}, nên gợi ý chỉ bắt đầu một bước nhỏ nhẹ nhàng; hiện không có phương án nhẹ phù hợp.`;
   }
   if (hasLight) {
     return intensity === "light"
@@ -145,14 +172,15 @@ function buildUnstickStrategy(
 }
 
 /**
- * Builds AI/MCP focus tools: `suggestNextTask` (one main + at most one light option)
- * and `unstickMe` (diagnose stuck cause and return one small timeboxed first step).
+ * Builds AI/MCP focus tools: `suggestNextTask` (one main + at most one light option),
+ * `unstickMe` (diagnose stuck cause and return one small timeboxed first step) and
+ * `declareBacklogBankruptcy` (Clean Slate preview/apply/undo with an adjustable idle threshold).
  */
 export function buildFocusTools({ timezone }: { timezone: string }) {
   return {
     suggestNextTask: tool({
       description:
-        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Optional energy adjusts intensity only without changing the main task.",
+        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Reads today's Calendar: returns free minutes until the next event and the event itself. Optional energy (1) or fewer than 30 free minutes makes intensity light without changing the main task.",
       inputSchema: z.object({
         energy: z
           .number()
@@ -166,25 +194,28 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
       }),
       outputSchema: suggestNextTaskOutputSchema,
       execute: async ({ energy }): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
-        const { candidates, todayStart, todayEnd } = await loadNextTaskCandidates(db, {
-          now: new Date(),
-          timezone,
-        });
+        const now = new Date();
+        const [{ candidates, todayStart, todayEnd }, calendar] = await Promise.all([
+          loadNextTaskCandidates(db, { now, timezone }),
+          loadFreeMinutes(db, { now, timezone }),
+        ]);
         const picked = pickMainAndLight(candidates, {
           todayStart,
           todayEnd,
           energy: toEnergyLevel(energy),
+          freeMinutes: calendar.freeMinutes,
         });
 
         const main = serializeSuggestedTask(picked.main);
         const light = serializeSuggestedTask(picked.light);
-        const note = buildSuggestNote(main !== null, light !== null, picked.intensity);
+        const note = buildSuggestNote(main !== null, light !== null, picked.intensity, calendar);
 
         return {
           main,
           light,
           intensity: picked.intensity,
           note,
+          ...calendar,
         };
       },
     }),
@@ -291,6 +322,40 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           ...(stillWorthIt ? { stillWorthIt: true as const } : {}),
           strategy,
         };
+      },
+    }),
+
+    declareBacklogBankruptcy: tool({
+      description:
+        "Clean Slate for a backlog that went stale: snooze soft active tasks idle for idleDays (default 14) with no or a past due date, clear past due dates on other soft tasks, and expire stale pending actions. Call `preview` first and ask the user once before `apply`. Obligations (hardDeadline or promisedTo) and recurring tasks are never changed. `undo` restores the last apply (shared with the web Clean Slate card).",
+      inputSchema: z.object({
+        action: z.enum(["preview", "apply", "undo"]),
+        idleDays: z
+          .number()
+          .int()
+          .min(7)
+          .max(90)
+          .optional()
+          .describe("Days without an update before a soft task is snoozed (7-90, default 14)."),
+      }),
+      outputSchema: declareBacklogBankruptcyOutputSchema,
+      execute: async ({
+        action,
+        idleDays = DEFAULT_IDLE_DAYS,
+      }): Promise<z.infer<typeof declareBacklogBankruptcyOutputSchema>> => {
+        if (action === "undo") {
+          return { action, ...(await undoCleanSlate(db)) };
+        }
+        const now = new Date();
+        if (action === "preview") {
+          return {
+            action,
+            idleDays,
+            ...(await getCleanSlatePreview(db, now, timezone, { idleDays })),
+          };
+        }
+        const result = await applyCleanSlate(db, now, timezone, "all", { idleDays });
+        return { action, idleDays, ...result };
       },
     }),
   };

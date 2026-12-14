@@ -5,9 +5,10 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     user: { findFirst: vi.fn() },
     setting: { findUnique: vi.fn() },
     domain: { findUnique: vi.fn(), findMany: vi.fn() },
-    item: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+    item: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
     project: { findMany: vi.fn() },
-    habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn() },
+    habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
+    agentMessage: { findFirst: vi.fn() },
     financeTransaction: { findMany: vi.fn() },
     financeBudget: { findMany: vi.fn() },
     financeAccount: { findMany: vi.fn() },
@@ -19,6 +20,10 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ db: mockDb }));
 vi.mock("@/lib/auth", () => ({ requireAuth: mockRequireAuth }));
 
+import {
+  declareBacklogBankruptcyOutputSchema,
+  suggestNextTaskOutputSchema,
+} from "@/lib/ai/output-schemas/core";
 import { MCP_TOOL_ANNOTATIONS, type McpToolName } from "@/lib/mcp/tool-meta";
 import { POST } from "@/routes/api/mcp";
 
@@ -124,10 +129,10 @@ describe("MCP output schemas and structuredContent", () => {
     mockDb.domain.findUnique.mockResolvedValue({ id: LIFE.id });
   });
 
-  it("lists 32 tools, each with an object outputSchema and its annotations", async () => {
+  it("lists 33 tools, each with an object outputSchema and its annotations", async () => {
     const { tools } = (await rpc(1, "tools/list", {})) as { tools: ListedTool[] };
 
-    expect(tools).toHaveLength(32);
+    expect(tools).toHaveLength(33);
     for (const t of tools) {
       expect(t.outputSchema?.type, t.name).toBe("object");
       expect(t.annotations, t.name).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
@@ -310,6 +315,75 @@ describe("MCP output schemas and structuredContent", () => {
       expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
     },
   );
+
+  it("returns suggestNextTask with calendar fields matching its outputSchema", async () => {
+    const eventStart = new Date(Date.now() + 20 * 60_000 + 30_000);
+    mockDb.item.findMany.mockImplementation(async (args: { where: { type: string } }) =>
+      args.where.type === "event"
+        ? [{ id: "ev-1", title: "Họp nhóm", timeBlockStart: eventStart, timeBlockEnd: null }]
+        : [
+            {
+              id: "task-1",
+              title: "Call the bank",
+              dueDate: T1,
+              priority: 2,
+              energy: 2,
+              durationMinutes: 30,
+              rescheduleCount: 0,
+              commitment: "commit",
+              hardDeadline: false,
+              promisedTo: null,
+              domain: LIFE,
+            },
+          ],
+    );
+    const result = await rpc(30, "tools/call", { name: "suggestNextTask", arguments: {} });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = suggestNextTaskOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed.freeMinutes).toBe(20);
+    expect(parsed.nextEvent).toEqual({
+      id: "ev-1",
+      title: "Họp nhóm",
+      startsAt: eventStart.toISOString(),
+    });
+    expect(parsed.intensity).toBe("light");
+  });
+
+  it("returns a declareBacklogBankruptcy preview matching its outputSchema", async () => {
+    mockDb.item.findMany.mockResolvedValue([
+      itemRow({ id: "idle", dueDate: null, updatedAt: new Date(Date.now() - 30 * 86_400_000) }),
+      itemRow({ id: "kept", hardDeadline: true, dueDate: new Date(Date.now() - 2 * 86_400_000) }),
+    ]);
+    mockDb.pendingAction.findMany.mockResolvedValue([]);
+    mockDb.item.findFirst.mockResolvedValue(null);
+    mockDb.habitLog.findFirst.mockResolvedValue(null);
+    mockDb.agentMessage.findFirst.mockResolvedValue(null);
+
+    const result = await rpc(31, "tools/call", {
+      name: "declareBacklogBankruptcy",
+      arguments: { action: "preview", idleDays: 21 },
+    });
+
+    expect(result.isError, result.content[0].text).not.toBe(true);
+    const parsed = declareBacklogBankruptcyOutputSchema.parse(result.structuredContent);
+    expect(result.structuredContent).toEqual(JSON.parse(result.content[0].text));
+    expect(parsed).toMatchObject({ action: "preview", idleDays: 21 });
+    if (parsed.action !== "preview") throw new Error("expected preview");
+    expect(parsed.snooze.map((t) => t.id)).toEqual(["idle"]);
+    expect(parsed.keep.map((t) => t.id)).toEqual(["kept"]);
+  });
+
+  it.each([6, 91, 14.5])("rejects declareBacklogBankruptcy idleDays %s", async (idleDays) => {
+    const result = await rpc(32, "tools/call", {
+      name: "declareBacklogBankruptcy",
+      arguments: { action: "preview", idleDays },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(mockDb.item.findMany).not.toHaveBeenCalled();
+  });
 
   it("returns a thrown tool error as isError text without structuredContent", async () => {
     mockDb.item.findUnique.mockResolvedValue(null);
