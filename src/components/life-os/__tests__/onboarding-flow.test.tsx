@@ -222,7 +222,7 @@ describe("OnboardingFlow", () => {
 
   it("keeps the draft and shows an error when the typed task fails to save", async () => {
     useLifeOS.setState({ view: "dashboard" });
-    useLifeOS.getState().setFocusTimer({ running: false, selectedItemId: null });
+    useLifeOS.getState().setFocusTimer({ running: false });
     const { patches } = renderFlow(async () => json(makePrefs()), {
       "POST /api/items": () => json({ error: "boom" }, 500),
     });
