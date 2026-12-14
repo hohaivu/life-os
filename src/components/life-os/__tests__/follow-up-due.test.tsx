@@ -32,6 +32,7 @@ function makeContact(overrides: Partial<ItemDTO> & Pick<ItemDTO, "id" | "title">
     durationMinutes: null,
     timeBlockStart: null,
     timeBlockEnd: null,
+    allDay: false,
     rescheduleCount: 0,
     lastSlipReason: null,
     recurrenceRule: null,
