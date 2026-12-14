@@ -111,6 +111,12 @@ export function buildLifeTools(opts: { timezone: string }) {
         cadence: z.enum(["daily", "weekly", "weekdays"]).optional(),
         target: z.number().positive().max(10000).optional(),
         unit: z.string().trim().max(40).optional(),
+        minLabel: z
+          .string()
+          .trim()
+          .max(120)
+          .optional()
+          .describe('Minimum version of the habit, e.g. "1 trang"; "" clears it'),
         content: z.string().nullable().optional(),
         status: z.enum(["active", "snoozed", "archived"]).optional(),
         includeArchived: z.boolean().optional(),
@@ -155,6 +161,7 @@ export function buildLifeTools(opts: { timezone: string }) {
             cadence: args.cadence,
             target: args.target,
             unit: args.unit,
+            minLabel: args.minLabel,
           });
           const created = await db.item.create({
             data: {
@@ -204,13 +211,19 @@ export function buildLifeTools(opts: { timezone: string }) {
         if (suppliedDomainId !== null) {
           updateData.domainId = suppliedDomainId;
         }
-        if (args.cadence !== undefined || args.target !== undefined || args.unit !== undefined) {
+        if (
+          args.cadence !== undefined ||
+          args.target !== undefined ||
+          args.unit !== undefined ||
+          args.minLabel !== undefined
+        ) {
           const existingMeta = parseItemMetadata(existing.metadata);
           updateData.metadata = JSON.stringify(
             buildHabitMetadata({
               cadence: args.cadence,
               target: args.target,
               unit: args.unit,
+              minLabel: args.minLabel,
               existing: existingMeta ?? {},
             }),
           );

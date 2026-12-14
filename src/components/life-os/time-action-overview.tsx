@@ -1,13 +1,16 @@
 "use client";
 
-import { useItems, useStats } from "@/lib/hooks";
+import { useItems, useStats, useTodayKey } from "@/lib/hooks";
 import type { ItemDTO } from "@/types/life-os";
 import { useLifeOS } from "@/store/life-os";
+import { HabitMomentumBar } from "./habit-momentum";
 import { Icon } from "./icon";
 import { motion } from "framer-motion";
 import { smartDate, dateColor } from "@/lib/dates";
-import { PRIORITY_META } from "@/lib/constants";
+import { PRIORITY_META, type HabitLevel } from "@/lib/constants";
 import { cn } from "@/lib/utils";
+
+const EMPTY_WEEK: Array<HabitLevel | null> = Array(7).fill(null);
 
 export function TimeActionOverview({ domainId }: { domainId?: string }) {
   const { data: stats } = useStats();
@@ -16,7 +19,8 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
     status: "active,done",
     ...(domainId ? { domain: domainId } : {}),
   });
-  const { openItemDetail, openItemEditor } = useLifeOS();
+  const { openItemDetail, openItemEditor, timezone } = useLifeOS();
+  const todayKey = useTodayKey(timezone);
 
   const items = data?.items || [];
   const tasks = items.filter((i) => i.type === "task");
@@ -159,8 +163,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
           <div className="space-y-1.5">
             {habits.slice(0, 4).map((h, i) => {
               const habitStats = stats?.habitStats?.find((hs) => hs.id === h.id);
-              const doneThisWeek = habitStats?.doneThisWeek || 0;
-              const streak = h.metadata?.streak || 0;
+              const momentum = habitStats?.momentum7d ?? EMPTY_WEEK;
               return (
                 <motion.button
                   key={h.id}
@@ -171,22 +174,7 @@ export function TimeActionOverview({ domainId }: { domainId?: string }) {
                   className="group flex w-full items-center gap-2"
                 >
                   <span className="flex-1 truncate text-xs font-medium">{h.title}</span>
-                  {/* 7-day dots */}
-                  <div className="flex gap-0.5">
-                    {Array.from({ length: 7 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: idx < doneThisWeek ? "#10b981" : "var(--muted)" }}
-                      />
-                    ))}
-                  </div>
-                  {streak > 0 && (
-                    <span className="flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600">
-                      <Icon name="Flame" className="h-2.5 w-2.5" />
-                      {streak}
-                    </span>
-                  )}
+                  <HabitMomentumBar momentum={momentum} todayKey={todayKey} compact />
                 </motion.button>
               );
             })}

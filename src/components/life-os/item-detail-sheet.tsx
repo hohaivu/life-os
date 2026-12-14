@@ -19,9 +19,9 @@ import {
   useCreateLink,
   useDeleteLink,
   useItems,
-  useToggleHabit,
-  useTodayKey,
 } from "@/lib/hooks";
+import { itemMetadataSchema } from "@/lib/validators";
+import { HabitDetailSection } from "./habit-momentum";
 import { Icon } from "./icon";
 import { ObligationChips, getObligationEyebrow } from "./obligation-chip";
 import {
@@ -31,10 +31,9 @@ import {
   STATUS_META,
   isItemStatus,
 } from "@/lib/constants";
-import type { HabitLogDTO, ItemDetailDTO, ItemMetadata } from "@/types/life-os";
+import type { ItemDetailDTO, ItemMetadata } from "@/types/life-os";
 import { formatCurrency } from "@/lib/currency";
 import { fmtDate, smartDate } from "@/lib/dates";
-import { dateKeyToStoredDate, toStoredDateKey } from "@/lib/ai/timezone";
 import { notify } from "@/lib/toast";
 import ReactMarkdown from "react-markdown";
 import {
@@ -342,11 +341,11 @@ export function ItemDetailSheet() {
 
                 {/* Habit tracker */}
                 {item.type === "habit" && (
-                  <HabitSection
+                  <HabitDetailSection
                     itemId={item.id}
+                    title={item.title}
                     logs={item.habitLogs || []}
-                    meta={item.metadata}
-                    accentColor={typeMeta.color}
+                    minLabel={item.metadata?.minLabel}
                   />
                 )}
 
@@ -768,8 +767,8 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
     );
   }
 
-  // Habit: streak display
-  if (item.type === "habit" && (m.streak != null || m.target != null)) {
+  // Habit: cadence and goal (momentum lives in HabitDetailSection)
+  if (item.type === "habit" && m.target != null) {
     return (
       <motion.div
         initial={{ opacity: 0, y: 4 }}
@@ -777,13 +776,6 @@ function TypeHighlight({ item, typeMeta }: TypeHighlightProps) {
         className="flex items-center gap-4 rounded-xl p-4"
         style={{ background: `linear-gradient(135deg, ${typeMeta.color}15, transparent)` }}
       >
-        <div className="text-center">
-          <p className="text-2xl font-bold" style={{ color: typeMeta.color }}>
-            {m.streak || 0}
-          </p>
-          <p className="text-[10px] uppercase tracking-wide text-muted-foreground">day streak</p>
-        </div>
-        <div className="h-10 w-px bg-border/40" />
         <div className="flex-1">
           <p className="text-sm font-medium capitalize">{m.cadence || "daily"}</p>
           {m.target && (
@@ -1045,11 +1037,14 @@ function MetadataGrid({ metadata, type }: MetadataGridProps) {
     finance: ["kind", "amount", "recurring", "current", "currency"],
     bookmark: ["medium", "author", "status", "rating", "url", "currentPage", "totalPages"],
     contact: ["relationship", "birthday", "lastContact"],
-    habit: ["cadence", "target", "unit", "streak"],
+    habit: ["cadence", "target", "unit", "minLabel"],
     symptom: ["severity"],
   };
   const skipFields = new Set(skip[type] || []);
-  const entries = Object.entries(metadata).filter(([k]) => !skipFields.has(k));
+  // Habits show only supported keys; stored legacy keys stay in the DB but out of view.
+  const entries = Object.entries(metadata).filter(
+    ([k]) => !skipFields.has(k) && (type !== "habit" || k in itemMetadataSchema.shape),
+  );
   if (entries.length === 0) return null;
 
   return (
@@ -1114,99 +1109,6 @@ function ConnectionRow({
         <Icon name="X" className="h-3.5 w-3.5" />
       </button>
     </motion.div>
-  );
-}
-
-interface HabitSectionProps {
-  itemId: string;
-  logs: HabitLogDTO[];
-  meta: ItemMetadata | null;
-  accentColor: string;
-}
-
-const UTC_DAY_LABEL_FORMATTER = new Intl.DateTimeFormat("en-US", {
-  timeZone: "UTC",
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-});
-
-// ── Habit section with improved heatmap ──
-function HabitSection({ itemId, logs, meta, accentColor }: HabitSectionProps) {
-  const { timezone } = useLifeOS();
-  const toggle = useToggleHabit();
-  const todayKey = useTodayKey(timezone);
-  const anchorUtc = dateKeyToStoredDate(todayKey);
-
-  const logSet = new Set<string>();
-  for (const l of logs) {
-    const key = toStoredDateKey(l.date);
-    if (key) logSet.add(key);
-  }
-  const doneToday = logSet.has(todayKey);
-
-  const days: Array<{ date: Date; key: string }> = [];
-  let doneCount = 0;
-  for (let i = 34; i >= 0; i--) {
-    const d = new Date(anchorUtc);
-    d.setUTCDate(d.getUTCDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    if (logSet.has(key)) doneCount++;
-    days.push({ date: d, key });
-  }
-
-  return (
-    <div className="rounded-xl border border-border/50 bg-card/30 p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div>
-          <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            <Icon name="CalendarCheck" className="h-3 w-3" />
-            Last 5 weeks
-          </h4>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            {doneCount}/35 days · streak {meta?.streak || 0}
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant={doneToday ? "secondary" : "default"}
-          disabled={toggle.isPending}
-          onClick={() => toggle.mutate({ id: itemId })}
-          className="gap-1.5"
-          style={!doneToday ? { background: accentColor } : {}}
-        >
-          <Icon name={doneToday ? "Check" : "Plus"} className="h-3.5 w-3.5" />
-          {doneToday ? "Done today" : "Mark today"}
-        </Button>
-      </div>
-      <div
-        className="grid grid-flow-col grid-rows-7 gap-1"
-        style={{ gridAutoColumns: "minmax(0, 1fr)" }}
-      >
-        {days.map(({ date: d, key }) => {
-          const done = logSet.has(key);
-          const isToday = key === todayKey;
-          return (
-            <motion.div
-              key={key}
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ duration: 0.2 }}
-              title={UTC_DAY_LABEL_FORMATTER.format(d)}
-              className={cn(
-                "aspect-square rounded-sm transition-colors",
-                isToday && "ring-1 ring-offset-1 ring-offset-background",
-              )}
-              style={{
-                background: done ? accentColor : "var(--muted)",
-                opacity: done ? 1 : 0.4,
-                ...(isToday ? { boxShadow: `0 0 0 2px ${accentColor}` } : {}),
-              }}
-            />
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

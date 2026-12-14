@@ -1,9 +1,11 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { PendingAction, Prisma } from "@prisma/client";
+import { parseItemMetadata } from "@/lib/api";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { budgetBalance, sumExpenseByCategory } from "@/lib/finance-commitments";
+import { HABIT_LEVELS } from "@/lib/constants";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
 import { createPendingAction, type SlackChannelRef } from "@/lib/services/pending-actions";
 import {
@@ -229,6 +231,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
             return {
               id: h.id,
               title: h.title,
+              minLabel: parseItemMetadata(h.metadata)?.minLabel ?? null,
               doneToday,
               consistency7d: computeSevenDayConsistency(
                 h.habitLogs.map((l) => l.date),
@@ -444,7 +447,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
 
     toggleHabit: tool({
       description:
-        "Toggle today's completion log for an active habit without resetting streaks (supports optional quantitative `value`).",
+        "Toggle a day's completion log for an active habit (supports optional quantitative `value`). Pass `level: \"minimum\"` when the owner did only the habit's minimum version (`minLabel`): the minimum counts fully toward the 7-day momentum and must never be called a miss. Toggling the same level again removes that day's log; toggling the other level switches it.",
       inputSchema: z.object({
         itemId: z.string().min(1),
         date: z.string().optional().describe("YYYY-MM-DD date; defaults to today in user timezone"),
@@ -456,6 +459,10 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           .optional()
           .describe("Completion count/amount for quantitative habits; defaults to 1"),
         note: z.string().optional(),
+        level: z
+          .enum(HABIT_LEVELS)
+          .optional()
+          .describe("normal (default) or minimum (the habit's minLabel version)"),
       }),
       outputSchema: toggleHabitOutputSchema,
       execute: async (input): Promise<z.infer<typeof toggleHabitOutputSchema>> => {
@@ -464,11 +471,12 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
         const { todayKey, todayUtc, sevenDayWindowStartUtc } = getLocalAnchorUtcDate(now, timezone);
         const dateKey = date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim()) ? date.trim() : todayKey;
 
-        const { logged } = await toggleHabitLogForDayKey({
+        const toggled = await toggleHabitLogForDayKey({
           itemId,
           dateKey,
           value,
           note,
+          level: input.level,
         });
 
         const recentLogs = await db.habitLog.findMany({
@@ -479,7 +487,15 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
           todayUtc,
         );
 
-        return { itemId, date: dateKey, logged, value: logged ? (value ?? 1) : 0, consistency7d };
+        return {
+          itemId,
+          date: dateKey,
+          logged: toggled.logged,
+          level: toggled.level,
+          // The persisted value: a level switch keeps the day's existing value.
+          value: toggled.logged ? toggled.log.value : 0,
+          consistency7d,
+        };
       },
     }),
 

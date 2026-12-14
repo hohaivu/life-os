@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { isValidIanaTimezone } from "@/lib/ai/timezone";
-import { DOMAIN_KEYS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
+import { DOMAIN_KEYS, HABIT_LEVELS, ITEM_STATUS_VALUES, ITEM_TYPE_VALUES } from "@/lib/constants";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 import { HHMM_REGEX } from "@/lib/notification-policy";
+import { parseJsonObject } from "@/lib/api";
 
 export const COMMITMENT_VALUES = ["idea", "want", "commit", "scheduled"] as const;
 export const COMMITTED_STATES = ["commit", "scheduled"] as const;
@@ -132,12 +133,14 @@ const nullableIdSchema = z.preprocess(
   z.string().min(1).nullable().optional(),
 );
 
+export const HABIT_MIN_LABEL_MAX = 120;
+
 export const itemMetadataSchema = z.object({
   estimate: z.string().optional(),
   cadence: z.string().optional(),
   target: z.number().optional(),
   unit: z.string().optional(),
-  streak: z.number().optional(),
+  minLabel: z.string().trim().max(HABIT_MIN_LABEL_MAX).optional(),
   consistency7d: z.number().optional(),
   kind: z.string().optional(),
   amount: z.number().optional(),
@@ -196,6 +199,41 @@ export const createItemSchema = z.object({
 });
 
 export const updateItemSchema = createItemSchema.partial();
+
+type ItemMetadataWrite = z.infer<typeof createItemSchema>["metadata"];
+
+/**
+ * Habit metadata write, object or JSON string: trims `minLabel` (empty clears it, over 120
+ * characters is refused) and keeps stored keys the editable schema does not know (legacy data).
+ */
+export function normalizeHabitMetadataWrite(
+  metadata: ItemMetadataWrite,
+  storedMetadata?: string | null,
+): { ok: true; metadata: ItemMetadataWrite } | { ok: false; error: string } {
+  if (metadata == null) return { ok: true, metadata };
+  const incoming = typeof metadata === "string" ? parseJsonObject(metadata) : metadata;
+  if (!incoming) return { ok: true, metadata };
+  const next: Record<string, unknown> = { ...incoming };
+  if (next.minLabel !== undefined) {
+    if (typeof next.minLabel !== "string") return { ok: false, error: "minLabel must be text" };
+    const label = next.minLabel.trim();
+    if (label.length > HABIT_MIN_LABEL_MAX) {
+      return { ok: false, error: `minLabel must be at most ${HABIT_MIN_LABEL_MAX} characters` };
+    }
+    if (label) next.minLabel = label;
+    else delete next.minLabel;
+  }
+  for (const [key, value] of Object.entries(parseJsonObject(storedMetadata) ?? {})) {
+    if (!(key in itemMetadataSchema.shape) && !(key in next)) next[key] = value;
+  }
+  return {
+    ok: true,
+    metadata:
+      typeof metadata === "string"
+        ? JSON.stringify(next)
+        : (next as z.infer<typeof itemMetadataSchema>),
+  };
+}
 
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1, "name is required").max(200),
@@ -503,6 +541,7 @@ export const toggleHabitLogSchema = z.object({
     .optional(),
   value: z.number().int().min(0).max(10000).optional(),
   note: z.string().max(500).nullable().optional(),
+  level: z.enum(HABIT_LEVELS).optional(),
 });
 
 export const createLinkSchema = z.object({

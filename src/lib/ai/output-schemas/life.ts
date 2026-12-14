@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { HABIT_LEVELS } from "@/lib/constants";
+
 // One schema per serializer in src/lib/services/life.ts; dates are ISO strings on the wire.
 
 const habitOutputSchema = z.object({
@@ -12,13 +14,19 @@ const habitOutputSchema = z.object({
   cadence: z.string(),
   target: z.number(),
   unit: z.string().nullable(),
-  streak: z.number(),
+  minLabel: z.string().nullable(),
   // Present only when habit logs were loaded (list action).
   doneToday: z.boolean().optional(),
+  momentum7d: z.array(z.enum(HABIT_LEVELS).nullable()).optional(),
   consistency7d: z.number().optional(),
   recentLogs: z
     .array(
-      z.object({ date: z.string().nullable(), value: z.number(), note: z.string().nullable() }),
+      z.object({
+        date: z.string().nullable(),
+        value: z.number(),
+        note: z.string().nullable(),
+        level: z.enum(HABIT_LEVELS),
+      }),
     )
     .optional(),
 });

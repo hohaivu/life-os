@@ -7,15 +7,14 @@ import {
   useItems,
   useProjects,
   useReviews,
-  useToggleHabit,
   useTodayKey,
-  useHabitLogs,
   useTriggerAiProposal,
   useUpdateItem,
   useFinanceSummary,
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { CleanSlateCard } from "../clean-slate-card";
+import { HabitRow } from "../habit-momentum";
 import { SectionCard, StatPill, EmptyState } from "../layout";
 import { ItemCard } from "../item-card";
 import { CheckInCard } from "../check-in-card";
@@ -27,89 +26,16 @@ import { Progress } from "@/components/ui/progress";
 import { DOMAINS } from "@/lib/constants";
 import { formatCurrency } from "@/lib/currency";
 import { isPastCalendarDay, smartDate } from "@/lib/dates";
-import { toStoredDateKey } from "@/lib/ai/timezone";
 import { hasRealObligation } from "@/lib/validators";
 import { getErrorMessage } from "@/lib/api";
 import { notify } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
-import type { DashboardStatsDTO, HabitLogDTO, HabitToggleResponse, ItemDTO } from "@/types/life-os";
+import type { DashboardStatsDTO, ItemDTO } from "@/types/life-os";
 
 type HabitStat = DashboardStatsDTO["habitStats"][number];
 type DomainCount = DashboardStatsDTO["byDomain"][number];
-
-function DashboardHabitRow({
-  habit,
-  todayKey,
-  onOpen,
-}: {
-  habit: HabitStat;
-  todayKey: string;
-  onOpen: () => void;
-}) {
-  const { data } = useHabitLogs(habit.id);
-  const toggleHabit = useToggleHabit();
-
-  const logs: HabitLogDTO[] = data?.logs || [];
-  const doneToday = logs.some((l) => toStoredDateKey(l.date) === todayKey);
-
-  function handleToggle(e: React.MouseEvent) {
-    e.stopPropagation();
-    toggleHabit.mutate(
-      { id: habit.id },
-      {
-        onSuccess: (res: HabitToggleResponse) => {
-          notify.success(res?.logged ? `Checked off: ${habit.title}` : `Unchecked: ${habit.title}`);
-        },
-        onError: () => notify.error("Could not update habit"),
-      },
-    );
-  }
-
-  return (
-    <div className="rounded-xl border border-border/50 bg-background/40 p-2.5">
-      <div className="mb-1.5 flex items-center gap-2 text-xs">
-        <button
-          type="button"
-          onClick={handleToggle}
-          disabled={toggleHabit.isPending}
-          aria-label={doneToday ? `Uncheck ${habit.title}` : `Check off ${habit.title}`}
-          className={cn(
-            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all",
-            doneToday
-              ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
-              : "border-muted-foreground/40 hover:border-emerald-500/70 hover:bg-emerald-500/10",
-          )}
-        >
-          {doneToday && <Icon name="Check" className="h-3 w-3" strokeWidth={3} />}
-        </button>
-        <button
-          type="button"
-          onClick={onOpen}
-          className={cn(
-            "flex-1 truncate text-left font-medium transition-colors hover:text-emerald-600",
-            doneToday && "text-muted-foreground",
-          )}
-        >
-          {habit.title}
-        </button>
-        <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
-          {habit.doneThisWeek}/7
-        </span>
-      </div>
-      <div className="flex gap-1 pl-7">
-        {Array.from({ length: 7 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-1.5 flex-1 rounded-full"
-            style={{ background: i < habit.doneThisWeek ? "#10b981" : "var(--muted)" }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function DashboardView() {
   const {
@@ -562,9 +488,9 @@ export function DashboardView() {
           {/* Habits with 1-tap inline check-off */}
           {stats?.habitStats && stats.habitStats.length > 0 && (
             <SectionCard title="Habits this week" icon="Repeat">
-              <div className="grid gap-2.5 sm:grid-cols-2">
+              <div className="grid gap-x-6 sm:grid-cols-2">
                 {stats.habitStats.slice(0, 6).map((h: HabitStat) => (
-                  <DashboardHabitRow
+                  <HabitRow
                     key={h.id}
                     habit={h}
                     todayKey={todayKey}

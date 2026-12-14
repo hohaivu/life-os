@@ -219,6 +219,9 @@ describe("/api/backup v2", () => {
         }),
       ],
     });
+    expect(firstRun.habitLog).toEqual({
+      data: [expect.objectContaining({ id: "hlog-1", level: "minimum" })],
+    });
     expect(firstRun.tagOnItem).toEqual({ data: [{ itemId: "item-1", tagId: "tag-1" }] });
     expect(firstRun.reviewItem).toEqual({
       data: [{ reviewId: "rev-1", itemId: "item-1", note: "Paid on time" }],
@@ -287,6 +290,26 @@ describe("/api/backup v2", () => {
     const postRes2 = await POST({ request: makePostRequest(exportedJson) });
     expect(postRes2.status).toBe(200);
     expect(captureCreateManyCalls()).toEqual(firstRun);
+  });
+
+  it("restores a pre-level backup without a level key so the DB default applies, and rejects unknown levels", async () => {
+    const { GET, POST } = getBackupHandlers();
+    seedFindManyFromSnapshot(makeFullDatabaseSnapshot());
+    const getRes = await GET({ request: new Request("http://localhost/api/backup") });
+    const exported = JSON.parse(JSON.stringify(await getRes.json())) as {
+      habitLogs: Array<Record<string, unknown>>;
+    };
+
+    delete exported.habitLogs[0]!.level;
+    const legacyRes = await POST({ request: makePostRequest(exported) });
+    expect(legacyRes.status).toBe(200);
+    const restored = mockDb.habitLog.createMany.mock.calls[0][0].data[0];
+    expect(restored.id).toBe("hlog-1");
+    expect(restored).not.toHaveProperty("level");
+
+    exported.habitLogs[0]!.level = "partial";
+    const badRes = await POST({ request: makePostRequest(exported) });
+    expect(badRes.status).toBe(400);
   });
 
   it("executes deletes before creates and respects every foreign-key dependency order", async () => {

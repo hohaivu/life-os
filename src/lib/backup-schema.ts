@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HABIT_LEVELS } from "@/lib/constants";
 
 const backupDateSchema = z
   .union([z.string().min(1), z.date()])
@@ -108,6 +109,7 @@ const backupHabitLogSchema = z.object({
   date: backupDateSchema,
   value: z.number().int().optional(),
   note: z.string().nullable().optional(),
+  level: z.enum(HABIT_LEVELS).optional(),
   createdAt: backupDateSchema.optional(),
 });
 

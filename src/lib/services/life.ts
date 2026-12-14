@@ -8,11 +8,17 @@ import {
   toStoredDateKey,
 } from "@/lib/ai/timezone";
 export { dateKeyToStoredDate, getLocalAnchorUtcDate, toStoredDateKey } from "@/lib/ai/timezone";
-import { DEFAULT_CONTACT_CADENCE_DAYS, RELATIONSHIP_CADENCE_DAYS } from "@/lib/constants";
+import {
+  DEFAULT_CONTACT_CADENCE_DAYS,
+  RELATIONSHIP_CADENCE_DAYS,
+  toHabitLevel,
+  type HabitLevel,
+} from "@/lib/constants";
 import { db } from "@/lib/db";
 import { canonicalizeDomainKey } from "@/lib/services/pending-actions";
 import { getPrefsTimezone, loadStoredPrefs } from "@/lib/services/preferences";
 import { computeSevenDayConsistency } from "@/lib/services/scheduler";
+import { computeHabitMomentum } from "@/lib/habit-momentum";
 import type { ItemMetadata } from "@/types/life-os";
 
 export const ITEM_REST_DOMAIN_PROJECT_INCLUDE = {
@@ -52,6 +58,7 @@ export interface LifeItemHabitLogLike {
   date: Date | string;
   value?: number;
   note?: string | null;
+  level?: string | null;
 }
 
 export interface LifeItemLike {
@@ -410,14 +417,18 @@ export function buildHabitMetadata(opts: {
   cadence?: string;
   target?: number;
   unit?: string;
+  minLabel?: string;
   existing?: ItemMetadata | null;
 }): ItemMetadata {
   const isCreate = !opts.existing;
-  return mergeDefinedMetadata(opts.existing, {
+  const meta = mergeDefinedMetadata(opts.existing, {
     cadence: opts.cadence ?? (isCreate ? "daily" : undefined),
     target: opts.target ?? (isCreate ? 1 : undefined),
     unit: opts.unit,
+    minLabel: opts.minLabel,
   });
+  if (meta.minLabel === "") delete meta.minLabel;
+  return meta;
 }
 
 export function buildJournalMetadata(opts: {
@@ -499,7 +510,7 @@ export function serializeHabit(
     cadence: typeof meta?.cadence === "string" ? meta.cadence : "daily",
     target: typeof meta?.target === "number" ? meta.target : 1,
     unit: typeof meta?.unit === "string" ? meta.unit : null,
-    streak: typeof meta?.streak === "number" ? meta.streak : 0,
+    minLabel: typeof meta?.minLabel === "string" ? meta.minLabel : null,
   };
 
   if (!logs) return base;
@@ -512,6 +523,7 @@ export function serializeHabit(
   return {
     ...base,
     ...(doneToday !== undefined ? { doneToday } : {}),
+    ...(anchor ? { momentum7d: computeHabitMomentum(logs, anchor.todayKey) } : {}),
     consistency7d: computeSevenDayConsistency(
       logs.map((l) => l.date),
       anchor ? anchor.todayUtc : now,
@@ -520,6 +532,7 @@ export function serializeHabit(
       date: toIsoOrNull(l.date),
       value: l.value ?? 1,
       note: l.note ?? null,
+      level: toHabitLevel(l.level),
     })),
   };
 }
@@ -561,26 +574,31 @@ export async function toggleHabitLogForDayKey(input: {
   dateKey: string;
   value?: number;
   note?: string | null;
+  level?: HabitLevel;
 }) {
+  const level = input.level ?? "normal";
   const { dayUtc, nextDayUtc } = habitDayRange(input.dateKey);
-  const deleted = await db.habitLog.deleteMany({
-    where: {
-      itemId: input.itemId,
-      date: { gte: dayUtc, lt: nextDayUtc },
-    },
-  });
-  if (deleted.count > 0) {
-    return { logged: false as const };
+  const where = { itemId: input.itemId, date: { gte: dayUtc, lt: nextDayUtc } };
+  const existing = await db.habitLog.findMany({ where });
+  if (existing.length === 0) {
+    const log = await db.habitLog.create({
+      data: {
+        itemId: input.itemId,
+        date: dayUtc,
+        value: input.value ?? 1,
+        note: input.note ?? null,
+        level,
+      },
+    });
+    return { logged: true as const, level, log };
   }
-  const log = await db.habitLog.create({
-    data: {
-      itemId: input.itemId,
-      date: dayUtc,
-      value: input.value ?? 1,
-      note: input.note ?? null,
-    },
-  });
-  return { logged: true as const, log };
+  if (existing.some((l) => l.level === level)) {
+    await db.habitLog.deleteMany({ where });
+    return { logged: false as const, level: null };
+  }
+  // Switch level, keeping value and note, so a day never holds two levels.
+  await db.habitLog.updateMany({ where, data: { level } });
+  return { logged: true as const, level, log: { ...existing[0]!, level } };
 }
 
 export function serializeJournal(item: LifeItemLike, opts: { includeContent?: boolean } = {}) {

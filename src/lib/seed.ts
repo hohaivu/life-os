@@ -248,14 +248,14 @@ async function main() {
     title: "Meditate 10 minutes",
     domainId: dmap.life,
     status: "active",
-    metadata: { cadence: "daily", target: 10, unit: "min", streak: 4 },
+    metadata: { cadence: "daily", target: 10, unit: "min" },
   });
   const runHabit = await item({
     type: "habit",
     title: "Run / Walk 5km",
     domainId: dmap.life,
     status: "active",
-    metadata: { cadence: "daily", target: 5, unit: "km", streak: 2 },
+    metadata: { cadence: "daily", target: 5, unit: "km" },
   });
   const readHabit = await item({
     type: "habit",
@@ -263,21 +263,21 @@ async function main() {
     domainId: dmap.growth,
     status: "active",
     projectId: pmap["Read 24 Books"],
-    metadata: { cadence: "daily", target: 20, unit: "pages", streak: 6 },
+    metadata: { cadence: "daily", target: 20, unit: "pages", minLabel: "1 page" },
   });
   const waterHabit = await item({
     type: "habit",
     title: "Drink 2L water",
     domainId: dmap.life,
     status: "active",
-    metadata: { cadence: "daily", target: 2, unit: "L", streak: 9 },
+    metadata: { cadence: "daily", target: 2, unit: "L" },
   });
   const writeHabit = await item({
     type: "habit",
     title: "Morning pages",
     domainId: dmap.life,
     status: "active",
-    metadata: { cadence: "daily", target: 1, unit: "entry", streak: 3 },
+    metadata: { cadence: "daily", target: 1, unit: "entry" },
   });
 
   // Habit logs for the last 14 days

@@ -11,6 +11,7 @@ interface StoredHabitLog {
   date: Date;
   value: number;
   note: string | null;
+  level: string;
   createdAt: Date;
 }
 
@@ -31,6 +32,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
       findUnique: vi.fn(),
     },
     habitLog: {
+      findMany: vi.fn(),
       create: vi.fn(),
       deleteMany: vi.fn(),
     },
@@ -92,11 +94,23 @@ describe("Client habit today actions, preference hydration, and local-day rollov
       const value = settings.get(where.id);
       return value !== undefined ? { id: where.id, value } : null;
     });
+    mockDb.habitLog.findMany.mockImplementation(
+      async ({ where }: { where: { itemId: string; date: { gte: Date; lt: Date } } }) =>
+        habitLogs.filter(
+          (l) => l.itemId === where.itemId && l.date >= where.date.gte && l.date < where.date.lt,
+        ),
+    );
     mockDb.habitLog.create.mockImplementation(
       async ({
         data,
       }: {
-        data: { itemId: string; date: Date; value?: number; note?: string | null };
+        data: {
+          itemId: string;
+          date: Date;
+          value?: number;
+          note?: string | null;
+          level?: string;
+        };
       }) => {
         const created: StoredHabitLog = {
           id: `hlog-${++logSeq}`,
@@ -104,6 +118,7 @@ describe("Client habit today actions, preference hydration, and local-day rollov
           date: data.date,
           value: data.value ?? 1,
           note: data.note ?? null,
+          level: data.level ?? "normal",
           createdAt: new Date(),
         };
         habitLogs.push(created);
@@ -177,6 +192,7 @@ describe("Client habit today actions, preference hydration, and local-day rollov
       date: new Date("2026-07-01T00:00:00.000Z"),
       value: 1,
       note: null,
+      level: "normal",
       createdAt: new Date("2026-07-01T00:00:00.000Z"),
     });
 
@@ -225,6 +241,7 @@ describe("Client habit today actions, preference hydration, and local-day rollov
       date: new Date("2026-07-01T00:00:00.000Z"),
       value: 1,
       note: null,
+      level: "normal",
       createdAt: new Date("2026-07-01T00:00:00.000Z"),
     });
 

@@ -10,7 +10,7 @@ import type {
   FinanceAccount,
   FinanceBudget,
 } from "@prisma/client";
-import type { ItemStatus, ItemType } from "@/lib/constants";
+import type { HabitLevel, ItemStatus, ItemType } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
@@ -83,7 +83,7 @@ export interface HabitMetadata {
   cadence?: string;
   target?: number;
   unit?: string;
-  streak?: number;
+  minLabel?: string;
   consistency7d?: number;
 }
 
@@ -265,8 +265,8 @@ export interface DashboardStatsDTO {
     title: string;
     target?: number;
     unit?: string;
-    doneThisWeek: number;
-    streak: number;
+    minLabel?: string;
+    momentum7d: Array<HabitLevel | null>;
   }>;
   lastReview: RawReviewDTO | null;
   reviewCount: number;
@@ -288,7 +288,6 @@ export interface InsightsResponse {
     title: string;
     target?: number;
     unit?: string;
-    streak: number;
     consistency: number;
     days: Array<{ date: string; done: boolean }>;
   }>;
@@ -677,6 +676,7 @@ export interface ApiTokenSummary {
 
 export interface HabitToggleResponse {
   logged: boolean;
+  level: HabitLevel | null;
   log?: HabitLogDTO;
 }
 
