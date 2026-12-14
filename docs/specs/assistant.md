@@ -23,6 +23,7 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 | `pickMainAndLight` and `loadNextTaskCandidates` | `src/lib/services/next-task.ts` | Pick the main task and the light task from stored items.    |
 | MCP server                                      | `src/lib/mcp/server.ts`         | Exposes tools, resources, and prompts.                      |
 | `GET /api/next-task`                            | `src/routes/api/next-task.ts`   | Returns the main task and the light task for the dashboard. |
+| `resolveLanguageModel`                          | `src/lib/ai/provider.ts`        | Returns the model for the main or cheap tier.               |
 
 ## Chat turn flow
 
@@ -34,6 +35,54 @@ The assistant domain runs the AI manager agent. It reads the owner's data, answe
 6. The agent saves the assistant message with its tool calls.
 
 Reason: the 5-step limit caps the cost of one chat turn. The code does not state a reason for the exact number.
+
+## Model resolution
+
+The model resolution code picks the AI provider and the model ID for each AI call.
+
+- **Main tier:** the model for the manager agent chat.
+- **Cheap tier:** the model for short tasks, such as inbox triage.
+
+### Built-in models
+
+- `src/lib/ai/models.ts` is the single source of provider values and built-in model IDs.
+- Anthropic main tier is `claude-opus-5-5`. Anthropic cheap tier is `claude-haiku-5-5`.
+- Other providers have no built-in model ID. The owner sets one. Reason: see `docs/decisions/2026-12-14-ai-model-tiers.md`.
+- `DEFAULT_AI_PROVIDER` is `anthropic`.
+
+### Resolving a model
+
+`resolveLanguageModel(userId, tier)` in `src/lib/ai/provider.ts` returns the model for a tier. The default tier is main.
+
+For the main tier, the code uses the first value that exists:
+
+1. The owner's `aiModel` preference.
+2. The environment variable `AI_MODEL`.
+3. The provider's built-in main model.
+
+For the cheap tier:
+
+- The provider's built-in cheap model is used when the provider has one.
+- Otherwise the cheap tier uses the same model as the main tier.
+
+- For Anthropic, the owner's `aiModel` changes only the main tier. Reason: not stated in the code.
+- When no model ID exists, the call throws `AiConfigurationError`. The message names Settings → AI and `AI_MODEL`. Reason: not stated in the code.
+- The manager agent uses the main tier. Reason: not stated in the code.
+
+### Provider selection
+
+- The default provider is `anthropic`. Reason: see `docs/decisions/2026-12-14-ai-model-tiers.md`.
+- A stored `z-ai-sdk` value, or an unknown value, reads as `anthropic`. Reason: the built-in Z.AI SDK path was removed.
+- `custom` is an alias of `openai-compatible`. Reason: not stated in the code.
+- When the provider is `anthropic`, settings hold no key or base URL, and `ANTHROPIC_API_KEY` is blank, the app infers the provider from environment variables. Reason: keeps environment-only setups working.
+
+### Smart inbox triage
+
+- The smart-inbox route runs triage on the cheap tier. Reason: see `docs/decisions/2026-12-14-ai-model-tiers.md`.
+- `suggestInboxTriage` in `src/lib/ai/smart-inbox.ts` asks the model for structured output.
+- The output has `suggestions`. Each suggestion has `index`, `type`, `domainKey`, `projectId`, and `reason`.
+- A suggestion with an unknown item index is dropped.
+- Errors return an empty suggestion list and an error message.
 
 ## Tool classes
 
@@ -189,6 +238,8 @@ Reason: not stated in the code.
 - The agent runs at most 5 steps per chat turn. Reason: the code sets this limit.
 - The guard never lets a refused obligation change write anything. Reason: a refused call must leave the item unchanged.
 - `unstickMe` writes only `lastSlipReason`. Reason: the stuck help must not change the plan.
+- Only `src/lib/ai/models.ts` holds built-in model IDs. Reason: the code marks it as the one place for these values.
+- A call with no model ID does not run with a guessed ID. Reason: see `docs/decisions/2026-12-14-ai-model-tiers.md`.
 
 ## Open questions
 
@@ -199,3 +250,4 @@ Reason: not stated in the code.
 ## Related decisions
 
 - `docs/decisions/2026-12-13-commitment-and-obligation-columns.md`
+- `docs/decisions/2026-12-14-ai-model-tiers.md`

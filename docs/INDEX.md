@@ -22,3 +22,4 @@
 - `docs/decisions/2026-12-13-clean-slate-offered-not-automatic.md`: Clean Slate shows an offer and never runs on its own.
 - `docs/decisions/2026-12-13-notification-groups-and-quiet-hours.md`: notifications use four groups and quiet hours, and held messages are dropped.
 - `docs/decisions/2026-12-13-reminders-morning-digest.md`: reminders are delivered in the daily morning digest, with no frequent scheduler and no web screen.
+- `docs/decisions/2026-12-14-ai-model-tiers.md`: two AI model tiers; only Anthropic has built-in model IDs.
