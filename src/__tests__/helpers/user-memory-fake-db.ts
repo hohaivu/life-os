@@ -52,16 +52,14 @@ export function createUserMemoryFake() {
       apply(row, data);
       return { ...row };
     }),
-    deleteMany: vi.fn(
-      async ({ where }: { where: { id?: string; expiresAt?: { lt: Date } } }) => {
-        const lt = where.expiresAt?.lt;
-        const doomed = rows.filter((r) =>
-          lt ? r.expiresAt !== null && r.expiresAt < lt : r.id === where.id,
-        );
-        for (const r of doomed) rows.splice(rows.indexOf(r), 1);
-        return { count: doomed.length };
-      },
-    ),
+    deleteMany: vi.fn(async ({ where }: { where: { id?: string; expiresAt?: { lt: Date } } }) => {
+      const lt = where.expiresAt?.lt;
+      const doomed = rows.filter((r) =>
+        lt ? r.expiresAt !== null && r.expiresAt < lt : r.id === where.id,
+      );
+      for (const r of doomed) rows.splice(rows.indexOf(r), 1);
+      return { count: doomed.length };
+    }),
   };
 
   return { rows, userMemory };

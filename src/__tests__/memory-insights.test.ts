@@ -98,7 +98,10 @@ describe("runMemoryInsights", () => {
   });
 
   it("never changes an explicit memory and deletes only expired rows", async () => {
-    await observeMemory({ key: "focus", category: "c", value: "mornings", source: "explicit" }, NOW);
+    await observeMemory(
+      { key: "focus", category: "c", value: "mornings", source: "explicit" },
+      NOW,
+    );
     await observeMemory(
       { key: "old", category: "c", value: "v", source: "inferred" },
       new Date(NOW.getTime() - 91 * DAY),

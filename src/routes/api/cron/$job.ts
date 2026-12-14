@@ -133,8 +133,7 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   const morningScheduler =
     job === "morning" ? await tryRunDailyScheduler(dateKey, now, timezone) : null;
   // Vercel Hobby allows one daily cron, so the memory insight pass rides the morning run too.
-  const memoryInsights =
-    job === "morning" ? await tryRunDailyMemoryInsights(dateKey, now) : null;
+  const memoryInsights = job === "morning" ? await tryRunDailyMemoryInsights(dateKey, now) : null;
   const morningExtra = {
     ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
     ...(memoryInsights ? { memoryInsights } : {}),

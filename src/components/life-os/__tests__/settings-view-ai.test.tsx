@@ -32,6 +32,7 @@ vi.mock("@/components/theme-provider", () => ({
 }));
 vi.mock("../mcp-settings-card", () => ({ McpSettingsCard: () => null }));
 vi.mock("../notification-settings-card", () => ({ NotificationSettingsCard: () => null }));
+vi.mock("../memory-inspector-card", () => ({ MemoryInspectorCard: () => null }));
 
 import { SettingsView } from "../views/settings-view";
 

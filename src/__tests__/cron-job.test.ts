@@ -13,39 +13,39 @@ const {
   mockRunScheduler,
   mockRunMemoryInsights,
 } = vi.hoisted(() => ({
-    mockDb: {
-      user: {
-        findFirst: vi.fn(),
-      },
-      setting: {
-        findUnique: vi.fn(),
-      },
-      notificationLog: {
-        create: vi.fn(),
-      },
-      item: {
-        findMany: vi.fn(),
-        count: vi.fn(),
-      },
-      financeTransaction: {
-        aggregate: vi.fn(),
-        findMany: vi.fn(),
-      },
-      pendingAction: {
-        findMany: vi.fn(),
-      },
-      project: {
-        findMany: vi.fn(),
-      },
-      reminder: {
-        findMany: vi.fn(),
-        updateMany: vi.fn(),
-      },
+  mockDb: {
+    user: {
+      findFirst: vi.fn(),
     },
-    mockIsSlackConfigured: vi.fn<() => boolean>(),
-    mockPostSlackMessage: vi.fn(),
-    mockRunScheduler: vi.fn(),
-    mockRunMemoryInsights: vi.fn(),
+    setting: {
+      findUnique: vi.fn(),
+    },
+    notificationLog: {
+      create: vi.fn(),
+    },
+    item: {
+      findMany: vi.fn(),
+      count: vi.fn(),
+    },
+    financeTransaction: {
+      aggregate: vi.fn(),
+      findMany: vi.fn(),
+    },
+    pendingAction: {
+      findMany: vi.fn(),
+    },
+    project: {
+      findMany: vi.fn(),
+    },
+    reminder: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
+  },
+  mockIsSlackConfigured: vi.fn<() => boolean>(),
+  mockPostSlackMessage: vi.fn(),
+  mockRunScheduler: vi.fn(),
+  mockRunMemoryInsights: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
