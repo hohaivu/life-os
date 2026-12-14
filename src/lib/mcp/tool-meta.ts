@@ -58,6 +58,7 @@ export const MCP_TOOL_ANNOTATIONS: Record<McpToolName, ToolAnnotations> = {
   manageRecurringExpense: MUTATE,
   manageInstallment: MUTATE,
   manageSafeToSpendSetup: MUTATE,
+  manageCoolingOffCart: MUTATE,
   manageHabit: MUTATE,
   manageJournal: MUTATE,
   manageSymptom: MUTATE,
