@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { HABIT_LEVELS } from "@/lib/constants";
+
 // Wire shapes of the core manager tools (tools.ts, reminder-tools.ts, focus-tools.ts, capture-tools.ts). Dates are ISO strings.
 
 export const getTodayContextOutputSchema = z.object({
@@ -50,6 +52,7 @@ export const getTodayContextOutputSchema = z.object({
     z.object({
       id: z.string(),
       title: z.string(),
+      minLabel: z.string().nullable(),
       doneToday: z.boolean(),
       consistency7d: z.number(),
     }),
@@ -134,6 +137,7 @@ export const toggleHabitOutputSchema = z.object({
   itemId: z.string(),
   date: z.string(),
   logged: z.boolean(),
+  level: z.enum(HABIT_LEVELS).nullable(),
   value: z.number(),
   consistency7d: z.number(),
 });

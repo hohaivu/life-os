@@ -182,8 +182,11 @@ describe("MCP output schemas and structuredContent", () => {
           date: T1,
           value: 1,
           note: null,
+          level: "normal",
           createdAt: T1,
         });
+        // First read: the day has no log yet, so toggle creates one.
+        mockDb.habitLog.findMany.mockResolvedValueOnce([]);
         mockDb.habitLog.findMany.mockResolvedValue([{ id: "log-1", itemId: "habit-1", date: T1 }]);
       },
     },
