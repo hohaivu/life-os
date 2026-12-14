@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import type { Prisma } from "@prisma/client";
 import { bad, ok } from "@/lib/api";
 import { runInBackground } from "@/lib/background";
 import { db } from "@/lib/db";
@@ -11,7 +10,7 @@ import {
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
 import { resolveUserTimezone } from "@/lib/services/preferences";
-import { buildProposalCardBlocks } from "@/lib/slack/blocks";
+import { postProposalCard, runSlackAgentTurn } from "@/lib/slack/agent-turn";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
 
@@ -73,6 +72,8 @@ export const Route = createFileRoute("/api/slack/interactions")({
         if (allowedUserId && slackUserId !== allowedUserId) {
           return ok({ ok: true, ignored: "unauthorized_user" });
         }
+        // AI buttons fail closed: legacy prefixes above allow anyone when the owner ID is unset.
+        const isOwner = Boolean(allowedUserId) && slackUserId === allowedUserId;
 
         const actions = Array.isArray(payload.actions) ? payload.actions : [];
         const channelId = String(payload.channel?.id || "");
@@ -149,27 +150,33 @@ export const Route = createFileRoute("/api/slack/interactions")({
                   },
                 });
 
-                if (channelId && threadTs) {
-                  const blocks = buildProposalCardBlocks(proposal);
-                  const posted = await postSlackMessage({
-                    channel: channelId,
-                    threadTs,
-                    text: proposal.summary,
-                    blocks,
-                  });
-                  if (posted?.ts) {
-                    await db.pendingAction.update({
-                      where: { id: proposal.id },
-                      data: {
-                        channelRef: {
-                          channelId,
-                          messageTs: posted.ts,
-                          threadTs,
-                        } as Prisma.InputJsonValue,
-                      },
-                    });
-                  }
-                }
+                if (channelId && threadTs) await postProposalCard(proposal, channelId, threadTs);
+                continue;
+              }
+
+              if (prefix === "energy_pick" && arg) {
+                const energy = Number(arg);
+                if (!isOwner || !channelId || !threadTs || ![1, 2, 3].includes(energy)) continue;
+                await runSlackAgentTurn({
+                  channelId,
+                  threadTs,
+                  userMessage: `Năng lượng của mình lúc này: ${energy}/3. Gợi ý giúp mình 1 việc chính và 1 phương án nhẹ.`,
+                });
+                continue;
+              }
+
+              if (prefix === "unstick_me" && arg) {
+                if (!isOwner || !channelId || !threadTs) continue;
+                const item = await db.item.findUnique({
+                  where: { id: arg },
+                  select: { id: true, title: true },
+                });
+                if (!item) continue;
+                await runSlackAgentTurn({
+                  channelId,
+                  threadTs,
+                  userMessage: `Mình đang kẹt với việc "${item.title}" (itemId: ${item.id}). Giúp mình gỡ kẹt.`,
+                });
                 continue;
               }
 

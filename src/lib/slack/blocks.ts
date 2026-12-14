@@ -10,8 +10,9 @@ export type SlackBlock = NonNullable<
 export function getAppBaseUrl(): string {
   const explicit = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
   if (explicit) return explicit;
-  const vercelUrl = process.env.VERCEL_URL?.trim().replace(/\/+$/, "");
-  if (vercelUrl) return vercelUrl.startsWith("http") ? vercelUrl : `https://${vercelUrl}`;
+  // Not VERCEL_URL: it is the per-deployment URL behind Deployment Protection; the production domain is stable.
+  const productionHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim().replace(/\/+$/, "");
+  if (productionHost) return `https://${productionHost}`;
   return "http://localhost:3000";
 }
 
@@ -24,16 +25,24 @@ function buildDashboardActionUrl(baseUrl: string, actionId: string): string {
   return `${baseUrl}/app?view=dashboard&action=${encodeURIComponent(actionId)}`;
 }
 
-function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
+// Buttons `<actionPrefix>:1..n`, one per label, value = the 1-based score.
+function buildScoreActionsBlock(actionPrefix: string, labels: string[]): SlackBlock {
   return {
     type: "actions",
-    elements: [1, 2, 3, 4, 5].map((score) => ({
+    elements: labels.map((label, i) => ({
       type: "button" as const,
-      text: { type: "plain_text" as const, text: `${labelPrefix} ${score}/5`, emoji: true },
-      action_id: `mood_set:${score}`,
-      value: String(score),
+      text: { type: "plain_text" as const, text: label, emoji: true },
+      action_id: `${actionPrefix}:${i + 1}`,
+      value: String(i + 1),
     })),
   };
+}
+
+function buildMoodActionsBlock(labelPrefix: string): SlackBlock {
+  return buildScoreActionsBlock(
+    "mood_set",
+    [1, 2, 3, 4, 5].map((score) => `${labelPrefix} ${score}/5`),
+  );
 }
 
 const REMINDER_SECTION_HEADER = "*⏰ Nhắc hôm nay:*";
@@ -292,6 +301,12 @@ export function buildMorningBriefingBlocks(input: {
           action_id: `task_slip:${firstTask.id}`,
           value: firstTask.id,
         },
+        {
+          type: "button",
+          text: { type: "plain_text", text: "🧗 Gỡ kẹt", emoji: true },
+          action_id: `unstick_me:${firstTask.id}`,
+          value: firstTask.id,
+        },
       ],
     });
   } else {
@@ -303,6 +318,10 @@ export function buildMorningBriefingBlocks(input: {
       },
     });
   }
+  blocks.push(
+    { type: "section", text: { type: "mrkdwn", text: "Năng lượng sáng nay? _(tuỳ chọn)_" } },
+    buildScoreActionsBlock("energy_pick", ["🪫 Đuối", "🙂 Vừa", "⚡ Sung"]),
+  );
 
   if (input.reminders && input.reminders.length > 0) {
     blocks.push(...buildReminderSectionBlocks(input.reminders));

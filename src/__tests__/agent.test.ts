@@ -281,6 +281,32 @@ describe("runManagerAgent tool-error handling", () => {
     expect(systemPrompt).toContain("mình – bạn");
   });
 
+  it("appends channelNote to the system prompt only when given", async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: [makeTextResult("Đã ghi."), makeTextResult("Ok.")],
+    });
+    mockResolveLanguageModel.mockResolvedValue({
+      model,
+      provider: "openai",
+      modelId: "mock-model",
+    });
+
+    await runManagerAgent({
+      threadId: "slack-C1-1",
+      channel: "slack",
+      userMessage: "mua sữa",
+      channelNote: "Tin nhắn này đến từ kênh #dump.",
+    });
+    await runManagerAgent({ threadId: "web-main", channel: "web", userMessage: "chào" });
+
+    const systemPrompts = model.doGenerateCalls.map(
+      (call) => call.prompt.find((m) => m.role === "system")?.content,
+    );
+    expect(systemPrompts[0]).toContain("\n\nTin nhắn này đến từ kênh #dump.\n\nGhi nhớ dài hạn");
+    expect(systemPrompts[1]).not.toContain("#dump");
+    expect(systemPrompts[1]).toContain("trên cả Web và Slack.\n\nGhi nhớ dài hạn");
+  });
+
   it("includes one-main-one-light & unstickMe prompt rules and runs suggestNextTask cleanly", async () => {
     mockDb.item.findMany.mockResolvedValueOnce([
       {

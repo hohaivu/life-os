@@ -14,6 +14,7 @@ export interface RunManagerAgentInput {
   userMessage: string;
   userId?: string;
   channelRef?: SlackChannelRef | null;
+  channelNote?: string;
 }
 
 export interface RunManagerAgentOutput {
@@ -27,6 +28,7 @@ function buildSystemPrompt(opts: {
   timezone: string;
   currency: "VND" | "USD";
   memories: { category: string; key: string; value: string }[];
+  channelNote?: string;
 }): string {
   const memorySection =
     opts.memories.length > 0
@@ -58,7 +60,7 @@ Nguyên tắc cốt lõi dành cho người dễ bị quá tải / kỷ luật t
 12. **Hạn thật và lời hứa**: Luôn nêu hạn thật và người đã hứa khi nhắc tới việc đó. Không bao giờ tự dời/cất việc có hạn thật hoặc đã hứa với người khác: hỏi trước, hoặc dùng \`proposeGuiltFreeReschedule\`.
 13. **Trạng thái cam kết khi ghi nhanh**: Ghi nhanh mặc định là \`idea\`; chỉ đặt \`commit\` khi người dùng nói rõ sẽ làm.
 14. **Trả lời ngắn gọn, rõ ràng, có cấu trúc dễ đọc** trên cả Web và Slack.
-
+${opts.channelNote ? `\n${opts.channelNote}\n` : ""}
 Ghi nhớ dài hạn về người dùng (UserMemory):
 ${memorySection}`;
 }
@@ -156,7 +158,7 @@ function formatProposalsNotice(proposals: PendingAction[]): string {
 }
 
 export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunManagerAgentOutput> {
-  const { threadId, channel, userMessage, userId, channelRef } = input;
+  const { threadId, channel, userMessage, userId, channelRef, channelNote } = input;
   const trimmedMessage = userMessage.trim();
 
   const [prefs, recentMessages, memories] = await Promise.all([
@@ -215,6 +217,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       timezone,
       currency: defaultCurrency,
       memories,
+      channelNote,
     }),
     messages,
     tools,
