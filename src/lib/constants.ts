@@ -152,6 +152,8 @@ export const MEMORY_SOURCES = ["explicit", "inferred", "slip_event"] as const;
 
 export type MemorySource = (typeof MEMORY_SOURCES)[number];
 
+export const ADDRESS_FORM_KEY = "address_form";
+
 export function isItemStatus(value: string | null | undefined): value is ItemStatus {
   return typeof value === "string" && value in STATUS_META;
 }

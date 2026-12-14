@@ -1,13 +1,12 @@
 import type { UserMemory } from "@prisma/client";
-import { MEMORY_SOURCES, type MemorySource } from "@/lib/constants";
+import { ADDRESS_FORM_KEY, MEMORY_SOURCES, type MemorySource } from "@/lib/constants";
 import { db } from "@/lib/db";
 import type { MemoryDto } from "@/types/life-os";
 
-export { MEMORY_SOURCES, type MemorySource };
+export { ADDRESS_FORM_KEY, MEMORY_SOURCES, type MemorySource };
 
 export const MEMORY_MIN_EVIDENCE = 3;
 export const MEMORY_TTL_DAYS = 90;
-export const ADDRESS_FORM_KEY = "address_form";
 export const DEFAULT_ADDRESS_FORM = "mình – bạn";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
