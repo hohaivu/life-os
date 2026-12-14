@@ -40,6 +40,7 @@ export const MCP_TOOL_ANNOTATIONS: Record<McpToolName, ToolAnnotations> = {
   findFinanceTransactions: READ,
   getSafeToSpend: READ,
   suggestNextTask: READ,
+  recallLearning: READ,
   getFinanceSummary: READ,
   listPendingActions: READ,
   listGoalsAndProjects: READ,

@@ -133,17 +133,17 @@ describe("MCP output schemas and structuredContent", () => {
     mockDb.domain.findUnique.mockResolvedValue({ id: LIFE.id });
   });
 
-  it("lists 36 tools, each with an object outputSchema and its annotations", async () => {
+  it("lists 37 tools, each with an object outputSchema and its annotations", async () => {
     const { tools } = (await rpc(1, "tools/list", {})) as { tools: ListedTool[] };
 
-    expect(tools).toHaveLength(36);
+    expect(tools).toHaveLength(37);
     for (const t of tools) {
       expect(t.outputSchema?.type, t.name).toBe("object");
       expect(t.annotations, t.name).toEqual(MCP_TOOL_ANNOTATIONS[t.name]);
     }
   });
 
-  it("lists exactly the 8 read-only tools, with output schemas, for a read token", async () => {
+  it("lists exactly the 9 read-only tools, with output schemas, for a read token", async () => {
     authAs("read");
     const { tools } = (await rpc(2, "tools/list", {})) as { tools: ListedTool[] };
 
@@ -154,6 +154,7 @@ describe("MCP output schemas and structuredContent", () => {
       "getTodayContext",
       "listGoalsAndProjects",
       "listPendingActions",
+      "recallLearning",
       "searchItems",
       "suggestNextTask",
     ]);
@@ -197,6 +198,14 @@ describe("MCP output schemas and structuredContent", () => {
         mockDb.item.findFirst.mockResolvedValue({ id: "habit-1", title: "Piano" });
         mockDb.habitLog.findMany.mockResolvedValue([{ date: T1, note: "Scales, fixed tempo" }]);
       },
+    },
+    {
+      name: "recallLearning",
+      args: { topic: "rust" },
+      arrange: () =>
+        mockDb.item.findMany.mockResolvedValue([
+          { id: "note-1", title: "Rust ownership", type: "note", content: "Borrow rules" },
+        ]),
     },
     {
       name: "manageTask",

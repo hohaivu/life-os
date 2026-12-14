@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import {
   archiveTypedItem,
   buildItemTagsCreate,
+  buildItemTextSearchOr,
   buildItemTagsReplace,
   completedAtForStatus,
   findProject,
@@ -20,7 +21,15 @@ import {
   serializeProject,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM, PROJECT_STATUS_ENUM } from "@/lib/validators";
-import { manageItemOutputSchema, manageProjectOutputSchema } from "./output-schemas/life";
+import {
+  manageItemOutputSchema,
+  manageProjectOutputSchema,
+  recallLearningOutputSchema,
+} from "./output-schemas/life";
+
+// Fixed retrieval-practice prompt (report §6.4).
+const RECALL_QUESTION = "Không nhìn lại bài, bạn còn nhớ ý nào dùng được cho việc hiện tại?";
+const RECALL_TAKEAWAY_MAX = 280;
 
 const MANAGED_ITEM_TYPES = ["goal", "milestone", "note", "idea", "bookmark"] as const;
 type ManagedItemType = (typeof MANAGED_ITEM_TYPES)[number];
@@ -355,6 +364,34 @@ export function buildItemTools() {
         return {
           action: "update",
           project: serializeProject(updated),
+        };
+      },
+    }),
+
+    recallLearning: tool({
+      description:
+        "Read-only. Use when the owner comes back to a topic they studied. Returns one recall `question` and up to 3 of the owner's saved notes/bookmarks on the topic. Rules: (1) ask `question` first and wait for the owner's answer before showing `notes`; (2) never schedule reviews, count items to review, or mention how long since the owner studied; (3) when the owner finishes reading or learning something, ask them for one line \"mình học được gì\" (do not summarise for them) and add it to that note or bookmark with `manageItem` `update` (`content`), keeping the existing content.",
+      inputSchema: z.object({
+        topic: z.string().trim().min(1).max(200),
+      }),
+      outputSchema: recallLearningOutputSchema,
+      execute: async ({ topic }): Promise<z.infer<typeof recallLearningOutputSchema>> => {
+        const items = await db.item.findMany({
+          where: {
+            type: { in: ["note", "bookmark"] },
+            status: { not: "archived" },
+            OR: buildItemTextSearchOr(topic),
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 3,
+          select: { id: true, title: true, type: true, content: true },
+        });
+        return {
+          question: RECALL_QUESTION,
+          notes: items.map(({ content, ...item }) => ({
+            ...item,
+            takeaway: content?.trim().slice(0, RECALL_TAKEAWAY_MAX) || null,
+          })),
         };
       },
     }),

@@ -231,7 +231,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 36 tools via tools/list", async () => {
+  it("lists all 37 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
@@ -241,7 +241,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       inputSchema?: { properties?: { kind?: { enum?: string[] } } };
     }>;
     const toolNames = tools.map((t) => t.name);
-    expect(toolNames).toHaveLength(36);
+    expect(toolNames).toHaveLength(37);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
@@ -269,6 +269,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "manageReminder",
         "manageItem",
         "manageProject",
+        "recallLearning",
         "suggestNextTask",
         "unstickMe",
         "declareBacklogBankruptcy",
@@ -331,6 +332,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "getTodayContext",
         "listGoalsAndProjects",
         "listPendingActions",
+        "recallLearning",
         "searchItems",
         "suggestNextTask",
       ].sort(),
