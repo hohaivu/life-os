@@ -72,9 +72,15 @@ For the cheap tier:
 ### Provider selection
 
 - The default provider is `anthropic`. Reason: see `docs/decisions/2026-12-14-ai-model-tiers.md`.
-- A stored `z-ai-sdk` value, or an unknown value, reads as `anthropic`. Reason: the built-in Z.AI SDK path was removed.
+- A stored `z-ai-sdk` value, or an unknown stored value, counts as unset. Reason: the built-in Z.AI SDK path was removed.
+- An unset provider uses the environment. Reason: keeps environment-only setups working.
+  1. `AI_PROVIDER`, when it names a provider.
+  2. `GOOGLE_GENERATIVE_AI_API_KEY`, then `OPENAI_API_KEY`, then `ANTHROPIC_API_KEY`.
+  3. `AI_BASE_URL` or `AI_API_KEY`, which selects `openai-compatible`.
+- An unset provider with no environment provider uses `anthropic` when a key or base URL is saved. Reason: not stated in the code.
+- The settings API shows `anthropic` for an unset provider. Reason: not stated in the code.
+- A stored `anthropic` value always resolves to `anthropic`, and `AI_API_KEY` is accepted for it. Reason: not stated in the code.
 - `custom` is an alias of `openai-compatible`. Reason: not stated in the code.
-- When the provider is `anthropic`, settings hold no key or base URL, and `ANTHROPIC_API_KEY` is blank, the app infers the provider from environment variables. Reason: keeps environment-only setups working.
 
 ### Smart inbox triage
 

@@ -14,40 +14,40 @@ The reviews domain records the owner's daily and weekly reflections and one Nort
 
 ## Entry points
 
-| Entry point                                       | Code                                    | Purpose                                                                        |
-| ------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
-| Reviews screen                                    | `src/components/life-os/views/reviews-view.tsx` | Writes, lists, and deletes reviews, and edits the North Star.          |
-| `GET /api/reviews`                                | `src/routes/api/reviews/index.ts`       | Returns up to 50 reviews, newest date first. Takes an optional `type` filter. |
-| `POST /api/reviews`                               | `src/routes/api/reviews/index.ts`       | Creates a review. Requires `type` and `date`.                                  |
-| `PATCH /api/reviews/:id`                          | `src/routes/api/reviews/$id.ts`         | Updates review fields. The screen does not call it.                            |
-| `DELETE /api/reviews/:id`                         | `src/routes/api/reviews/$id.ts`         | Deletes a review.                                                              |
-| `GET` and `PATCH /api/preferences`                | `src/routes/api/preferences.ts`         | Read and save preferences, including `northStar`.                              |
+| Entry point                        | Code                                            | Purpose                                                                       |
+| ---------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Reviews screen                     | `src/components/life-os/views/reviews-view.tsx` | Writes, lists, and deletes reviews, and edits the North Star.                 |
+| `GET /api/reviews`                 | `src/routes/api/reviews/index.ts`               | Returns up to 50 reviews, newest date first. Takes an optional `type` filter. |
+| `POST /api/reviews`                | `src/routes/api/reviews/index.ts`               | Creates a review. Requires `type` and `date`.                                 |
+| `PATCH /api/reviews/:id`           | `src/routes/api/reviews/$id.ts`                 | Updates review fields. The screen does not call it.                           |
+| `DELETE /api/reviews/:id`          | `src/routes/api/reviews/$id.ts`                 | Deletes a review.                                                             |
+| `GET` and `PATCH /api/preferences` | `src/routes/api/preferences.ts`                 | Read and save preferences, including `northStar`.                             |
 
 ### Client hooks
 
-| Hook                                  | Request                                          | Effect                                                     |
-| ------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
-| `useReviews(type?)`                   | `GET /api/reviews`, with `?type=` when given     | Loads reviews. The screen calls it without a type.         |
-| `useCreateReview`                     | `POST /api/reviews`                              | Refreshes the reviews and stats queries.                   |
-| `useDeleteReview`                     | `DELETE /api/reviews/:id`                        | Refreshes the reviews query.                               |
-| `useUpdateReview`                     | `PATCH /api/reviews/:id`                         | Refreshes the reviews query. The screen does not use it.   |
-| `usePreferences`, `useUpdatePreferences` | `GET` and `PATCH /api/preferences`            | Load and save the North Star.                              |
+| Hook                                     | Request                                      | Effect                                                                                     |
+| ---------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `useReviews(type?)`                      | `GET /api/reviews`, with `?type=` when given | Loads reviews. The screen passes its tab type, so the server filters before the row limit. |
+| `useCreateReview`                        | `POST /api/reviews`                          | Refreshes the reviews and stats queries.                                                   |
+| `useDeleteReview`                        | `DELETE /api/reviews/:id`                    | Refreshes the reviews query.                                                               |
+| `useUpdateReview`                        | `PATCH /api/reviews/:id`                     | Refreshes the reviews query. The screen does not use it.                                   |
+| `usePreferences`, `useUpdatePreferences` | `GET` and `PATCH /api/preferences`           | Load and save the North Star.                                                              |
 
 ## Data
 
 ### Review fields
 
-| Field                                  | Type               | Rules                                                                                  |
-| -------------------------------------- | ------------------ | -------------------------------------------------------------------------------------- |
-| `type`                                 | text               | `daily`, `weekly`, or `monthly`. Required on create.                                   |
-| `date`                                 | date and time      | Required on create.                                                                    |
-| `status`                               | text               | `pending`, `in_progress`, or `completed`. The default is `completed`.                  |
-| `wins`                                 | text               | Optional. Used by daily reflections.                                                   |
-| `notes`                                | text               | Optional.                                                                              |
-| `priorities`                           | text               | Stores a JSON array of strings. The API returns it as an array. Used for intentions.   |
-| `challenges`, `learnings`, `gratitude` | text               | Optional. Legacy fields.                                                               |
-| `mood`, `energy`                       | whole number       | Optional, from 0 to 10. Legacy fields.                                                 |
-| `weekStart`, `weekEnd`                 | date and time      | Optional. The screen does not write them. Reason: not stated in the code.              |
+| Field                                  | Type          | Rules                                                                                |
+| -------------------------------------- | ------------- | ------------------------------------------------------------------------------------ |
+| `type`                                 | text          | `daily`, `weekly`, or `monthly`. Required on create.                                 |
+| `date`                                 | date and time | Required on create.                                                                  |
+| `status`                               | text          | `pending`, `in_progress`, or `completed`. The default is `completed`.                |
+| `wins`                                 | text          | Optional. Used by daily reflections.                                                 |
+| `notes`                                | text          | Optional.                                                                            |
+| `priorities`                           | text          | Stores a JSON array of strings. The API returns it as an array. Used for intentions. |
+| `challenges`, `learnings`, `gratitude` | text          | Optional. Legacy fields.                                                             |
+| `mood`, `energy`                       | whole number  | Optional, from 0 to 10. Legacy fields.                                               |
+| `weekStart`, `weekEnd`                 | date and time | Optional. The screen does not write them. Reason: not stated in the code.            |
 
 ## Flows
 
@@ -68,7 +68,7 @@ The reviews domain records the owner's daily and weekly reflections and one Nort
 ### This week card
 
 - The card appears on the Weekly tab only.
-- It shows the intentions of the newest weekly review, under the title "This week" and that review's week date.
+- It shows the intentions of the newest weekly review, under the title "This week" and that review's week label.
 - The card is hidden when the newest weekly review has no intentions.
 
 ### Review list
@@ -85,6 +85,9 @@ The reviews domain records the owner's daily and weekly reflections and one Nort
 2. When no note exists, the screen opens the text field at once.
 3. The text field allows up to 500 characters.
 4. **Save** sends the trimmed text. **Cancel** discards the change.
+5. Text typed while a save runs stays in the field. The editor closes after a save only when the text did not change.
+6. When a save fails, the screen shows an error message and keeps the text.
+7. **Edit** moves focus to the text field. **Cancel** and a successful save move focus back to **Edit**.
 
 ### Screen states
 
@@ -100,7 +103,9 @@ The reviews domain records the owner's daily and weekly reflections and one Nort
 - The server accepts `monthly` reviews. The screen shows only daily and weekly reviews. Reason: not stated in the code.
 - The North Star holds one note of up to 500 characters. Reason: one note replaces multi-level goals and OKRs (objectives and key results), per the owner's report §2.5.
 - The server trims the North Star before it saves. Reason: not stated in the code.
-- The North Star is stored in preferences. Reason: one note needs no new table and no schema change.
+- The North Star is stored in preferences as `northStar`, with empty text as the default. Reason: one note needs no new table and no schema change.
+- A weekly review shows the week label from `weekStart`, or from `date` when `weekStart` is not set. Reason: not stated in the code.
+- The form prompts come from `REVIEW_PROMPTS` in `src/lib/constants.ts`. Reason: fewer fields, no chores, neutral tone.
 - Weekly intentions are stored in `Review.priorities`. Reason: the field already exists, so the schema does not change.
 - Legacy fields display when they hold a value. The code does not migrate or delete them. Reason: not stated in the code.
 
