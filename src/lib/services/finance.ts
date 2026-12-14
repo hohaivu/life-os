@@ -118,8 +118,9 @@ export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = 
   [K in keyof T]: K extends "limitAmount" | "carryoverAmount" ? number : T[K];
 };
 
+// shortcut: Date fields are typed as their JSON form (ISO string) though the runtime value is a Date; every caller only emits accounts as JSON. Convert in serializeAccount if an in-process caller needs a Date.
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
-  [K in keyof Omit<T, "balance" | "balanceAsOf">]: T[K];
+  [K in keyof Omit<T, "balance" | "balanceAsOf">]: T[K] extends Date ? string : T[K];
 } & {
   balance: number;
   balanceAsOf: string;
