@@ -55,6 +55,7 @@ export const MCP_TOOL_ANNOTATIONS: Record<McpToolName, ToolAnnotations> = {
   unstickMe: OVERWRITE,
   completeTask: MUTATE,
   toggleHabit: MUTATE,
+  logPractice: MUTATE,
   manageFinanceTransaction: MUTATE,
   manageSavingsGoal: MUTATE,
   manageRecurringExpense: MUTATE,

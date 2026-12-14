@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { HABIT_LEVELS } from "@/lib/constants";
 
-// Wire shapes of the core manager tools (tools.ts, reminder-tools.ts, focus-tools.ts, capture-tools.ts). Dates are ISO strings.
+// Wire shapes of the core manager tools (tools.ts, reminder-tools.ts, focus-tools.ts, capture-tools.ts, practice-tools.ts). Dates are ISO strings.
 
 export const getTodayContextOutputSchema = z.object({
   today: z.string(),
@@ -357,3 +357,15 @@ export const listPendingActionsOutputSchema = z.object({
     }),
   ),
 });
+
+export const logPracticeOutputSchema = z.union([
+  z.object({ found: z.literal(false) }),
+  z.object({
+    found: z.literal(true),
+    item: z.object({ id: z.string(), title: z.string() }),
+    saved: z.boolean(),
+    // Present only before a session (no line given).
+    loop: z.array(z.string()).optional(),
+    recent: z.array(z.object({ date: z.string(), note: z.string() })),
+  }),
+]);

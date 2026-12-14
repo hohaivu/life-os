@@ -191,6 +191,14 @@ describe("MCP output schemas and structuredContent", () => {
       },
     },
     {
+      name: "logPractice",
+      args: { itemId: "habit-1" },
+      arrange: () => {
+        mockDb.item.findFirst.mockResolvedValue({ id: "habit-1", title: "Piano" });
+        mockDb.habitLog.findMany.mockResolvedValue([{ date: T1, note: "Scales, fixed tempo" }]);
+      },
+    },
+    {
       name: "manageTask",
       args: { action: "get", taskId: "item-1" },
       arrange: () => mockDb.item.findUnique.mockResolvedValue(itemRow()),

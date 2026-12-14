@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { logPracticeOutputSchema } from "./output-schemas/core";
 import { getLocalAnchorUtcDate } from "./timezone";
 
 const MAX_NOTE_LENGTH = 500;
@@ -50,7 +51,12 @@ export function buildPracticeTools({ timezone }: { timezone: string }) {
         .refine((val) => Boolean(val.itemId) !== Boolean(val.query), {
           message: "Provide exactly one of itemId or query.",
         }),
-      execute: async ({ itemId, query, line }) => {
+      outputSchema: logPracticeOutputSchema,
+      execute: async ({
+        itemId,
+        query,
+        line,
+      }): Promise<z.infer<typeof logPracticeOutputSchema>> => {
         const item = itemId
           ? await db.item.findFirst({
               where: { id: itemId, type: "habit", status: "active" },
