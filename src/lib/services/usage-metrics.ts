@@ -78,11 +78,20 @@ export async function getSystemCost(
   const daysAgo = (n: number) => new Date(now.getTime() - n * DAY_MS);
   const [upkeepRows, entryRows, activity] = await Promise.all([
     prisma.usageEvent.findMany({
-      where: { kind: "upkeep", createdAt: { gte: daysAgo(7) } },
+      where: {
+        kind: "upkeep",
+        surface: { in: [...UPKEEP_SURFACES] },
+        createdAt: { gte: daysAgo(7) },
+      },
       select: { surface: true, durationMs: true },
     }),
     prisma.usageEvent.findMany({
-      where: { kind: { in: ["entry_saved", "entry_abandoned"] }, createdAt: { gte: daysAgo(30) } },
+      where: {
+        kind: { in: ["entry_saved", "entry_abandoned"] },
+        // A surface retired from the enum drops out instead of breaking the card.
+        surface: { in: [...ENTRY_SURFACES] },
+        createdAt: { gte: daysAgo(30) },
+      },
       select: { kind: true, surface: true },
     }),
     getActivityTimestamps(prisma, { since: daysAgo(90) }),
@@ -92,7 +101,6 @@ export async function getSystemCost(
     UpkeepSurface,
     number
   >;
-  // Rows were validated by usageEventSchema on write.
   for (const row of upkeepRows) upkeepMs[row.surface as UpkeepSurface] += row.durationMs ?? 0;
   const minutes = Object.fromEntries(
     UPKEEP_SURFACES.map((s) => [s, Math.round(upkeepMs[s] / 60_000)]),
