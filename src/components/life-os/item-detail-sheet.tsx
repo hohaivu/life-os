@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { useLifeOS } from "@/store/life-os";
+import { useUpkeepSpan } from "@/lib/usage";
 import {
   useItem,
   useUpdateItem,
@@ -65,6 +66,7 @@ export function ItemDetailSheet() {
   const [linkSearch, setLinkSearch] = useState("");
   const [editingContent, setEditingContent] = useState(false);
   const [contentDraft, setContentDraft] = useState("");
+  const onFixDataInteract = useUpkeepSpan("fix_data", Boolean(itemDetailId));
 
   const { data: searchResults } = useItems(linkSearch ? { q: linkSearch } : {});
   const linkResults = searchResults?.items ?? [];
@@ -120,7 +122,11 @@ export function ItemDetailSheet() {
 
   return (
     <Sheet open={!!itemDetailId} onOpenChange={(o) => !o && closeItemDetail()}>
-      <SheetContent className="w-full gap-0 overflow-hidden p-0 sm:max-w-[600px]">
+      <SheetContent
+        className="w-full gap-0 overflow-hidden p-0 sm:max-w-[600px]"
+        onPointerDownCapture={onFixDataInteract}
+        onKeyDownCapture={onFixDataInteract}
+      >
         {isLoading || !item ? (
           <DetailSkeleton />
         ) : (

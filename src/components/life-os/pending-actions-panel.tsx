@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useLifeOS } from "@/store/life-os";
+import { useUpkeepSpan } from "@/lib/usage";
 import { usePendingActions, useResolvePendingAction, type PendingActionItem } from "@/lib/hooks";
 import { Icon } from "./icon";
 import { ObligationChips } from "./obligation-chip";
@@ -429,11 +430,14 @@ export function PendingActionsPanel() {
   const { highlightActionId, setHighlightActionId } = useLifeOS();
   const { data } = usePendingActions("pending");
   const actions = data?.actions || [];
+  const onInteract = useUpkeepSpan("proposals", actions.length > 0);
 
   if (actions.length === 0) return null;
 
   return (
     <motion.section
+      onPointerDownCapture={onInteract}
+      onKeyDownCapture={onInteract}
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       className="rounded-2xl border border-border bg-muted/30 p-4"

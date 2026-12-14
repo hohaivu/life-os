@@ -276,6 +276,25 @@ export interface DashboardStatsDTO {
   };
 }
 
+export interface SystemCostDTO {
+  upkeep7d: {
+    minutes: Record<"check_in" | "inbox" | "proposals" | "fix_data", number>;
+    totalMinutes: number;
+  };
+  abandonment30d: {
+    abandoned: number;
+    started: number;
+    rate: number | null;
+    bySurface: Record<"quick_capture" | "item_editor", { abandoned: number; started: number }>;
+  };
+  timeToResume: {
+    daysSinceLastActive: number | null;
+    lastResumeDays: number | null;
+    medianResumeDays: number | null;
+    resumeCount: number;
+  };
+}
+
 export interface InsightsResponse {
   moodTrend: Array<{
     date: string;
@@ -315,6 +334,7 @@ export interface InsightsResponse {
     targetDate: string | null;
   }>;
   reviewCount: number;
+  systemCost: SystemCostDTO;
 }
 
 export interface GraphNode {

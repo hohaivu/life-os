@@ -3,6 +3,7 @@ import { parseJsonObject } from "@/lib/api";
 import { getDayBoundsInTimezone } from "@/lib/ai/timezone";
 import { parseDateOrNull, toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { getActivityTimestamps } from "@/lib/services/usage-metrics";
 import { hasRealObligation } from "@/lib/validators";
 import type {
   CleanSlateActionDTO,
@@ -243,39 +244,9 @@ export function computeCleanSlateOffer(opts: {
   };
 }
 
-/**
- * Computes the user's most recent activity timestamp from explicit user actions only.
- * Intentionally ignores `Item.updatedAt` because background scheduler runs mutate it.
- */
+/** The user's most recent activity timestamp, from the shared activity sources. */
 export async function computeLastActiveAt(prisma: PrismaClient = db): Promise<Date | null> {
-  const [latestCreated, latestCompleted, latestHabit, latestUserMsg] = await Promise.all([
-    prisma.item.findFirst({
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
-    prisma.item.findFirst({
-      where: { completedAt: { not: null } },
-      orderBy: { completedAt: "desc" },
-      select: { completedAt: true },
-    }),
-    prisma.habitLog.findFirst({
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
-    prisma.agentMessage.findFirst({
-      where: { role: "user" },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    }),
-  ]);
-
-  const candidates = [
-    latestCreated?.createdAt ?? null,
-    latestCompleted?.completedAt ?? null,
-    latestHabit?.createdAt ?? null,
-    latestUserMsg?.createdAt ?? null,
-  ].filter((d): d is Date => d instanceof Date && !Number.isNaN(d.getTime()));
-
+  const candidates = await getActivityTimestamps(prisma, { latestOnly: true });
   if (candidates.length === 0) return null;
   return candidates.reduce((maxDate, d) => (d.getTime() > maxDate.getTime() ? d : maxDate));
 }

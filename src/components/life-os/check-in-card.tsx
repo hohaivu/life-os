@@ -6,6 +6,7 @@ import { formatDateKeyInTimezone } from "@/lib/ai/timezone";
 import { getErrorMessage } from "@/lib/api";
 import { useRecordCheckIn, useTodayCheckIn } from "@/lib/hooks";
 import { notify } from "@/lib/toast";
+import { useUpkeepSpan } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 import { useLifeOS } from "@/store/life-os";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ export function CheckInCard() {
   const [draft, setDraft] = useState<{ day: string; valence: number } | null>(null);
   const dayKey = () => formatDateKeyInTimezone(new Date(), timezone);
   const valence = draft?.day === dayKey() ? draft.valence : null;
+  const onInteract = useUpkeepSpan("check_in", today.data?.checkIn === null);
 
   // Never flash the form for a day that is already checked in.
   if (today.isPending) return null;
@@ -90,7 +92,11 @@ export function CheckInCard() {
   }
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-gradient-to-br from-violet-500/5 to-transparent p-4">
+    <div
+      className="rounded-2xl border border-border/60 bg-gradient-to-br from-violet-500/5 to-transparent p-4"
+      onPointerDownCapture={onInteract}
+      onKeyDownCapture={onInteract}
+    >
       <div className="mb-3 flex items-center gap-2">
         <Icon name="Smile" className="h-4 w-4 text-violet-500" />
         <h3 className="text-sm font-semibold">How&apos;s your energy?</h3>

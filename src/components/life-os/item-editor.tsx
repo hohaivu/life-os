@@ -45,6 +45,7 @@ import { getErrorMessage } from "@/lib/api";
 import { toDateInput, fromDateInput, toDateOnlyInput, fromDateOnlyInput } from "@/lib/dates";
 import { isCommitmentState, isCommittedState, normalizeObligationFields } from "@/lib/validators";
 import { cn } from "@/lib/utils";
+import { useEntryOutcome, useUpkeepSpan } from "@/lib/usage";
 
 const DURATION_CHIPS = [15, 30, 45, 60, 90] as const;
 const CORE_TYPE_SET = new Set<string>(CORE_ITEM_TYPES);
@@ -174,6 +175,9 @@ export function ItemEditor() {
   const [showMoreTypes, setShowMoreTypes] = useState(false);
   const [lastKey, setLastKey] = useState("");
   const commitmentRadioRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const isEdit = Boolean(itemEditorSeed?.id);
+  const markCreated = useEntryOutcome("item_editor", itemEditorOpen && !isEdit, form.title);
+  const onFixDataInteract = useUpkeepSpan("fix_data", itemEditorOpen && isEdit);
   const key = itemEditorOpen
     ? `open:${itemEditorSeed?.id || "new"}:${itemEditorSeed?.type || ""}`
     : "closed";
@@ -306,6 +310,7 @@ export function ItemEditor() {
         notify.success("Updated");
       } else {
         await create.mutateAsync(payload);
+        markCreated();
         notify.success("Created");
       }
       closeItemEditor();
@@ -368,7 +373,11 @@ export function ItemEditor() {
 
   return (
     <Dialog open={itemEditorOpen} onOpenChange={(o) => !o && closeItemEditor()}>
-      <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px]">
+      <DialogContent
+        className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[580px]"
+        onPointerDownCapture={onFixDataInteract}
+        onKeyDownCapture={onFixDataInteract}
+      >
         {/* ── Gradient header ── */}
         <div
           className="flex-shrink-0 px-6 pb-4 pt-5"
