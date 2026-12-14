@@ -42,7 +42,9 @@ Reason: the 5-step limit caps the cost of one chat turn. The code does not state
 
 ## Tool classes
 
-- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `manageCoolingOffCart`, `suggestNextTask`, `unstickMe`, `saveUserMemory`, `triageChaos`, `logFrictionless`, and `declareBacklogBankruptcy`.
+- Immediate tools include `quickCaptureItem`, `manageHabit`, `toggleHabit`, `manageJournal`, `manageSymptom`, `manageContact`, `manageTask`, `completeTask`, `manageItem`, `manageProject`, `logFinanceTransaction`, `manageCoolingOffCart`, `suggestNextTask`, `unstickMe`, `saveUserMemory`, `triageChaos`, `logFrictionless`, `declareBacklogBankruptcy`, and `logPractice`.
+- `logPractice` also runs over MCP. It saves one practice line. See `docs/specs/habits.md`, Practice line.
+- `recallLearning` is a read-only tool. It changes no data. See Recall.
 - Proposal tools include `proposeGoalDecomposition`, `proposeDailyTimeBlocks`, `proposeGuiltFreeReschedule`, and `proposeBudgetUpdate`.
 - A proposal tool never changes data. It creates a pending action.
 
@@ -142,13 +144,23 @@ The tool accepts six causes:
 
 - Without a cause, the tool asks one question with six options. Reason: the owner needs one question, not a form.
 - With a cause, the tool writes only `lastSlipReason` on the item. Reason: the record keeps the reason and nothing else.
-- With a cause, the tool returns one first step and the timebox.
+- With a cause, the tool returns one first step, the timebox and `strategy.ifThen`.
 - When `rescheduleCount` is 3 or more, the tool returns `stillWorthIt`. With a cause, the tool appends the question "Việc này còn đáng làm không?" to the step. Reason: the owner rule for repeated slips.
 - The tool never archives an item.
 - The tool never reschedules an item.
 - For `not_important` on an item with a promise, the tool tells the owner to tell the person before the owner archives the item.
 
 The `procrastination_rescue` MCP prompt guides an outside client through the same steps.
+
+### If–Then sentence
+
+An If–Then sentence is a short plan in this form: "Sau khi <cue>, mình <tiny step>". The cue is a routine that the owner already does.
+
+- With a cause, `strategy.ifThen` holds one If–Then sentence. The sentence starts with "Sau khi " and names the item title.
+- The AI fills the cue from the owner's routine and offers the sentence once.
+- The sentence is not stored, scheduled or repeated.
+- Invariant: If–Then plans are not stored, scheduled or repeated.
+  - Reason: report §4.2 wants a light plan without new chores.
 
 ## Obligation guard
 
@@ -253,6 +265,7 @@ The agent prompt contains these rules for the owner's next task and obligations:
 - The agent never moves or shelves an obligation on its own. It asks first or uses `proposeGuiltFreeReschedule`.
 - The agent captures an idea by default. It commits an item only when the owner asks.
 - The agent calls `logFrictionless` only for what the owner reports. It uses `suggestNextTask` `energy` to pick a light task.
+- The agent offers one If–Then sentence from `ifThen` for a stuck task. It does not save or repeat the sentence.
 
 Reason: the owner rules for focus and for obligations.
 
@@ -260,6 +273,7 @@ Reason: the owner rules for focus and for obligations.
 
 - Each manager tool registers as an MCP tool through the loop in `registerManagerTool`.
 - Adding a manager tool adds an MCP tool with the same name.
+- The `procrastination_rescue` prompt adds step 4. The step offers one If–Then sentence and says not to save it.
 
 Reason: not stated in the code.
 
@@ -333,6 +347,37 @@ The Slack route sends the owner's message to the manager agent. The message can 
 - Chat history stores text only: the typed text, placeholders, transcripts, and the voice note. It never stores bytes. Placeholders are `[đã gửi N ảnh]` for images and `[đã gửi 1 tin nhắn thoại]` for each voice clip sent to Google.
 - Required Slack bot scope: `files:read`.
 - Reason: voice uses the configured provider, with no new paid service. See `docs/decisions/2026-12-14-slack-voice-input.md`.
+
+## Sleep protection
+
+The owner can set an optional bedtime. When it is set, the assistant protects sleep. A sleep phase is one of three parts of the day that the bedtime sets.
+
+- The preference `bedtime` holds `HH:mm` or `null`. The default is `null`, which means off.
+  - The preference is `StoredPreferences.bedtime` in `src/lib/services/preferences.ts`.
+  - The owner sets it in `src/components/life-os/bedtime-setting.tsx`.
+- `getSleepPhase` in `src/lib/sleep.ts` returns the sleep phase for a local time. It returns `null` when bedtime is off.
+- The phases are `windDown`, `caffeineLate` and `day`. The windows wrap past midnight in the owner's timezone:
+  - `windDown` runs from bedtime minus 60 minutes to bedtime plus 6 hours.
+  - `caffeineLate` runs from bedtime minus 8 hours to bedtime minus 60 minutes.
+  - `day` covers all other times.
+- `buildSystemPrompt` in `src/lib/ai/agent.ts` always adds the local time as `HH:mm`. When bedtime is set, it also adds the bedtime and the phase.
+- Rule 15 applies only when bedtime is set:
+  - In `windDown`, new captures go to the inbox as ideas. The assistant adds at most one light task for tomorrow morning.
+  - In `caffeineLate`, the assistant gives one soft caffeine note when coffee or tea comes up.
+  - The assistant never scores sleep and never asks about sleep.
+- Reasons: report §4.5 (caffeine 6–9 hours before bedtime, nothing piled onto the morning after 23:00), §6.3 (sleep first, no orthosomnia), §7.2 rule 6.
+
+## Recall
+
+Recall helps the owner remember a topic before the assistant shows saved notes. A takeaway is the content of a saved note, trimmed and cut to 280 characters. It is null when the content is empty.
+
+- The tool `recallLearning` in `src/lib/ai/item-tools.ts` takes a `topic`. It is also exposed over MCP.
+- The tool returns one fixed recall question and up to 3 matching note or bookmark items. It skips archived items.
+- The recall question is: "Không nhìn lại bài, bạn còn nhớ ý nào dùng được cho việc hiện tại?"
+- The assistant asks the question first. It shows the notes only after the owner answers.
+- At the end of learning, the assistant asks for one line: "mình học được gì". It saves that line to the item content with `manageItem` `update`. It keeps the existing content.
+- Invariant: nothing is stored or scheduled for recall, so a review backlog cannot form.
+  - Reason: report §6.4 (retrieval practice, the owner writes the takeaway) and the no-backlog rule in the P1a ticket.
 
 ## Invariants
 

@@ -149,6 +149,8 @@ A removed row returns 409 when a row that the restore keeps still references it.
 - Reason for empty strings: the memory tool can store an empty string, and `GET` returns that row.
 - `payload` in `PendingAction` is required and may be `null`. A `null` payload is stored as JSON null.
 - `channelRef` in `PendingAction` and `toolCalls` in `AgentMessage` are nullable. A `null` value is stored as SQL NULL.
+- `HabitLog` rows carry `level`, which is `normal` or `minimum`. A row without `level` restores as `normal`.
+  - Reason: the database default for `level` is `normal`. See `docs/specs/habits.md`, Two levels.
 
 ### Version 1 files
 

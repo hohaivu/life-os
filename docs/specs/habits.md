@@ -12,6 +12,9 @@ The Habits domain records daily habit completions and computes the 7-day consist
 - **7-day window**: the seven stored days from today back to six days before today. The score counts only these days.
 - **Fetch window**: the rows on or after `sevenDayWindowStartUtc`. Queries apply only this start bound, so a fetch can return rows after today.
 - **Consistency**: the percentage of days in the 7-day window that have at least one HabitLog row.
+- **Level**: the kind of one completion. The value is `normal` or `minimum`. Each HabitLog row has one level.
+- **Minimum version**: the smallest version of a habit. It is set with `metadata.minLabel`.
+- **Momentum**: the state of each of the seven days of the 7-day window, shown as `normal`, `minimum` or `null`.
 
 ## Entry points
 
@@ -74,13 +77,12 @@ The day rule sets the stored day of every HabitLog row. The AI tools, the Web ro
 2. The body accepts an optional `date` in the form `YYYY-MM-DD`. A value that does not match returns 400.
 3. The body accepts `value` as an integer from 0 to 10000. The default is 1.
 4. The body accepts `note` as text of at most 500 characters.
-5. Without `date`, the route uses today in the effective timezone from the saved preferences of the caller.
-6. The route returns 400 with `Invalid date` when the day key does not round-trip. For example, `2026-02-30` returns 400.
+5. The body accepts `level` as `normal` or `minimum`. The default is `normal`.
+6. Without `date`, the route uses today in the effective timezone from the saved preferences of the caller.
+7. The route returns 400 with `Invalid date` when the day key does not round-trip. For example, `2026-02-30` returns 400.
    - Reason: the stored day must read back as the same key.
-7. When one or more rows exist in the stored day range, the route deletes all of them and returns `{ logged: false }`.
-   - Reason: the `toggleHabitLogForDayKey` comment states legacy non-midnight or duplicated rows are cleared on uncheck.
-8. When no row exists in the stored day range, the route creates one at the stored day and returns `{ logged: true, log }`.
-   - Reason: the `toggleHabitLogForDayKey` comment states new writes use UTC midnight.
+8. The route applies the rules in Toggle rules. It returns `logged`, `level` and `log` as the rules state.
+   - Reason: the route and the `toggleHabit` tool share `toggleHabitLogForDayKey`.
 
 The stored day range is `[dayUtc, dayUtc + 24 hours)`. A row at any UTC time in that range counts as a match.
 
@@ -88,15 +90,34 @@ The stored day range is `[dayUtc, dayUtc + 24 hours)`. A row at any UTC time in 
 
 - Reason: not stated in the code.
 
+## Two levels
+
+A habit can have a minimum version. The minimum version is the smallest form of the habit that the owner can do on a hard day.
+
+- A habit can have `metadata.minLabel`. It is optional and has at most 120 characters.
+- Each HabitLog row stores `level`: `normal` or `minimum`. The database default is `normal`.
+  - The code is `prisma/schema.prisma` (`HabitLog.level`) and `src/lib/services/life.ts` (`buildHabitMetadata`, `serializeHabit`).
+  - Reason: report §4.4 says a minimum version still counts, so the owner keeps going on hard days.
+
+## Toggle rules
+
+`toggleHabitLogForDayKey` in `src/lib/services/life.ts` takes a `level`. The default is `normal`. The Web route and the `toggleHabit` tool both call it.
+
+1. When no log exists that day, the helper creates one with the level. The result is `logged: true` and the level.
+2. When a log with the same level exists, the helper removes that day's logs. The result is `logged: false` and `level: null`.
+   - Reason: the `toggleHabitLogForDayKey` comment states legacy non-midnight or duplicated rows are cleared on uncheck.
+3. When only logs with the other level exist, the helper changes their level. It keeps `value` and `note`. The result is `logged: true` and the new level.
+
 ## AI tools
 
 ### toggleHabit
 
-- The tool accepts `itemId`, an optional `date`, a `value` from 1 to 10000 and an optional `note`.
+- The tool accepts `itemId`, an optional `date`, a `value` from 1 to 10000, an optional `note` and an optional `level`.
 - The tool uses today in the effective timezone when `date` is absent or does not match `YYYY-MM-DD`.
-- The tool calls `toggleHabitLogForDayKey`. It matches the Web route: it deletes all rows in the stored day range on uncheck, and it creates a UTC-midnight row on check.
+- The tool calls `toggleHabitLogForDayKey` and follows the Toggle rules. The Web route uses the same rules.
   - Reason: the `toggleHabitLogForDayKey` comment states the Web route and the AI tool share one rule.
-- The tool returns `itemId`, `date`, `logged`, `value` and `consistency7d`. `value` is 0 when `logged` is false.
+- The tool description says a minimum day counts fully toward momentum. It says a minimum day is never a miss.
+- The tool returns `itemId`, `date`, `logged`, `level`, `value` and `consistency7d`. `value` is 0 when `logged` is false. `level` is null when `logged` is false.
   - Reason: not stated in the code.
 
 ### logHabitForDayKey
@@ -140,6 +161,18 @@ The stored day range is `[dayUtc, dayUtc + 24 hours)`. A row at any UTC time in 
 - The `create` and `update` actions return a habit without `doneToday`, `consistency7d` and `recentLogs`. The `archive` action returns the habit id and title only.
   - Reason: these actions do not pass HabitLog rows or a timezone to `serializeHabit`.
 
+## Practice line
+
+`logPractice` in `src/lib/ai/practice-tools.ts` (`buildPracticeTools`) saves one line for a practised habit. A practised habit is an active habit that the owner practises, such as "Luyện nghe tiếng Anh".
+
+- With a line, the tool saves it in the `note` of today's HabitLog. It follows the habit day rule.
+- When no log exists today, the tool creates one with value 1. Otherwise it appends the line with " · ". The note is at most 500 characters.
+- Saving a line also marks the habit done today.
+- Without a line, the tool returns the practice loop and writes nothing. It always returns the last 3 noted lines.
+- Invariant: the tool never counts missed sessions.
+  - Reason: report §6.4 asks for one skill at a time, a deliberate-practice loop and one line per session.
+- Known limit: unchecking today on the web removes that day's note.
+
 ## 7-day consistency
 
 `computeSevenDayConsistency(logDates, now)` returns a whole number from 0 to 100.
@@ -150,8 +183,28 @@ The stored day range is `[dayUtc, dayUtc + 24 hours)`. A row at any UTC time in 
 
 - The caller passes `now` as the stored day `todayUtc`.
   - Reason: the code comment states the function matches the UTC midnight storage rule.
-- The consistency score never resets a streak.
+- There is no streak. The score does not reset.
   - Reason: the code comment states the score is gentle and has no punitive streak reset.
+- The score counts a log of any level.
+  - Reason: a minimum day still counts. See Two levels.
+
+## 7-day momentum
+
+`computeHabitMomentum(logs, todayKey)` in `src/lib/habit-momentum.ts` returns the momentum of one habit. It uses the owner's local day keys.
+
+- The result has exactly 7 entries, oldest first. Index 6 is today. Index 0 is six days before today.
+- Each entry is `normal`, `minimum` or `null` when the day has no log.
+- A day with both levels shows `normal`. Any level other than `minimum` counts as `normal`.
+- Logs outside the 7 days do not count. The order of the logs does not change the result.
+- `serializeHabit` returns `momentum7d` when it gets logs and a timezone.
+- `/api/stats` returns `habitStats[].momentum7d` for the last 7 local days, including today. It replaces `doneThisWeek`, which counted from server-local Sunday.
+  - Reason: see `docs/decisions/2026-12-14-habit-momentum-replaces-streak.md`.
+
+### Streak removed
+
+- No code reads or writes `metadata.streak`.
+- Stored legacy `streak` keys stay in the database and are ignored.
+- There is no backfill. Old streak values do not move into momentum.
 
 ## Scheduler habit section
 
@@ -241,6 +294,7 @@ The user chooses the timezone in Settings, in the Appearance and Notifications c
 ## Related decisions
 
 - `docs/decisions/2026-12-13-habit-day-utc-midnight-key.md`: the stored day uses UTC midnight of the local day key.
+- `docs/decisions/2026-12-14-habit-momentum-replaces-streak.md`: a rolling 7-day momentum replaces the streak, with no backfill.
 
 ## Open questions
 

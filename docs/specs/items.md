@@ -83,6 +83,17 @@ These components do not show the words overdue or days ago. They do not show a b
 - `dateColor` in `src/lib/dates.ts` returns the foreground color for a date due today, and the muted color for other dates. It does not return a warning color for a past date.
 - `smartDate` in `src/lib/dates.ts` returns a neutral label such as "Today", "Tomorrow", "Yesterday", a weekday, "In N days", or a month and day. Reason: the owner asked for neutral wording.
 
+## Letting go of a goal
+
+A goal is an item with type `goal`. The owner can let go of a goal without a reason. Letting go archives the goal. Nothing is deleted.
+
+- `GoalDropAction` in `src/components/life-os/goal-drop-action.tsx` shows the action in the goal detail sheet. It appears only for goals.
+- On an active goal, "Buông mục tiêu này" opens a confirm dialog with face-saving copy. Confirm sets `status: "archived"`.
+- On an archived goal, "Theo đuổi lại" sets `status: "active"`. The owner can return to a goal at any time.
+- The AI `manageItem` in `src/lib/ai/item-tools.ts` archives a goal on request. It does not ask why. It says the goal can come back at any time, and it never calls the goal a failure.
+- Invariant: dropping a goal uses the same archived state as any other archived item. No separate "dropped" status exists.
+  - Reason: report §4.3-§4.4 (face-saving, the right to drop a goal, easy return).
+
 ## Chips
 
 `ObligationChips` in `src/components/life-os/obligation-chip.tsx` renders these chips:

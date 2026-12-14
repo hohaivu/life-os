@@ -662,6 +662,75 @@ describe("REST /api/items tag preservation", () => {
   });
 });
 
+describe("REST goal drop/restore keeps everything but status", () => {
+  let store: ReturnType<typeof installInMemoryRestItemDb>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
+    store = installInMemoryRestItemDb();
+  });
+
+  // Same payload shape GoalDropAction sends. The mock db has no link or log models, so a
+  // PATCH that touched links or logs would throw.
+  it("restores an idea goal and drops a completed goal without changing commitment or completedAt", async () => {
+    const POST = getItemsPostHandler();
+    const { PATCH } = getItemByIdHandlers();
+    const completedAt = "2026-11-01T08:00:00.000Z";
+    const create = async (body: Record<string, unknown>) =>
+      (
+        await (
+          await POST({ request: jsonRequest("http://localhost/api/items", "POST", body) })
+        ).json()
+      ).id as string;
+    const setStatus = async (id: string, status: string) => {
+      const before = store.items.get(id)!;
+      const res = await PATCH({
+        request: jsonRequest(`http://localhost/api/items/${id}`, "PATCH", {
+          status,
+          commitment: before.commitment,
+          completedAt: before.completedAt?.toISOString() ?? null,
+        }),
+        params: { id },
+      });
+      expect(res.status).toBe(200);
+      return { before: { ...before }, after: store.items.get(id)! };
+    };
+    const unchanged = (before: StoredItem) => ({
+      title: before.title,
+      metadata: before.metadata,
+      commitment: before.commitment,
+      completedAt: before.completedAt,
+    });
+
+    const ideaId = await create({
+      type: "goal",
+      title: "Chạy marathon",
+      status: "archived",
+      commitment: "idea",
+      metadata: { category: "health" },
+    });
+    const restored = await setStatus(ideaId, "active");
+    expect(restored.after).toMatchObject({ status: "active", ...unchanged(restored.before) });
+    expect(restored.after.commitment).toBe("idea");
+
+    const doneId = await create({
+      type: "goal",
+      title: "Học piano",
+      status: "active",
+      completedAt,
+      metadata: { category: "skill" },
+    });
+    const dropped = await setStatus(doneId, "archived");
+    expect(dropped.after).toMatchObject({ status: "archived", ...unchanged(dropped.before) });
+    expect(dropped.after.completedAt?.toISOString()).toBe(completedAt);
+  });
+});
+
 describe("REST installment write invariants & transactional pay endpoint", () => {
   let store: ReturnType<typeof installInMemoryRestItemDb>;
 
