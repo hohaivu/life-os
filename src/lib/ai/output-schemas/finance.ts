@@ -151,18 +151,30 @@ export const manageInstallmentOutputSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("update"), installment: installmentOutputSchema }),
 ]);
 
-export const logFinanceTransactionOutputSchema = z.object({
-  logged: z.literal(true),
-  transaction: toolTransactionOutputSchema,
-  budgetSummary: z.object({
-    month: z.string(),
-    category: z.string(),
-    limitAmount: z.number().nullable(),
-    spentThisMonth: z.number(),
-    remaining: z.number().nullable(),
-    currency: z.string(),
+export const logFinanceTransactionOutputSchema = z.union([
+  z.object({
+    logged: z.literal(true),
+    transaction: toolTransactionOutputSchema,
+    budgetSummary: z.object({
+      month: z.string(),
+      category: z.string(),
+      envelopeType: z.string().nullable(),
+      limitAmount: z.number().nullable(),
+      carryoverAmount: z.number().nullable(),
+      available: z.number().nullable(),
+      spentThisMonth: z.number(),
+      remaining: z.number().nullable(),
+      currency: z.string(),
+    }),
   }),
-});
+  z.object({
+    logged: z.literal(false),
+    needsConfirmation: z.literal(true),
+    suggestedAmount: z.number().nullable(),
+    amountText: z.string().optional(),
+  }),
+  z.object({ logged: z.literal(false), error: z.string() }),
+]);
 
 export const findFinanceTransactionsOutputSchema = z.object({
   count: z.number(),
@@ -295,7 +307,10 @@ export const getFinanceSummaryOutputSchema = z.object({
     z.object({
       id: z.string(),
       category: z.string(),
+      envelopeType: z.string(),
       limitAmount: z.number(),
+      carryoverAmount: z.number(),
+      available: z.number(),
       spent: z.number(),
       remaining: z.number(),
       percent: z.number(),
