@@ -43,6 +43,7 @@ import type {
   ItemDetailDTO,
   ItemDTO,
   LinkDTO,
+  MemoryDTO,
   NextTaskResponse,
   OnThisDayResponse,
   PendingActionExecutionResult,
@@ -103,6 +104,7 @@ export const qk = {
       : (["finance", "safe-to-spend"] as const),
   googleStatus: ["googleStatus"] as const,
   apiTokens: ["api-tokens"] as const,
+  memories: ["memories"] as const,
   nextTask: ["next-task"] as const,
   cleanSlate: ["clean-slate"] as const,
   preferences: ["preferences"] as const,
@@ -748,6 +750,38 @@ export function useRevokeApiToken() {
     (id: string) =>
       jmutate<{ token: ApiTokenSummary }>(`/api/tokens/${encodeURIComponent(id)}`, "DELETE"),
     [qk.apiTokens],
+  );
+}
+
+// ── Memory Inspector ──
+export function useMemories() {
+  return useQuery({
+    queryKey: qk.memories,
+    queryFn: () => jfetch<{ memories: MemoryDTO[]; addressForm: string }>("/api/memories"),
+  });
+}
+
+export function useCreateMemory() {
+  return useInvalidatingMutation(
+    (body: { key: string; category: string; value: string }) =>
+      jmutate<{ memory: MemoryDTO }>("/api/memories", "POST", body),
+    [qk.memories],
+  );
+}
+
+export function useUpdateMemory() {
+  return useInvalidatingMutation(
+    ({ id, ...body }: { id: string; value?: string; category?: string }) =>
+      jmutate<{ memory: MemoryDTO }>(`/api/memories/${encodeURIComponent(id)}`, "PATCH", body),
+    [qk.memories],
+  );
+}
+
+export function useDeleteMemory() {
+  return useInvalidatingMutation(
+    (id: string) =>
+      jmutate<{ deleted: boolean }>(`/api/memories/${encodeURIComponent(id)}`, "DELETE"),
+    [qk.memories],
   );
 }
 

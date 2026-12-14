@@ -9,8 +9,9 @@ import type {
   FinanceTransaction,
   FinanceAccount,
   FinanceBudget,
+  UserMemory,
 } from "@prisma/client";
-import type { ItemStatus, ItemType } from "@/lib/constants";
+import type { ItemStatus, ItemType, MemorySource } from "@/lib/constants";
 import type { NextTaskCandidate, TaskIntensity } from "@/lib/services/next-task";
 import type { NotificationPrefs } from "@/lib/notification-policy";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
@@ -71,6 +72,11 @@ export type CsvExportType =
   | "budgets"
   | "memories"
   | "actions";
+
+export interface MemoryDTO extends Omit<Serialized<UserMemory>, "source"> {
+  source: MemorySource;
+  inUse: boolean;
+}
 
 // ── Segregated Domain Metadata Interfaces ───────────────────────────────────
 

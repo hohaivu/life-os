@@ -11,6 +11,7 @@ import {
   resolvePendingAction,
 } from "@/lib/services/pending-actions";
 import { resolveUserTimezone } from "@/lib/services/preferences";
+import { observeMemory } from "@/lib/services/user-memory";
 import { buildProposalCardBlocks } from "@/lib/slack/blocks";
 import { postSlackMessage } from "@/lib/slack/client";
 import { verifySlackSignature } from "@/lib/slack/verify";
@@ -209,10 +210,11 @@ export const Route = createFileRoute("/api/slack/interactions")({
 
               if (prefix === "slip_reason" && arg) {
                 const label = SLIP_REASON_LABELS[arg] || arg;
-                await db.userMemory.upsert({
-                  where: { key: "recent_slip_reason" },
-                  update: { category: "slip_pattern", value: label },
-                  create: { category: "slip_pattern", key: "recent_slip_reason", value: label },
+                await observeMemory({
+                  key: `slip:${arg}`,
+                  category: "slip_pattern",
+                  value: label,
+                  source: "slip_event",
                 });
 
                 await replyInThread(

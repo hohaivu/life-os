@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MEMORY_SOURCES } from "@/lib/constants";
 
 const backupDateSchema = z
   .union([z.string().min(1), z.date()])
@@ -171,6 +172,10 @@ const backupUserMemorySchema = z.object({
   key: z.string(),
   value: z.string(),
   confidence: z.number().optional(),
+  evidenceCount: z.number().int().min(0).optional(),
+  source: z.enum(MEMORY_SOURCES).optional(),
+  lastObservedAt: backupDateSchema.optional(),
+  expiresAt: backupNullableDateSchema,
   ...requiredTimestamps,
 });
 

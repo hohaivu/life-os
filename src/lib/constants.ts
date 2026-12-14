@@ -148,6 +148,12 @@ export const ITEM_STATUS_VALUES = ["inbox", "active", "done", "archived", "snooz
 
 export type ItemStatus = (typeof ITEM_STATUS_VALUES)[number];
 
+export const MEMORY_SOURCES = ["explicit", "inferred", "slip_event"] as const;
+
+export type MemorySource = (typeof MEMORY_SOURCES)[number];
+
+export const ADDRESS_FORM_KEY = "address_form";
+
 export function isItemStatus(value: string | null | undefined): value is ItemStatus {
   return typeof value === "string" && value in STATUS_META;
 }

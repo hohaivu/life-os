@@ -53,6 +53,8 @@ import { Route as ApiFinanceBudgetsRouteImport } from './routes/api/finance/budg
 import { Route as ApiFinanceSafeToSpendRouteImport } from './routes/api/finance/safe-to-spend'
 import { Route as ApiFinanceSummaryRouteImport } from './routes/api/finance/summary'
 import { Route as ApiItemsIndexRouteImport } from './routes/api/items/index'
+import { Route as ApiMemoriesIndexRouteImport } from './routes/api/memories/index'
+import { Route as ApiMemoriesIdRouteImport } from './routes/api/memories/$id'
 import { Route as ApiProjectsIndexRouteImport } from './routes/api/projects/index'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects/$id'
 import { Route as ApiReviewsIndexRouteImport } from './routes/api/reviews/index'
@@ -297,6 +299,16 @@ const ApiItemsIndexRoute = ApiItemsIndexRouteImport.update({
   path: '/api/items/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMemoriesIndexRoute = ApiMemoriesIndexRouteImport.update({
+  id: '/api/memories/',
+  path: '/api/memories/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMemoriesIdRoute = ApiMemoriesIdRouteImport.update({
+  id: '/api/memories/$id',
+  path: '/api/memories/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiProjectsIndexRoute = ApiProjectsIndexRouteImport.update({
   id: '/api/projects/',
   path: '/api/projects/',
@@ -464,6 +476,7 @@ export interface FileRoutesByFullPath {
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
+  '/api/memories/$id': typeof ApiMemoriesIdRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
   '/api/slack/events': typeof ApiSlackEventsRoute
@@ -472,6 +485,7 @@ export interface FileRoutesByFullPath {
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions/': typeof ApiActionsIndexRoute
   '/api/items/': typeof ApiItemsIndexRoute
+  '/api/memories/': typeof ApiMemoriesIndexRoute
   '/api/projects/': typeof ApiProjectsIndexRoute
   '/api/reviews/': typeof ApiReviewsIndexRoute
   '/api/tokens/': typeof ApiTokensIndexRoute
@@ -533,6 +547,7 @@ export interface FileRoutesByTo {
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
+  '/api/memories/$id': typeof ApiMemoriesIdRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
   '/api/slack/events': typeof ApiSlackEventsRoute
@@ -541,6 +556,7 @@ export interface FileRoutesByTo {
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions': typeof ApiActionsIndexRoute
   '/api/items': typeof ApiItemsIndexRoute
+  '/api/memories': typeof ApiMemoriesIndexRoute
   '/api/projects': typeof ApiProjectsIndexRoute
   '/api/reviews': typeof ApiReviewsIndexRoute
   '/api/tokens': typeof ApiTokensIndexRoute
@@ -603,6 +619,7 @@ export interface FileRoutesById {
   '/api/finance/budgets': typeof ApiFinanceBudgetsRoute
   '/api/finance/safe-to-spend': typeof ApiFinanceSafeToSpendRoute
   '/api/finance/summary': typeof ApiFinanceSummaryRoute
+  '/api/memories/$id': typeof ApiMemoriesIdRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/reviews/$id': typeof ApiReviewsIdRoute
   '/api/slack/events': typeof ApiSlackEventsRoute
@@ -611,6 +628,7 @@ export interface FileRoutesById {
   '/api/tokens/$id': typeof ApiTokensIdRoute
   '/api/actions/': typeof ApiActionsIndexRoute
   '/api/items/': typeof ApiItemsIndexRoute
+  '/api/memories/': typeof ApiMemoriesIndexRoute
   '/api/projects/': typeof ApiProjectsIndexRoute
   '/api/reviews/': typeof ApiReviewsIndexRoute
   '/api/tokens/': typeof ApiTokensIndexRoute
@@ -674,6 +692,7 @@ export interface FileRouteTypes {
     | '/api/finance/budgets'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
+    | '/api/memories/$id'
     | '/api/projects/$id'
     | '/api/reviews/$id'
     | '/api/slack/events'
@@ -682,6 +701,7 @@ export interface FileRouteTypes {
     | '/api/tokens/$id'
     | '/api/actions/'
     | '/api/items/'
+    | '/api/memories/'
     | '/api/projects/'
     | '/api/reviews/'
     | '/api/tokens/'
@@ -743,6 +763,7 @@ export interface FileRouteTypes {
     | '/api/finance/budgets'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
+    | '/api/memories/$id'
     | '/api/projects/$id'
     | '/api/reviews/$id'
     | '/api/slack/events'
@@ -751,6 +772,7 @@ export interface FileRouteTypes {
     | '/api/tokens/$id'
     | '/api/actions'
     | '/api/items'
+    | '/api/memories'
     | '/api/projects'
     | '/api/reviews'
     | '/api/tokens'
@@ -812,6 +834,7 @@ export interface FileRouteTypes {
     | '/api/finance/budgets'
     | '/api/finance/safe-to-spend'
     | '/api/finance/summary'
+    | '/api/memories/$id'
     | '/api/projects/$id'
     | '/api/reviews/$id'
     | '/api/slack/events'
@@ -820,6 +843,7 @@ export interface FileRouteTypes {
     | '/api/tokens/$id'
     | '/api/actions/'
     | '/api/items/'
+    | '/api/memories/'
     | '/api/projects/'
     | '/api/reviews/'
     | '/api/tokens/'
@@ -882,6 +906,7 @@ export interface RootRouteChildren {
   ApiFinanceBudgetsRoute: typeof ApiFinanceBudgetsRoute
   ApiFinanceSafeToSpendRoute: typeof ApiFinanceSafeToSpendRoute
   ApiFinanceSummaryRoute: typeof ApiFinanceSummaryRoute
+  ApiMemoriesIdRoute: typeof ApiMemoriesIdRoute
   ApiProjectsIdRoute: typeof ApiProjectsIdRoute
   ApiReviewsIdRoute: typeof ApiReviewsIdRoute
   ApiSlackEventsRoute: typeof ApiSlackEventsRoute
@@ -890,6 +915,7 @@ export interface RootRouteChildren {
   ApiTokensIdRoute: typeof ApiTokensIdRoute
   ApiActionsIndexRoute: typeof ApiActionsIndexRoute
   ApiItemsIndexRoute: typeof ApiItemsIndexRoute
+  ApiMemoriesIndexRoute: typeof ApiMemoriesIndexRoute
   ApiProjectsIndexRoute: typeof ApiProjectsIndexRoute
   ApiReviewsIndexRoute: typeof ApiReviewsIndexRoute
   ApiTokensIndexRoute: typeof ApiTokensIndexRoute
@@ -1219,6 +1245,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiItemsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/memories/': {
+      id: '/api/memories/'
+      path: '/api/memories'
+      fullPath: '/api/memories/'
+      preLoaderRoute: typeof ApiMemoriesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/memories/$id': {
+      id: '/api/memories/$id'
+      path: '/api/memories/$id'
+      fullPath: '/api/memories/$id'
+      preLoaderRoute: typeof ApiMemoriesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/projects/': {
       id: '/api/projects/'
       path: '/api/projects'
@@ -1426,6 +1466,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFinanceBudgetsRoute: ApiFinanceBudgetsRoute,
   ApiFinanceSafeToSpendRoute: ApiFinanceSafeToSpendRoute,
   ApiFinanceSummaryRoute: ApiFinanceSummaryRoute,
+  ApiMemoriesIdRoute: ApiMemoriesIdRoute,
   ApiProjectsIdRoute: ApiProjectsIdRoute,
   ApiReviewsIdRoute: ApiReviewsIdRoute,
   ApiSlackEventsRoute: ApiSlackEventsRoute,
@@ -1434,6 +1475,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTokensIdRoute: ApiTokensIdRoute,
   ApiActionsIndexRoute: ApiActionsIndexRoute,
   ApiItemsIndexRoute: ApiItemsIndexRoute,
+  ApiMemoriesIndexRoute: ApiMemoriesIndexRoute,
   ApiProjectsIndexRoute: ApiProjectsIndexRoute,
   ApiReviewsIndexRoute: ApiReviewsIndexRoute,
   ApiTokensIndexRoute: ApiTokensIndexRoute,

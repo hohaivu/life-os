@@ -15,6 +15,7 @@ import {
 } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { McpSettingsCard } from "../mcp-settings-card";
+import { MemoryInspectorCard } from "../memory-inspector-card";
 import { NotificationSettingsCard } from "../notification-settings-card";
 import { PageHeader, SectionCard } from "../layout";
 import { Button } from "@/components/ui/button";
@@ -663,6 +664,10 @@ export function SettingsView() {
             </motion.div>
           )}
         </div>
+      </SectionCard>
+
+      <SectionCard title="Trí nhớ của AI" icon="Brain">
+        <MemoryInspectorCard />
       </SectionCard>
 
       {/* Appearance & Notifications */}

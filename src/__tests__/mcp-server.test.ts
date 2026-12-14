@@ -47,6 +47,10 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
     },
     userMemory: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
       upsert: vi.fn(),
     },
     pendingAction: {
@@ -5590,6 +5594,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
     mockDb.item.findUnique.mockResolvedValueOnce(unstickRow);
     mockDb.item.update.mockResolvedValueOnce({ ...unstickRow, lastSlipReason: "too_big" });
+    mockDb.userMemory.updateMany.mockResolvedValueOnce({ count: 0 });
 
     const resolveRes = await POST(
       makeJsonRpcPost({
@@ -5612,6 +5617,16 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(mockDb.item.update).toHaveBeenCalledWith({
       where: { id: "task-main" },
       data: { lastSlipReason: "too_big" },
+    });
+    expect(mockDb.userMemory.upsert).toHaveBeenCalledWith({
+      where: { key: "slip:too_big" },
+      update: expect.anything(),
+      create: expect.objectContaining({
+        key: "slip:too_big",
+        category: "slip_pattern",
+        source: "slip_event",
+        evidenceCount: 1,
+      }),
     });
   });
 });
