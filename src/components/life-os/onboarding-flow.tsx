@@ -130,13 +130,7 @@ function StatusBadge({
   );
 }
 
-function StepActions({
-  onSkip,
-  primary,
-}: {
-  onSkip: () => void;
-  primary?: React.ReactNode;
-}) {
+function StepActions({ onSkip, primary }: { onSkip: () => void; primary?: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <Button variant="ghost" onClick={onSkip}>
@@ -163,7 +157,11 @@ function TimezoneStep({
     : [currentTimezone, ...SUPPORTED_TIMEZONES];
 
   function save(timezone: string) {
-    updatePrefs.mutate({ timezone }, { onSuccess: () => setTimezone(timezone) });
+    // mutateAsync, not mutate callbacks: this step unmounts on onNext() before the PATCH settles.
+    updatePrefs
+      .mutateAsync({ timezone })
+      .then(() => setTimezone(timezone))
+      .catch(() => {});
     onNext();
   }
 
@@ -279,7 +277,9 @@ function SlackStep({ onNext }: { onNext: () => void }) {
               ))}
             </div>
           )}
-          <p className="text-sm text-muted-foreground">Fix these in Settings › Slack, then retry.</p>
+          <p className="text-sm text-muted-foreground">
+            Fix these in Settings › Slack, then retry.
+          </p>
         </div>
       ) : result?.ok ? (
         <div>
@@ -366,10 +366,7 @@ function TaskStep({ onSkip, onStarted }: { onSkip: () => void; onStarted: () => 
       <StepActions
         onSkip={onSkip}
         primary={
-          <Button
-            disabled={(!selectedId && !typed.trim()) || createItem.isPending}
-            onClick={start}
-          >
+          <Button disabled={(!selectedId && !typed.trim()) || createItem.isPending} onClick={start}>
             Start 2-minute focus
           </Button>
         }
