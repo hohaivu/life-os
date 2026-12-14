@@ -221,6 +221,7 @@ Reason: not stated in the code.
 3. Type `execute` with `z.infer` of that schema.
 4. Add one entry to `MCP_TOOL_ANNOTATIONS` in `src/lib/mcp/tool-meta.ts`.
 5. Set `readOnlyHint: true` only when no path writes. Read tokens see exactly the tools marked `readOnlyHint: true`.
+
 ## Slack input
 
 The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.

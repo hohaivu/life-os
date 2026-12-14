@@ -322,3 +322,50 @@ export const getFinanceSummaryOutputSchema = z.object({
   savingsGoals: z.array(savingsGoalOutputSchema),
   accounts: z.array(accountOutputSchema),
 });
+
+/** `manageCoolingOffCart` in src/lib/ai/cooling-off-tools.ts */
+export const manageCoolingOffCartOutputSchema = z.union([
+  z.object({
+    parked: z.literal(true),
+    // The item spreads its FinanceMetadata, whose fields are all optional.
+    item: z.object({
+      id: z.string(),
+      title: z.string(),
+      kind: z.string().optional(),
+      reason: z.string().optional(),
+      amount: z.number().optional(),
+      currency: z.string().optional(),
+      coolingOffUntil: z.string().optional(),
+    }),
+    message: z.string(),
+  }),
+  z.object({ parked: z.literal(false), error: z.string() }),
+  z.object({
+    count: z.number(),
+    items: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        reason: z.string(),
+        amount: z.number().nullable(),
+        currency: z.string(),
+        coolingOffUntil: z.string().nullable(),
+        cooling: z.boolean(),
+      }),
+    ),
+  }),
+  z.object({ ok: z.literal(true), dropped: z.literal(true), itemId: z.string() }),
+  z.object({
+    ok: z.literal(true),
+    bought: z.literal(true),
+    itemId: z.string(),
+    transaction: z.object({ id: z.string(), amount: z.number(), currency: z.string() }),
+  }),
+  z.object({
+    ok: z.literal(false),
+    bought: z.literal(false),
+    needsConfirmation: z.literal(true),
+    suggestedAmount: z.number().nullable(),
+  }),
+  z.object({ ok: z.literal(false), bought: z.literal(false).optional(), error: z.string() }),
+]);
