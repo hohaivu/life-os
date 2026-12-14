@@ -66,11 +66,7 @@ export function ReviewsView() {
           {thisWeek?.priorities?.length ? (
             <SectionCard>
               <p className={FIELD_LABEL}>This week · Week of {fmtDate(thisWeek.date, "d MMM")}</p>
-              <ol className="ml-5 list-decimal space-y-1 text-sm">
-                {thisWeek.priorities.map((p, i) => (
-                  <li key={i}>{p}</li>
-                ))}
-              </ol>
+              <IntentionList items={thisWeek.priorities} />
             </SectionCard>
           ) : null}
 
@@ -116,7 +112,7 @@ function NorthStarCard() {
   const [draft, setDraft] = useState<string | null>(null);
 
   if (!prefs) return null;
-  const saved = prefs.northStar ?? "";
+  const saved = prefs.northStar;
   const editing = draft !== null || !saved;
   const value = draft ?? "";
   const dirty = value.trim() !== saved;
@@ -184,21 +180,6 @@ function ReviewForm({ type, onDone }: { type: ReviewTab; onDone: () => void }) {
     onDone();
   }
 
-  const notesField = (
-    <div>
-      <Label htmlFor="review-notes" className={FIELD_LABEL}>
-        {REVIEW_PROMPTS[type].notes} (optional)
-      </Label>
-      <Textarea
-        id="review-notes"
-        rows={2}
-        value={notes}
-        onChange={(e) => setNotes(e.target.value)}
-        placeholder="Free-form notes"
-      />
-    </div>
-  );
-
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
       <SectionCard>
@@ -242,7 +223,18 @@ function ReviewForm({ type, onDone }: { type: ReviewTab; onDone: () => void }) {
             </fieldset>
           )}
 
-          {notesField}
+          <div>
+            <Label htmlFor="review-notes" className={FIELD_LABEL}>
+              {REVIEW_PROMPTS[type].notes} (optional)
+            </Label>
+            <Textarea
+              id="review-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Free-form notes"
+            />
+          </div>
 
           <div className="flex justify-end gap-2 border-t border-border/60 pt-4">
             <Button variant="ghost" onClick={onDone}>
@@ -309,11 +301,7 @@ function ReviewCard({ review }: { review: ReviewDTO }) {
                 {priorities.length > 0 && (
                   <div>
                     <p className={FIELD_LABEL}>Intentions</p>
-                    <ol className="ml-5 list-decimal space-y-1 text-sm">
-                      {priorities.map((p, i) => (
-                        <li key={i}>{p}</li>
-                      ))}
-                    </ol>
+                    <IntentionList items={priorities} />
                   </div>
                 )}
                 {blocks.map(
@@ -348,5 +336,15 @@ function TextBlock({ label, text }: { label: string; text: string }) {
       <p className={FIELD_LABEL}>{label}</p>
       <p className="whitespace-pre-wrap text-sm">{text}</p>
     </div>
+  );
+}
+
+function IntentionList({ items }: { items: string[] }) {
+  return (
+    <ol className="ml-5 list-decimal space-y-1 text-sm">
+      {items.map((p, i) => (
+        <li key={i}>{p}</li>
+      ))}
+    </ol>
   );
 }
