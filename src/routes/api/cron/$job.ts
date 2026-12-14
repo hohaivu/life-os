@@ -16,6 +16,7 @@ import {
 } from "@/lib/ai/timezone";
 import { findDueReminders, markRemindersSent } from "@/lib/services/reminders";
 import { computeSevenDayConsistency, runScheduler } from "@/lib/services/scheduler";
+import { runMemoryInsights } from "@/lib/services/memory-insights";
 import { pendingActionListWhere } from "@/lib/services/pending-actions";
 import {
   buildEveningCheckInBlocks,
@@ -76,6 +77,16 @@ async function tryRunDailyScheduler(dateKey: string, now: Date, timezone: string
   return acquired ? runScheduler(db, now, timezone) : null;
 }
 
+async function tryRunDailyMemoryInsights(dateKey: string, now: Date) {
+  try {
+    if (!(await acquireNotificationLock("memory", dateKey, "system"))) return null;
+    return await runMemoryInsights(now);
+  } catch (err) {
+    console.error("[cron] memory insights failed", err);
+    return { error: "memory_insights_failed" };
+  }
+}
+
 function buildTodayTasksWhere(todayStart: Date, todayEnd: Date) {
   const todayRange = { gte: todayStart, lte: todayEnd };
   return {
@@ -121,7 +132,13 @@ async function handleCron(req: Request, job: string): Promise<Response> {
   // Run the daily scheduler before Slack/policy gates for single-cron deploys (vercel.json)
   const morningScheduler =
     job === "morning" ? await tryRunDailyScheduler(dateKey, now, timezone) : null;
-  const morningExtra = morningScheduler ? { scheduler: morningScheduler.summary } : undefined;
+  // Vercel Hobby allows one daily cron, so the memory insight pass rides the morning run too.
+  const memoryInsights =
+    job === "morning" ? await tryRunDailyMemoryInsights(dateKey, now) : null;
+  const morningExtra = {
+    ...(morningScheduler ? { scheduler: morningScheduler.summary } : {}),
+    ...(memoryInsights ? { memoryInsights } : {}),
+  };
 
   if (!isSlackConfigured()) {
     return skipped("Slack is not configured", morningExtra);

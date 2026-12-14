@@ -6,8 +6,13 @@ interface CronRouteHandlers {
   POST?: (ctx: { request: Request; params: { job: string } }) => Promise<Response>;
 }
 
-const { mockDb, mockIsSlackConfigured, mockPostSlackMessage, mockRunScheduler } = vi.hoisted(
-  () => ({
+const {
+  mockDb,
+  mockIsSlackConfigured,
+  mockPostSlackMessage,
+  mockRunScheduler,
+  mockRunMemoryInsights,
+} = vi.hoisted(() => ({
     mockDb: {
       user: {
         findFirst: vi.fn(),
@@ -40,8 +45,8 @@ const { mockDb, mockIsSlackConfigured, mockPostSlackMessage, mockRunScheduler } 
     mockIsSlackConfigured: vi.fn<() => boolean>(),
     mockPostSlackMessage: vi.fn(),
     mockRunScheduler: vi.fn(),
-  }),
-);
+    mockRunMemoryInsights: vi.fn(),
+}));
 
 vi.mock("@/lib/db", () => ({
   db: mockDb,
@@ -55,6 +60,10 @@ vi.mock("@/lib/slack/client", () => ({
 vi.mock("@/lib/services/scheduler", () => ({
   runScheduler: mockRunScheduler,
   computeSevenDayConsistency: vi.fn(() => 0),
+}));
+
+vi.mock("@/lib/services/memory-insights", () => ({
+  runMemoryInsights: mockRunMemoryInsights,
 }));
 
 import { Route as CronJobRoute } from "@/routes/api/cron/$job";
@@ -97,6 +106,7 @@ describe("POST /api/cron/$job notification gate", () => {
     mockIsSlackConfigured.mockReturnValue(true);
     mockPostSlackMessage.mockResolvedValue({ ok: true });
     mockRunScheduler.mockResolvedValue({ summary: { recurringUpdated: 0, financeUpdated: 0 } });
+    mockRunMemoryInsights.mockResolvedValue({ ok: true, insights: 1, expired: 0 });
     mockDb.notificationLog.create.mockResolvedValue({ id: "log-1" });
     mockDb.item.findMany.mockResolvedValue([]);
     mockDb.item.count.mockResolvedValue(0);
@@ -217,10 +227,14 @@ describe("POST /api/cron/$job notification gate", () => {
       scheduler: { recurringUpdated: 0, financeUpdated: 0 },
     });
     expect(mockRunScheduler).toHaveBeenCalledTimes(1);
-    expect(mockDb.notificationLog.create).toHaveBeenCalledTimes(1);
+    expect(mockDb.notificationLog.create).toHaveBeenCalledTimes(2);
     expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
       data: { jobKey: "scheduler", dateKey: "2026-12-13", channel: "system" },
     });
+    expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
+      data: { jobKey: "memory", dateKey: "2026-12-13", channel: "system" },
+    });
+    expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1);
     expect(mockPostSlackMessage).not.toHaveBeenCalled();
   });
 
@@ -284,6 +298,7 @@ describe("POST /api/cron/$job notification gate", () => {
       skipped: true,
       reason: "Slack is not configured",
       scheduler: { recurringUpdated: 0, financeUpdated: 0 },
+      memoryInsights: { ok: true, insights: 1, expired: 0 },
     });
     expect(mockRunScheduler).toHaveBeenCalledTimes(1);
     expect(mockDb.notificationLog.create).toHaveBeenCalledWith({
@@ -311,5 +326,58 @@ describe("POST /api/cron/$job notification gate", () => {
       data: { jobKey: "scheduler", dateKey: "2026-12-13", channel: "system" },
     });
     expect(mockRunScheduler).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the memory insight pass once per day across repeated morning calls", async () => {
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
+    setStoredPrefs({});
+    const taken = new Set<string>();
+    mockDb.notificationLog.create.mockImplementation(
+      async ({ data }: { data: { jobKey: string; dateKey: string } }) => {
+        const id = `${data.jobKey}:${data.dateKey}`;
+        if (taken.has(id)) throw Object.assign(new Error("Duplicate"), { code: "P2002" });
+        taken.add(id);
+        return { id };
+      },
+    );
+    const POST = getCronPostHandler();
+
+    await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+    const again = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+
+    expect(mockRunMemoryInsights).toHaveBeenCalledTimes(1);
+    expect(mockRunMemoryInsights).toHaveBeenCalledWith(new Date("2026-12-13T01:00:00.000Z"));
+    const body = await again.json();
+    expect(body).toMatchObject({ skipped: true, reason: "already_executed" });
+    expect(body).not.toHaveProperty("memoryInsights");
+  });
+
+  it("still sends the morning briefing when the memory insight pass throws", async () => {
+    vi.setSystemTime(new Date("2026-12-13T01:00:00.000Z")); // 08:00 Asia/Ho_Chi_Minh
+    setStoredPrefs({});
+    mockRunMemoryInsights.mockRejectedValue(new Error("model timeout"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const POST = getCronPostHandler();
+
+    const res = await POST({ request: makeCronRequest("morning"), params: { job: "morning" } });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({
+      ok: true,
+      job: "morning",
+      sent: true,
+      memoryInsights: { error: "memory_insights_failed" },
+    });
+    expect(mockPostSlackMessage).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("does not run the memory insight pass for other jobs", async () => {
+    vi.setSystemTime(new Date("2026-12-13T05:00:00.000Z")); // 12:00 Asia/Ho_Chi_Minh
+    setStoredPrefs({});
+    const POST = getCronPostHandler();
+
+    await POST({ request: makeCronRequest("midday"), params: { job: "midday" } });
+    expect(mockRunMemoryInsights).not.toHaveBeenCalled();
   });
 });

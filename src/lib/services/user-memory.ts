@@ -95,6 +95,12 @@ export async function updateMemoryByOwner(
   });
 }
 
+export async function deleteExpiredMemories(now: Date = new Date()): Promise<number> {
+  // Explicit rows have expiresAt null, so `lt` never matches them.
+  const { count } = await db.userMemory.deleteMany({ where: { expiresAt: { lt: now } } });
+  return count;
+}
+
 export async function deleteMemory(id: string): Promise<boolean> {
   const { count } = await db.userMemory.deleteMany({ where: { id } });
   return count > 0;
