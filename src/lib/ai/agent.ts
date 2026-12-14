@@ -3,7 +3,7 @@ import type { PendingAction, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import { loadDecryptedAiPreferences, resolveLanguageModel } from "./provider";
-import { getAddressForm, listPromptMemories } from "@/lib/services/user-memory";
+import { listPromptMemories, loadPromptAddressForm } from "@/lib/services/user-memory";
 import { buildManagerTools } from "./tools";
 import { formatDateKeyInTimezone, getEffectiveTimezone } from "./timezone";
 
@@ -162,7 +162,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
   const { threadId, channel, userMessage, userId, channelRef } = input;
   const trimmedMessage = userMessage.trim();
 
-  const [prefs, recentMessages, memories] = await Promise.all([
+  const [prefs, recentMessages, memories, addressForm] = await Promise.all([
     loadDecryptedAiPreferences(userId),
     db.agentMessage.findMany({
       where: { threadId },
@@ -170,6 +170,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       take: 12,
     }),
     listPromptMemories(),
+    loadPromptAddressForm(),
   ]);
 
   const timezone = getEffectiveTimezone(prefs.timezone);
@@ -214,7 +215,7 @@ export async function runManagerAgent(input: RunManagerAgentInput): Promise<RunM
       today,
       timezone,
       currency: defaultCurrency,
-      addressForm: getAddressForm(memories),
+      addressForm,
       memories,
     }),
     messages,

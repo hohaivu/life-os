@@ -26,7 +26,10 @@ function mem(over: Partial<MemoryDTO>): MemoryDTO {
 
 type Call = { method: string; url: string; body?: Record<string, unknown> };
 
-function renderCard(initial: MemoryDTO[], opts: { failPatch?: boolean; failGet?: boolean } = {}) {
+function renderCard(
+  initial: MemoryDTO[],
+  opts: { failPatch?: boolean; failGet?: boolean; patchGate?: Promise<void> } = {},
+) {
   let rows = [...initial];
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) =>
@@ -53,6 +56,7 @@ function renderCard(initial: MemoryDTO[], opts: { failPatch?: boolean; failGet?:
     const id = decodeURIComponent(url.split("/").pop() ?? "");
     if (method === "PATCH") {
       if (opts.failPatch) return json({ error: "Server down" }, 500);
+      await opts.patchGate;
       rows = rows.map((r) =>
         r.id === id ? { ...r, ...body, source: "explicit", expiresAt: null, inUse: true } : r,
       );
@@ -133,6 +137,38 @@ describe("MemoryInspectorCard", () => {
     ]);
     expect(screen.getByText("Bạn đã nói")).toBeTruthy();
     expect(screen.getByText("AI đang dùng")).toBeTruthy();
+  });
+
+  it("saves a free-text category typed in the Loại field", async () => {
+    const { writes } = renderCard([mem({ id: "x", value: "Cũ" })]);
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa Cũ" }));
+    fireEvent.change(screen.getByLabelText("Loại"), { target: { value: " buổi sáng " } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+
+    await waitFor(() =>
+      expect(writes()).toEqual([
+        { method: "PATCH", url: "/api/memories/x", body: { value: "Cũ", category: "buổi sáng" } },
+      ]),
+    );
+  });
+
+  it("a late save of one row keeps another row's open editor and draft", async () => {
+    let release!: () => void;
+    const patchGate = new Promise<void>((resolve) => (release = resolve));
+    const { writes } = renderCard([mem({ id: "a", value: "A" }), mem({ id: "b", value: "B" })], {
+      patchGate,
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa A" }));
+    fireEvent.change(screen.getByLabelText("Ghi nhớ"), { target: { value: "A2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sửa B" }));
+    fireEvent.change(screen.getByLabelText("Ghi nhớ"), { target: { value: "B draft" } });
+    release();
+
+    expect(await screen.findByText("A2")).toBeTruthy();
+    expect((screen.getByLabelText("Ghi nhớ") as HTMLInputElement).value).toBe("B draft");
   });
 
   it("keeps the previous value visible when a PATCH fails", async () => {

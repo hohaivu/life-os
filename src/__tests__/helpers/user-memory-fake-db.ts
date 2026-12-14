@@ -18,17 +18,29 @@ export function createUserMemoryFake() {
   }
 
   const userMemory = {
-    findMany: vi.fn(async (args?: { take?: number }) =>
-      [...rows]
-        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-        .slice(0, args?.take ?? rows.length)
-        .map((r) => ({ ...r })),
+    // Supports the one `where` shape callers use: not expired (`expiresAt` null or after `gt`).
+    findMany: vi.fn(
+      async (args?: { take?: number; where?: { OR: [unknown, { expiresAt: { gt: Date } }] } }) =>
+        rows
+          .filter((r) => {
+            const gt = args?.where?.OR[1].expiresAt.gt;
+            return !gt || r.expiresAt === null || r.expiresAt > gt;
+          })
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .slice(0, args?.take ?? rows.length)
+          .map((r) => ({ ...r })),
     ),
     findUnique: vi.fn(async ({ where }: { where: { id?: string; key?: string } }) => {
       const row = rows.find((r) => (where.id ? r.id === where.id : r.key === where.key));
       return row ? { ...row } : null;
     }),
+    findUniqueOrThrow: vi.fn(async ({ where }: { where: { key: string } }) => {
+      const row = rows.find((r) => r.key === where.key);
+      if (!row) throw new Error("No record found");
+      return { ...row };
+    }),
     create: vi.fn(async ({ data }: { data: Data }) => {
+      if (rows.some((r) => r.key === data.key)) throw new Error("Unique constraint failed on key");
       const row: UserMemory = {
         id: `mem-${++seq}`,
         category: "",
@@ -52,6 +64,23 @@ export function createUserMemoryFake() {
       apply(row, data);
       return { ...row };
     }),
+    // Atomic like Postgres: the where clause is checked at write time.
+    updateMany: vi.fn(
+      async ({ where, data }: { where: { key: string; source: { not: string } }; data: Data }) => {
+        const row = rows.find((r) => r.key === where.key && r.source !== where.source.not);
+        if (!row) return { count: 0 };
+        apply(row, data);
+        return { count: 1 };
+      },
+    ),
+    upsert: vi.fn(
+      async ({ where, create, update }: { where: { key: string }; create: Data; update: Data }) => {
+        const row = rows.find((r) => r.key === where.key);
+        if (!row) return userMemory.create({ data: create });
+        apply(row, update);
+        return { ...row };
+      },
+    ),
     deleteMany: vi.fn(async ({ where }: { where: { id?: string; expiresAt?: { lt: Date } } }) => {
       const lt = where.expiresAt?.lt;
       const doomed = rows.filter((r) =>

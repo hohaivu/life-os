@@ -9,6 +9,7 @@ const { mockDb, mockLoadDecryptedAiPreferences, mockResolveLanguageModel } = vi.
     },
     userMemory: {
       findMany: vi.fn(),
+      findUnique: vi.fn(),
     },
     domain: {
       findUnique: vi.fn(),
@@ -84,6 +85,7 @@ describe("runManagerAgent tool-error handling", () => {
     });
     mockDb.agentMessage.findMany.mockResolvedValue([]);
     mockDb.userMemory.findMany.mockResolvedValue([]);
+    mockDb.userMemory.findUnique.mockResolvedValue(null);
     mockDb.agentMessage.create.mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: "msg-1",
@@ -289,14 +291,16 @@ describe("runManagerAgent tool-error handling", () => {
       modelId: "mock-model",
     });
     const base = { evidenceCount: 1, expiresAt: null, updatedAt: new Date() };
+    const addressRow = {
+      ...base,
+      key: "address_form",
+      category: "preference",
+      value: "tớ – cậu",
+      source: "explicit",
+    };
+    mockDb.userMemory.findUnique.mockResolvedValue(addressRow);
     mockDb.userMemory.findMany.mockResolvedValue([
-      {
-        ...base,
-        key: "address_form",
-        category: "preference",
-        value: "tớ – cậu",
-        source: "explicit",
-      },
+      addressRow,
       {
         ...base,
         key: "slip:too_big",
