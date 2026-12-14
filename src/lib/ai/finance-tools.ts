@@ -3,6 +3,11 @@ import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
 import { db } from "@/lib/db";
 import {
+  manageInstallmentOutputSchema,
+  manageRecurringExpenseOutputSchema,
+  manageSavingsGoalOutputSchema,
+} from "@/lib/ai/output-schemas/finance";
+import {
   INSTALLMENT_AMOUNT_PRECISION_ERROR,
   buildInstallmentFields,
   hasLedgerDecimalPrecision,
@@ -92,7 +97,8 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
           ),
         currency: FINANCE_CURRENCY_ENUM.optional(),
       }),
-      execute: async (args) => {
+      outputSchema: manageSavingsGoalOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageSavingsGoalOutputSchema>> => {
         if (args.action === "create") {
           if (!args.title || !args.target) {
             throw new Error("Creating a savings goal requires both 'title' and 'target'.");
@@ -237,7 +243,8 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
         ),
         occurredAt: optionalDateString("Alias of nextDueDate"),
       }),
-      execute: async (args) => {
+      outputSchema: manageRecurringExpenseOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageRecurringExpenseOutputSchema>> => {
         if (args.action === "list") {
           const { subscriptions } = await listActiveCommitments(defaultCurrency);
           return { action: "list", count: subscriptions.length, subscriptions };
@@ -422,7 +429,8 @@ export function buildFinanceTools(opts: { defaultCurrency: "VND" | "USD" }) {
             "When action is 'pay', also log an expense FinanceTransaction with category 'Trả góp' (default true)",
           ),
       }),
-      execute: async (args) => {
+      outputSchema: manageInstallmentOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageInstallmentOutputSchema>> => {
         if (args.action === "list") {
           const { installments } = await listActiveCommitments(defaultCurrency);
           return { action: "list", count: installments.length, installments };

@@ -199,6 +199,29 @@ Reason: the owner rules for focus and for obligations.
 
 Reason: not stated in the code.
 
+### Output schemas
+
+- Every MCP tool declares an `outputSchema`. The schema is zod and describes the JSON wire shape: ISO date strings and exact nullability.
+- Manager tools set it on `tool({ outputSchema })`. Their schemas live in `src/lib/ai/output-schemas/{core,life,finance}.ts`, one export `<toolName>OutputSchema` per tool.
+- The three native MCP tools (`getFinanceSummary`, `listPendingActions`, and `listGoalsAndProjects` in `src/lib/mcp/server.ts`) use schemas from the same files.
+- Each tool's `execute` return type is `z.infer` of its output schema. A result shape change fails typecheck.
+- A successful object result goes out as pretty JSON text and as `structuredContent`. The MCP SDK validates `structuredContent` against the schema.
+- A thrown error returns `isError` without `structuredContent`.
+
+### Tool annotations
+
+- Every MCP tool has annotations: `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` set to `false`.
+- The annotations come from one registry, `MCP_TOOL_ANNOTATIONS` in `src/lib/mcp/tool-meta.ts`.
+- Typecheck enforces one registry entry for each tool.
+
+### Adding an MCP tool
+
+1. Write `<toolName>OutputSchema` in `src/lib/ai/output-schemas/`.
+2. Pass it to `tool()` as `outputSchema`.
+3. Type `execute` with `z.infer` of that schema.
+4. Add one entry to `MCP_TOOL_ANNOTATIONS` in `src/lib/mcp/tool-meta.ts`.
+5. Set `readOnlyHint: true` only when no path writes. Read tokens see exactly the tools marked `readOnlyHint: true`.
+
 ## Slack input
 
 The Slack route sends the owner's message to the manager agent. The message can carry text, an image, or a voice clip.

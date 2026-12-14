@@ -110,16 +110,18 @@ export type FinanceAccountLike = {
   updatedAt?: Date | string;
 };
 
+// shortcut: Date fields are typed as their JSON form (ISO string), like SerializedAccount; every caller only emits transactions as JSON.
 export type SerializedTransaction<T extends FinanceTransactionLike = FinanceTransactionLike> = {
-  [K in keyof T]: K extends "amount" ? number : T[K];
+  [K in keyof T]: K extends "amount" ? number : T[K] extends Date ? string : T[K];
 };
 
 export type SerializedBudget<T extends FinanceBudgetLike = FinanceBudgetLike> = {
   [K in keyof T]: K extends "limitAmount" | "carryoverAmount" ? number : T[K];
 };
 
+// shortcut: Date fields are typed as their JSON form (ISO string) though the runtime value is a Date; every caller only emits accounts as JSON. Convert in serializeAccount if an in-process caller needs a Date.
 export type SerializedAccount<T extends FinanceAccountLike = FinanceAccountLike> = {
-  [K in keyof Omit<T, "balance" | "balanceAsOf">]: T[K];
+  [K in keyof Omit<T, "balance" | "balanceAsOf">]: T[K] extends Date ? string : T[K];
 } & {
   balance: number;
   balanceAsOf: string;
@@ -145,7 +147,10 @@ export type FinanceItemLike = {
   metadata?: string | ItemMetadata | null;
 };
 
-export interface MonthlyFinanceSummary {
+export interface MonthlyFinanceSummary<
+  TTx extends FinanceTransactionLike = FinanceTransactionLike,
+  TAccount extends FinanceAccountLike = FinanceAccountLike,
+> {
   month: string;
   currency: string;
   totals: {
@@ -158,9 +163,9 @@ export interface MonthlyFinanceSummary {
   budgets: FinanceBudgetItem[];
   subscriptions: FinanceSubscriptionItem[];
   installments: FinanceInstallmentItem[];
-  transactions: SerializedTransaction[];
+  transactions: SerializedTransaction<TTx>[];
   savingsGoals: FinanceSavingsGoal[];
-  accounts: SerializedAccount[];
+  accounts: SerializedAccount<TAccount>[];
 }
 
 const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
@@ -468,15 +473,18 @@ export async function listActiveCommitments(defaultCurrency = "VND"): Promise<{
   return { subscriptions, installments };
 }
 
-export function computeMonthlySummary(params: {
+export function computeMonthlySummary<
+  TTx extends FinanceTransactionLike,
+  TAccount extends FinanceAccountLike,
+>(params: {
   month?: string;
-  transactions: FinanceTransactionLike[];
+  transactions: TTx[];
   budgets: FinanceBudgetLike[];
   financeItems: FinanceItemLike[];
-  accounts: FinanceAccountLike[];
+  accounts: TAccount[];
   currency?: string;
   timeZone?: string;
-}): MonthlyFinanceSummary {
+}): MonthlyFinanceSummary<TTx, TAccount> {
   const { start, end, month } = getMonthRange(params.month, params.timeZone);
   const currency = params.currency || "VND";
 
@@ -489,7 +497,7 @@ export function computeMonthlySummary(params: {
       const ms = occurred.getTime();
       return !Number.isNaN(ms) && ms >= startMs && ms < endMs;
     })
-    .map(serializeTransaction);
+    .map((tx) => serializeTransaction(tx));
 
   let income = 0;
   let expense = 0;
@@ -544,7 +552,7 @@ export function computeMonthlySummary(params: {
     installments,
     transactions: monthTransactions,
     savingsGoals,
-    accounts: params.accounts.map(serializeAccount),
+    accounts: params.accounts.map((account) => serializeAccount(account)),
   };
 }
 
@@ -557,7 +565,7 @@ export async function getMonthlyFinanceSummary(
   userId?: string,
   defaultCurrency?: string,
   timeZone?: string,
-): Promise<MonthlyFinanceSummary> {
+) {
   const trimmedTimeZone = timeZone?.trim();
   const prefs = !defaultCurrency || !trimmedTimeZone ? await loadStoredPrefs(userId) : null;
   const currency = defaultCurrency || getPrefsCurrency(prefs);

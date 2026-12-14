@@ -1,5 +1,9 @@
 import { tool } from "ai";
 import { z } from "zod";
+import {
+  getSafeToSpendOutputSchema,
+  manageSafeToSpendSetupOutputSchema,
+} from "@/lib/ai/output-schemas/finance";
 import { MAX_FINANCE_DECIMAL_AMOUNT } from "@/lib/finance-commitments";
 import { formatSafeToSpendMessage } from "@/lib/finance-safe-to-spend";
 import {
@@ -36,7 +40,8 @@ export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
           .optional()
           .describe("Optional purchase price to preview remaining Safe-to-Spend after buying"),
       }),
-      execute: async (args) => {
+      outputSchema: getSafeToSpendOutputSchema,
+      execute: async (args): Promise<z.infer<typeof getSafeToSpendOutputSchema>> => {
         const result = await loadSafeToSpend({
           purchaseAmount: args.purchaseAmount,
         });
@@ -83,7 +88,8 @@ export function buildSafeToSpendTools(opts: BuildSafeToSpendToolsOptions) {
           "Minimum safety buffer to hold back until payday",
         ),
       }),
-      execute: async (args) => {
+      outputSchema: manageSafeToSpendSetupOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageSafeToSpendSetupOutputSchema>> => {
         switch (args.action) {
           case "listAccounts": {
             const accounts = await listFinanceAccounts();

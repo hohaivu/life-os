@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { suggestNextTaskOutputSchema, unstickMeOutputSchema } from "./output-schemas/core";
 import {
   type EnergyLevel,
   loadNextTaskCandidates,
@@ -163,7 +164,8 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
             "Optional current energy level (1=low, 2=medium, 3=high). Never required; user does not need to check in. Adjusts intensity only without changing the main task.",
           ),
       }),
-      execute: async ({ energy }) => {
+      outputSchema: suggestNextTaskOutputSchema,
+      execute: async ({ energy }): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
         const { candidates, todayStart, todayEnd } = await loadNextTaskCandidates(db, {
           now: new Date(),
           timezone,
@@ -213,7 +215,8 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
         .refine((val) => Boolean(val.itemId || val.query), {
           message: "Provide at least one of itemId or query.",
         }),
-      execute: async (input) => {
+      outputSchema: unstickMeOutputSchema,
+      execute: async (input): Promise<z.infer<typeof unstickMeOutputSchema>> => {
         const item = input.itemId
           ? await db.item
               .findUnique({

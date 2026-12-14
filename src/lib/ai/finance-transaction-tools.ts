@@ -4,6 +4,11 @@ import { z } from "zod";
 import { parseVietnameseAmount } from "@/lib/currency";
 import { db } from "@/lib/db";
 import {
+  findFinanceTransactionsOutputSchema,
+  logFinanceTransactionOutputSchema,
+  manageFinanceTransactionOutputSchema,
+} from "@/lib/ai/output-schemas/finance";
+import {
   MAX_FINANCE_DECIMAL_AMOUNT,
   budgetBalance,
   sumExpenseByCategory,
@@ -134,7 +139,8 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
         projectId: z.string().optional(),
         recurringRule: FINANCE_RECURRING_RULE_ENUM.optional(),
       }),
-      execute: async (args) => {
+      outputSchema: logFinanceTransactionOutputSchema,
+      execute: async (args): Promise<z.infer<typeof logFinanceTransactionOutputSchema>> => {
         const currency = args.currency ?? defaultCurrency;
         const resolved = resolveAmountArgs(args, currency);
         if ("needsConfirmation" in resolved) {
@@ -234,7 +240,8 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
           .optional()
           .describe("Maximum rows to return (1-20, default 10)"),
       }),
-      execute: async (args) => {
+      outputSchema: findFinanceTransactionsOutputSchema,
+      execute: async (args): Promise<z.infer<typeof findFinanceTransactionsOutputSchema>> => {
         const sinceDays = Math.min(90, Math.max(1, args.sinceDays ?? 30));
         const limit = Math.min(20, Math.max(1, args.limit ?? 10));
         const sinceDate = new Date(Date.now() - sinceDays * 86_400_000);
@@ -321,7 +328,8 @@ export function buildFinanceTransactionTools(opts: BuildFinanceTransactionToolsO
             "Recurring rule (one-time, daily, weekly, monthly, yearly; pass null to clear)",
           ),
       }),
-      execute: async (args) => {
+      outputSchema: manageFinanceTransactionOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageFinanceTransactionOutputSchema>> => {
         const existing = await db.financeTransaction.findUnique({
           where: { id: args.transactionId },
         });

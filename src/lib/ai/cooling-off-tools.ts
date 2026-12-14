@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { parseItemMetadata } from "@/lib/api";
+import { manageCoolingOffCartOutputSchema } from "@/lib/ai/output-schemas/finance";
 import { db } from "@/lib/db";
 import { buyCoolingOffItem, findActiveCoolingOffItem } from "@/lib/services/cooling-off";
 import { findCanonicalDomainId } from "@/lib/services/life";
@@ -75,7 +76,8 @@ export function buildCoolingOffTools(opts: BuildFinanceTransactionToolsOptions) 
           }
           if (v.action === "buy" || v.action === "drop") need("itemId");
         }),
-      execute: async (args) => {
+      outputSchema: manageCoolingOffCartOutputSchema,
+      execute: async (args): Promise<z.infer<typeof manageCoolingOffCartOutputSchema>> => {
         if (args.action === "park") {
           const currency = args.currency ?? defaultCurrency;
           const resolved = resolveAmountArgs(args, currency);

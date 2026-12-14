@@ -647,7 +647,19 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       note: string | null;
       recurringRule: string | null;
       occurredAt: Date;
+      accountId: string | null;
+      projectId: string | null;
+      createdAt: Date;
+      updatedAt: Date;
     }
+
+    // Columns every real FinanceTransaction row carries, for rows pushed straight into the store
+    const MOCK_TX_ROW_FIELDS = {
+      accountId: null,
+      projectId: null,
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
 
     interface StoredFinanceBudget {
       id: string;
@@ -947,6 +959,10 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             note: data.note ?? null,
             recurringRule: data.recurringRule ?? null,
             occurredAt: data.occurredAt,
+            accountId: data.accountId ?? null,
+            projectId: data.projectId ?? null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
           };
           transactions.push(created);
           return { ...created };
@@ -1008,6 +1024,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
             ...(data.note !== undefined ? { note: data.note } : {}),
             ...(data.recurringRule !== undefined ? { recurringRule: data.recurringRule } : {}),
             ...(data.occurredAt !== undefined ? { occurredAt: data.occurredAt } : {}),
+            updatedAt: new Date(),
           };
           transactions[idx] = updated;
           return cloneTx(updated);
@@ -2531,6 +2548,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "November supper",
         recurringRule: null,
         occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
       // 00:30 on 1 Dec in Asia/Ho_Chi_Minh (belongs to 2026-12)
       store.transactions.push({
@@ -2542,6 +2560,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "Late night phở",
         recurringRule: null,
         occurredAt: new Date("2026-11-30T17:30:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
       // Exact exclusive end of 2026-12 in Asia/Ho_Chi_Minh (00:00 Jan 1 VN -> belongs to 2027-01)
       store.transactions.push({
@@ -2553,6 +2572,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "New Year breakfast",
         recurringRule: null,
         occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
 
       const logJson = await callMcpTool(201, "logFinanceTransaction", {
@@ -2588,6 +2608,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         note: "Coffee",
         recurringRule: null,
         occurredAt: new Date("2026-12-06T03:00:00.000Z"),
+        ...MOCK_TX_ROW_FIELDS,
       });
 
       vi.useFakeTimers();
@@ -2686,6 +2707,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "November",
           recurringRule: null,
           occurredAt: new Date("2026-11-30T16:59:59.999Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-padded-dec",
@@ -2696,6 +2718,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "Lunch",
           recurringRule: null,
           occurredAt: new Date("2026-12-02T05:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-padded-jan",
@@ -2706,6 +2729,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: "January",
           recurringRule: null,
           occurredAt: new Date("2026-12-31T17:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-axb",
@@ -2716,6 +2740,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-03T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-a-underscore-b",
@@ -2726,6 +2751,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-04T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-1000",
@@ -2736,6 +2762,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-100-pct",
@@ -2746,6 +2773,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
       );
 
@@ -2842,6 +2870,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-05T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
         {
           id: "tx-ctor-2",
@@ -2852,6 +2881,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
           note: null,
           recurringRule: null,
           occurredAt: new Date("2026-12-06T10:00:00.000Z"),
+          ...MOCK_TX_ROW_FIELDS,
         },
       );
 
