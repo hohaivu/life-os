@@ -155,3 +155,65 @@ describe("/api/preferences notifications merge & validation", () => {
     expect(mockDb.setting.upsert).not.toHaveBeenCalled();
   });
 });
+
+describe("/api/preferences bedtime", () => {
+  let storedRowValue: string | null = null;
+
+  function patch(body: Record<string, unknown>) {
+    return getPreferencesHandlers().PATCH({
+      request: new Request("http://localhost/api/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+  }
+
+  async function getBedtime() {
+    const res = await getPreferencesHandlers().GET({
+      request: new Request("http://localhost/api/preferences"),
+    });
+    return ((await res.json()) as { bedtime: unknown }).bedtime;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    storedRowValue = JSON.stringify({ currency: "VND" });
+    mockRequireAuth.mockResolvedValue({
+      userId: "user-1",
+      twoFactorVerified: true,
+      via: "session",
+    });
+    mockDb.setting.findUnique.mockImplementation(async () =>
+      storedRowValue ? { id: "prefs-user-1", value: storedRowValue } : null,
+    );
+    mockDb.setting.upsert.mockImplementation(
+      async ({ create, update }: { create: { value: string }; update: { value: string } }) => {
+        storedRowValue = update.value ?? create.value;
+        return { id: "prefs-user-1", value: storedRowValue };
+      },
+    );
+  });
+
+  it("defaults to null for rows without the key and for a fresh install", async () => {
+    expect(await getBedtime()).toBeNull();
+    storedRowValue = null;
+    expect(await getBedtime()).toBeNull();
+  });
+
+  it("round-trips set, keep and clear, and rejects non-HH:mm without writing", async () => {
+    expect((await patch({ bedtime: "23:00" })).status).toBe(200);
+    expect(await getBedtime()).toBe("23:00");
+
+    expect((await patch({ currency: "USD" })).status).toBe(200);
+    expect(await getBedtime()).toBe("23:00");
+
+    mockDb.setting.upsert.mockClear();
+    expect((await patch({ bedtime: "25:00" })).status).toBe(400);
+    expect(mockDb.setting.upsert).not.toHaveBeenCalled();
+    expect(await getBedtime()).toBe("23:00");
+
+    expect((await patch({ bedtime: null })).status).toBe(200);
+    expect(await getBedtime()).toBeNull();
+  });
+});

@@ -25,6 +25,7 @@ function makePrefs(notifications?: Partial<NotificationPrefs>): PreferencesDTO {
     paydayDayOfMonth: null,
     essentialsPerDay: 0,
     minimumBuffer: 0,
+    bedtime: null,
     hasApiKey: false,
   };
 }

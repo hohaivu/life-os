@@ -304,7 +304,8 @@ describe("runManagerAgent tool-error handling", () => {
     );
     expect(systemPrompts[0]).toContain("\n\nTin nhắn này đến từ kênh #dump.\n\nGhi nhớ dài hạn");
     expect(systemPrompts[1]).not.toContain("#dump");
-    expect(systemPrompts[1]).toContain("trên cả Web và Slack.\n\nGhi nhớ dài hạn");
+    // The last rule is followed by one blank line, with no channel note between.
+    expect(systemPrompts[1]).toMatch(/\.\n\nGhi nhớ dài hạn/);
   });
 
   it("sends an image attachment as a prompt part and stores only placeholder text", async () => {
@@ -406,5 +407,48 @@ describe("runManagerAgent tool-error handling", () => {
     expect(content).toMatch(
       /^9\. \*\*Gỡ kẹt trì hoãn\*\*:.*`ifThen`.*không lưu, không nhắc lại\.$/m,
     );
+  });
+
+  describe("sleep protection context", () => {
+    async function promptWith(bedtime: string | null) {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-12-13T22:30:00+07:00"));
+      mockLoadDecryptedAiPreferences.mockResolvedValue({
+        aiEnabled: true,
+        aiProvider: "openai",
+        aiApiKey: "test-key",
+        aiBaseUrl: "",
+        aiModel: "mock-model",
+        currency: "VND",
+        timezone: "Asia/Ho_Chi_Minh",
+        bedtime,
+      });
+      const model = new MockLanguageModelV4({ doGenerate: [makeTextResult("Ok nhé.")] });
+      mockResolveLanguageModel.mockResolvedValue({ model, provider: "openai", modelId: "m" });
+      try {
+        await runManagerAgent({ threadId: "web-main", channel: "web", userMessage: "hi" });
+      } finally {
+        vi.useRealTimers();
+      }
+      return model.doGenerateCalls[0]?.prompt.find((m) => m.role === "system")?.content as string;
+    }
+
+    it("adds local time always and bedtime with phase only when set", async () => {
+      const withBedtime = await promptWith("23:00");
+      expect(withBedtime).toContain("- Giờ hiện tại: 22:30");
+      expect(withBedtime).toContain("- Giờ đi ngủ: 23:00 (giai đoạn: windDown)");
+
+      const withoutBedtime = await promptWith(null);
+      expect(withoutBedtime).toContain("- Giờ hiện tại: 22:30");
+      expect(withoutBedtime).not.toContain("- Giờ đi ngủ:");
+    });
+
+    it("appends rule 15 without renumbering rules 1-14", async () => {
+      const prompt = await promptWith(null);
+      const ruleNumbers = [...prompt.matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+      expect(ruleNumbers).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
+      expect(prompt).toMatch(/^14\. \*\*Trả lời ngắn gọn/m);
+      expect(prompt).toMatch(/^15\. \*\*Bảo vệ giấc ngủ\*\* \(chỉ khi có Giờ đi ngủ\)/m);
+    });
   });
 });

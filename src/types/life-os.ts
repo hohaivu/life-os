@@ -372,6 +372,7 @@ export interface PreferencesDTO {
   paydayDayOfMonth: number | null;
   essentialsPerDay: number;
   minimumBuffer: number;
+  bedtime: string | null;
   hasApiKey: boolean;
 }
 
