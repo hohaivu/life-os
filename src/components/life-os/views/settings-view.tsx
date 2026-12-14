@@ -575,10 +575,14 @@ export function SettingsView() {
                 className="space-y-3 rounded-lg border border-border/40 p-3"
               >
                 <div>
-                  <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                  <Label
+                    htmlFor="ai-api-key"
+                    className="mb-1 block text-[11px] font-medium text-muted-foreground"
+                  >
                     API Key {prefs?.hasApiKey && "(saved)"}
                   </Label>
                   <Input
+                    id="ai-api-key"
                     type="password"
                     value={aiApiKeyDraft}
                     placeholder={
@@ -596,10 +600,14 @@ export function SettingsView() {
                 </div>
                 {(aiProvider === "openai-compatible" || aiProvider === "custom") && (
                   <div>
-                    <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                    <Label
+                      htmlFor="ai-base-url"
+                      className="mb-1 block text-[11px] font-medium text-muted-foreground"
+                    >
                       Base URL
                     </Label>
                     <Input
+                      id="ai-base-url"
                       value={aiBaseUrlValue}
                       onChange={(e) => setAiBaseUrlDraft(e.target.value)}
                       placeholder="https://api.openai.com/v1"
@@ -608,10 +616,14 @@ export function SettingsView() {
                   </div>
                 )}
                 <div>
-                  <Label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                  <Label
+                    htmlFor="ai-model"
+                    className="mb-1 block text-[11px] font-medium text-muted-foreground"
+                  >
                     Model
                   </Label>
                   <Input
+                    id="ai-model"
                     value={aiModelValue}
                     onChange={(e) => setAiModelDraft(e.target.value)}
                     placeholder={AI_DEFAULT_MODELS[aiProvider]?.main ?? "Model ID"}

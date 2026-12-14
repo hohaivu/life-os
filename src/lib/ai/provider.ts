@@ -4,7 +4,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { decryptSecret } from "@/lib/crypto";
-import { AI_DEFAULT_MODELS, type AiModelTier } from "@/lib/ai/models";
+import { AI_DEFAULT_MODELS, DEFAULT_AI_PROVIDER, type AiModelTier } from "@/lib/ai/models";
 import { loadStoredPrefs, type StoredPreferences } from "@/lib/services/preferences";
 
 type ResolvedProvider = "google" | "openai" | "anthropic" | "openai-compatible";
@@ -57,9 +57,9 @@ function normalizeProvider(prefs: StoredPreferences): ResolvedProvider | null {
   const dbProvider = prefs.aiProvider;
   const hasDbKeyOrUrl = Boolean(prefs.aiApiKey?.trim() || prefs.aiBaseUrl?.trim());
 
-  // anthropic is the default provider; with no key anywhere for it, env vars still pick the provider
-  if (dbProvider === "anthropic" && !hasDbKeyOrUrl && !process.env.ANTHROPIC_API_KEY?.trim()) {
-    return inferEnvProvider();
+  // Never chosen (or legacy): env vars pick the provider as before; a saved key alone means the default.
+  if (dbProvider === undefined) {
+    return inferEnvProvider() ?? (hasDbKeyOrUrl ? DEFAULT_AI_PROVIDER : null);
   }
   if (dbProvider === "google" || dbProvider === "openai" || dbProvider === "anthropic") {
     return dbProvider;

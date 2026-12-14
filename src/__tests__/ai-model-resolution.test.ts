@@ -70,13 +70,28 @@ describe("resolveLanguageModel model tiers", () => {
     expect((await resolveLanguageModel(undefined, "cheap")).modelId).toBe("llama-x");
   });
 
-  it("default anthropic with no anthropic key still lets env pick the provider", async () => {
-    setPrefs({ aiProvider: "anthropic" });
+  it("an unset (legacy) provider keeps env inference order even with an Anthropic key", async () => {
+    setPrefs({ ...mergeStoredPrefs(JSON.stringify({ aiProvider: "z-ai-sdk" })) });
+    vi.stubEnv("AI_PROVIDER", "openai");
+    vi.stubEnv("AI_MODEL", "gpt-x");
     vi.stubEnv("OPENAI_API_KEY", "sk-test");
-    vi.stubEnv("AI_MODEL", "some-openai-model");
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-test");
     const resolved = await resolveLanguageModel(undefined);
     expect(resolved.provider).toBe("openai");
-    expect(resolved.modelId).toBe("some-openai-model");
+    expect(resolved.modelId).toBe("gpt-x");
+  });
+
+  it("an explicitly saved anthropic uses AI_API_KEY", async () => {
+    setPrefs({ aiProvider: "anthropic" });
+    vi.stubEnv("AI_API_KEY", "sk-generic");
+    const resolved = await resolveLanguageModel(undefined);
+    expect(resolved.provider).toBe("anthropic");
+    expect(resolved.modelId).toBe("claude-opus-5-5");
+  });
+
+  it("an unset provider with only a saved key resolves to the default anthropic", async () => {
+    setPrefs({ aiApiKey: "sk-ant-saved" });
+    expect((await resolveLanguageModel(undefined)).provider).toBe("anthropic");
   });
 
   it("aiEnabled=false still throws", async () => {
@@ -87,16 +102,17 @@ describe("resolveLanguageModel model tiers", () => {
 
 describe("mergeStoredPrefs aiProvider", () => {
   it.each([
-    ["z-ai-sdk", "anthropic"],
-    ["garbage", "anthropic"],
-    [undefined, "anthropic"],
-    [42, "anthropic"],
+    ["z-ai-sdk", undefined],
+    ["garbage", undefined],
+    [undefined, undefined],
+    [42, undefined],
+    ["anthropic", "anthropic"],
     ["google", "google"],
     ["custom", "custom"],
   ])("stored %s reads as %s, idempotently", (stored, expected) => {
     const once = mergeStoredPrefs(JSON.stringify({ aiProvider: stored }));
     expect(once.aiProvider).toBe(expected);
-    expect(AI_PROVIDER_VALUES).toContain(once.aiProvider);
+    if (expected) expect(AI_PROVIDER_VALUES).toContain(once.aiProvider);
     expect(mergeStoredPrefs(JSON.stringify(once))).toEqual(once);
   });
 });

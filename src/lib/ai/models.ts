@@ -18,7 +18,7 @@ export const AI_DEFAULT_MODELS: Partial<Record<AiProvider, Record<AiModelTier, s
   anthropic: { main: "claude-opus-5-5", cheap: "claude-haiku-5-5" },
 };
 
-export const DEFAULT_AI_PROVIDER: AiProvider = "anthropic";
+export const DEFAULT_AI_PROVIDER = "anthropic" satisfies AiProvider;
 
 export function isAiProvider(value: unknown): value is AiProvider {
   return AI_PROVIDER_VALUES.includes(value as AiProvider);
