@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useLifeOS } from "@/store/life-os";
+import { useUpkeepSpan } from "@/lib/usage";
 import { useInbox, useUpdateItem, useDeleteItem, useDomains, useProjects } from "@/lib/hooks";
 import { Icon } from "../icon";
 import { PageHeader, EmptyState } from "../layout";
@@ -26,6 +27,7 @@ export function InboxView() {
   const del = useDeleteItem();
   const { data: domData } = useDomains();
   const { data: projData } = useProjects();
+  const onInteract = useUpkeepSpan("inbox");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [aiSuggestions, setAiSuggestions] = useState<Record<string, SmartInboxSuggestion>>({});
@@ -129,7 +131,7 @@ export function InboxView() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" onPointerDownCapture={onInteract} onKeyDownCapture={onInteract}>
       <PageHeader
         title="Inbox"
         subtitle="Process your captures. Decide what each one is and where it belongs."

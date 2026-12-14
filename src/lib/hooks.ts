@@ -7,7 +7,7 @@ import { formatDateKeyInTimezone, getMsUntilNextDayInTimezone } from "@/lib/ai/t
 import type { SchedulerResult } from "@/lib/services/scheduler";
 import type { HabitLevel } from "@/lib/constants";
 import { resolveNotificationPrefs } from "@/lib/notification-policy";
-import type { UpdatePreferencesInput } from "@/lib/validators";
+import type { UpdatePreferencesInput, UsageEventInput } from "@/lib/validators";
 import { useLifeOS } from "@/store/life-os";
 import type {
   AgentMessageItem,
@@ -143,6 +143,15 @@ type QueryKey = readonly unknown[];
 
 function jmutate<T>(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<T> {
   return jfetch<T>(url, body !== undefined ? { method, body: JSON.stringify(body) } : { method });
+}
+
+/** Fire and forget: metrics must never throw into, or wait inside, UI code. */
+export function recordUsage(event: UsageEventInput): void {
+  jfetch("/api/usage-events", {
+    method: "POST",
+    keepalive: true,
+    body: JSON.stringify(event),
+  }).catch(() => {});
 }
 
 function invalidateKeys(qc: QueryClient, keys: ReadonlyArray<QueryKey>): void {

@@ -12,7 +12,8 @@ const refetch = vi.fn();
 const mutateAsync = vi.fn();
 
 // No useCreateReview here: a Review write from the card would throw.
-vi.mock("@/lib/hooks", () => ({
+vi.mock("@/lib/hooks", async (importOriginal) => ({
+  recordUsage: (await importOriginal<typeof import("@/lib/hooks")>()).recordUsage,
   useTodayCheckIn: () => ({ ...todayMock(), refetch }),
   useRecordCheckIn: () => ({ mutateAsync, isPending: false, variables: undefined }),
 }));

@@ -17,11 +17,13 @@ import type { SlackChannelRef } from "@/lib/services/pending-actions";
 import type { BackupPayloadInput } from "@/lib/backup-schema";
 import type {
   CommitmentState,
+  EntrySurface,
   EnvelopeType,
   FinanceAccountType,
   FinanceTransactionKind,
   PendingActionPayload,
   PendingActionPayloadEntry,
+  UpkeepSurface,
 } from "@/lib/validators";
 
 export type {
@@ -276,6 +278,25 @@ export interface DashboardStatsDTO {
   };
 }
 
+export interface SystemCostDTO {
+  upkeep7d: {
+    minutes: Record<UpkeepSurface, number>;
+    totalMinutes: number;
+  };
+  abandonment30d: {
+    abandoned: number;
+    started: number;
+    rate: number | null;
+    bySurface: Record<EntrySurface, { abandoned: number; started: number }>;
+  };
+  timeToResume: {
+    daysSinceLastActive: number | null;
+    lastResumeDays: number | null;
+    medianResumeDays: number | null;
+    resumeCount: number;
+  };
+}
+
 export interface InsightsResponse {
   moodTrend: Array<{
     date: string;
@@ -315,6 +336,7 @@ export interface InsightsResponse {
     targetDate: string | null;
   }>;
   reviewCount: number;
+  systemCost: SystemCostDTO;
 }
 
 export interface GraphNode {

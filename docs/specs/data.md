@@ -69,6 +69,7 @@ The backup file never includes these tables. The file must not hold a password h
 | `QrLoginToken`      | Auth data.                                                  |
 | `CalendarSyncState` | Connected calendar integration state.                       |
 | `NotificationLog`   | Cron idempotency log.                                       |
+| `UsageEvent`        | Internal usage log for the metrics domain. See `docs/specs/metrics.md`. |
 
 ## Restore
 
@@ -183,8 +184,9 @@ The reset keeps these tables:
 | `CalendarSyncState` | Keeps the calendar connection working. |
 | `QrLoginToken`      | Keeps QR login working.                |
 | `NotificationLog`   | Cron idempotency log.                  |
+| `UsageEvent`        | Internal usage log, kept like `NotificationLog`. Reason not stated in the code. |
 
-Invariant: the reset table list and the backup table list differ by exactly `Setting`. The reset clears `Setting`. The backup omits it. Reason for clearing `Setting`: not stated in the code.
+Invariant: the reset table list and the backup table list differ by exactly `Setting`. `UsageEvent` is in neither list. The reset clears `Setting`. The backup omits it. Reason for clearing `Setting`: not stated in the code.
 
 The Settings page shows a "Reset database" button. Its confirmation dialog warns that the reset cannot be undone, and it advises a backup first.
 

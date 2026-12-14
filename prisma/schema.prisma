@@ -383,6 +383,18 @@ model NotificationLog {
   @@unique([jobKey, dateKey])
 }
 
+// ─── Usage Events (internal metrics, passive) ────────────────────────────────
+// Internal log like NotificationLog: kept by the dev reset, left out of backups.
+model UsageEvent {
+  id         String   @id @default(cuid())
+  kind       String // upkeep | entry_saved | entry_abandoned
+  surface    String // check_in | inbox | proposals | fix_data | quick_capture | item_editor
+  durationMs Int? // upkeep only
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 // ─── QR Login Ephemeral Tokens ───────────────────────────────────────────────
 model QrLoginToken {
   token     String   @id

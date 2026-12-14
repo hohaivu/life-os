@@ -8,12 +8,12 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => ({
     item: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
     project: { findMany: vi.fn() },
     habitLog: { deleteMany: vi.fn(), create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
-    agentMessage: { findFirst: vi.fn() },
+    agentMessage: { findMany: vi.fn() },
     financeTransaction: { findMany: vi.fn(), create: vi.fn() },
     financeBudget: { findMany: vi.fn() },
     financeAccount: { findMany: vi.fn() },
     pendingAction: { findMany: vi.fn() },
-    checkIn: { findFirst: vi.fn(), create: vi.fn() },
+    checkIn: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   },
   mockRequireAuth: vi.fn(),
@@ -381,9 +381,9 @@ describe("MCP output schemas and structuredContent", () => {
       itemRow({ id: "kept", hardDeadline: true, dueDate: new Date(Date.now() - 2 * 86_400_000) }),
     ]);
     mockDb.pendingAction.findMany.mockResolvedValue([]);
-    mockDb.item.findFirst.mockResolvedValue(null);
-    mockDb.habitLog.findFirst.mockResolvedValue(null);
-    mockDb.agentMessage.findFirst.mockResolvedValue(null);
+    mockDb.habitLog.findMany.mockResolvedValue([]);
+    mockDb.agentMessage.findMany.mockResolvedValue([]);
+    mockDb.checkIn.findMany.mockResolvedValue([]);
 
     const result = await rpc(31, "tools/call", {
       name: "declareBacklogBankruptcy",

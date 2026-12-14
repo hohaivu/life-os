@@ -9,7 +9,8 @@ const usePendingActionsMock =
   vi.fn<(status?: string) => { data?: { actions: PendingActionItem[] } }>();
 const resolveMutateAsync = vi.fn().mockResolvedValue({ action: { id: "pa-1" } });
 
-vi.mock("@/lib/hooks", () => ({
+vi.mock("@/lib/hooks", async (importOriginal) => ({
+  recordUsage: (await importOriginal<typeof import("@/lib/hooks")>()).recordUsage,
   usePendingActions: (status?: string) => usePendingActionsMock(status),
   useResolvePendingAction: () => ({ mutateAsync: resolveMutateAsync, isPending: false }),
 }));

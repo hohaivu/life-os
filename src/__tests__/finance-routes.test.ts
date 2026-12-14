@@ -49,6 +49,11 @@ const { mockDb, mockRequireAuth, mockPostSlackMessage, mockRunScheduler } = vi.h
       findMany: vi.fn(),
       updateMany: vi.fn(),
     },
+    // System cost reads in GET /api/insights
+    usageEvent: { findMany: vi.fn(async () => []) },
+    habitLog: { findMany: vi.fn(async () => []) },
+    agentMessage: { findMany: vi.fn(async () => []) },
+    checkIn: { findMany: vi.fn(async () => []) },
   },
   mockRequireAuth: vi.fn(),
   mockPostSlackMessage: vi.fn(),

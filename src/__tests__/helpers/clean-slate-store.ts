@@ -30,6 +30,7 @@ export function createCleanSlateStore() {
     items: StoredTestItem[];
     actions: CleanSlateActionRow[];
     habitLogs: StoredTestHabitLog[];
+    checkIns: StoredTestHabitLog[];
     agentMessages: StoredTestMessage[];
     settings: Map<string, StoredTestSetting>;
     users: Array<{ id: string; createdAt: Date }>;
@@ -37,6 +38,7 @@ export function createCleanSlateStore() {
     items: [],
     actions: [],
     habitLogs: [],
+    checkIns: [],
     agentMessages: [],
     settings: new Map(),
     users: [{ id: "user-1", createdAt: new Date("2026-01-01T00:00:00.000Z") }],
@@ -55,6 +57,11 @@ export function createCleanSlateStore() {
       }
     }
     return best;
+  }
+
+  function latest<T, K extends keyof T & string>(rows: T[], field: K): Array<Pick<T, K>> {
+    const best = pickMaxByDate(rows, (r) => r[field] as Date | null);
+    return best ? [{ [field]: best[field] } as Pick<T, K>] : [];
   }
 
   const txClient = {
@@ -141,35 +148,31 @@ export function createCleanSlateStore() {
     },
     item: {
       ...txClient.item,
-      findFirst: vi.fn(
+      // Task queries filter by type; activity reads (getActivityTimestamps, latestOnly) select one date.
+      findMany: vi.fn(
         async (args: {
-          where?: { completedAt: { not: null } };
-          orderBy: { createdAt: "desc" } | { completedAt: "desc" };
-          select: { createdAt?: true; completedAt?: true };
+          where: { type?: string; status?: string };
+          select?: { createdAt?: true; completedAt?: true };
         }) => {
-          if (args.where?.completedAt) {
-            const best = pickMaxByDate(storeData.items, (r) => r.completedAt);
-            return best ? { completedAt: best.completedAt } : null;
-          }
-          const best = pickMaxByDate(storeData.items, (r) => r.createdAt);
-          return best ? { createdAt: best.createdAt } : null;
+          if (args.where.type)
+            return txClient.item.findMany(args as { where: { type: string; status: string } });
+          return args.select?.completedAt
+            ? latest(storeData.items, "completedAt")
+            : latest(storeData.items, "createdAt");
         },
       ),
     },
     pendingAction: txClient.pendingAction,
     setting: txClient.setting,
-    habitLog: {
-      findFirst: vi.fn(async () => {
-        const best = pickMaxByDate(storeData.habitLogs, (r) => r.createdAt);
-        return best ? { createdAt: best.createdAt } : null;
-      }),
-    },
+    habitLog: { findMany: vi.fn(async () => latest(storeData.habitLogs, "createdAt")) },
+    checkIn: { findMany: vi.fn(async () => latest(storeData.checkIns, "createdAt")) },
     agentMessage: {
-      findFirst: vi.fn(async () => {
-        const userMsgs = storeData.agentMessages.filter((m) => m.role === "user");
-        const best = pickMaxByDate(userMsgs, (r) => r.createdAt);
-        return best ? { createdAt: best.createdAt } : null;
-      }),
+      findMany: vi.fn(async () =>
+        latest(
+          storeData.agentMessages.filter((m) => m.role === "user"),
+          "createdAt",
+        ),
+      ),
     },
     $transaction: vi.fn(async <T>(fn: (tx: typeof txClient) => Promise<T>) => fn(txClient)),
   };

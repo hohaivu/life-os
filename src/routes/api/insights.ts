@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { ok, parseJsonObject } from "@/lib/api";
 import { withApiAuth } from "@/lib/api-auth";
 import { getMonthlyFinanceSummary } from "@/lib/services/finance";
+import { loadUserTimezone } from "@/lib/services/life";
+import { getSystemCost } from "@/lib/services/usage-metrics";
 import type { HabitMetadata } from "@/types/life-os";
 
 export const Route = createFileRoute("/api/insights")({
@@ -15,7 +17,7 @@ export const Route = createFileRoute("/api/insights")({
         thirtyDaysAgo.setDate(now.getDate() - 30);
         thirtyDaysAgo.setHours(0, 0, 0, 0);
 
-        const [reviews, habits, financeSummary, items, projects] = await Promise.all([
+        const [reviews, habits, financeSummary, items, projects, systemCost] = await Promise.all([
           db.review.findMany({
             where: { date: { gte: thirtyDaysAgo } },
             orderBy: { date: "asc" },
@@ -32,6 +34,7 @@ export const Route = createFileRoute("/api/insights")({
             select: { id: true, type: true, status: true, createdAt: true, completedAt: true },
           }),
           db.project.findMany({ where: { status: "active" } }),
+          loadUserTimezone(auth.userId).then((timezone) => getSystemCost(db, now, timezone)),
         ]);
 
         // mood trend (last 30 days)
@@ -169,6 +172,7 @@ export const Route = createFileRoute("/api/insights")({
           dailyActivity,
           projectHealth,
           reviewCount: reviews.length,
+          systemCost,
         });
       }),
     },

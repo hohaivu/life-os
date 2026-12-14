@@ -23,6 +23,7 @@ import { normalizeObligationFields } from "@/lib/validators";
 import { notify } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useEntryOutcome } from "@/lib/usage";
 
 const QUICK_TYPES = ["idea", "task", "note", "journal", "bookmark", "contact"] as const;
 const emptySubscribe = () => () => {};
@@ -54,6 +55,7 @@ export function QuickCapture() {
   const [wasOpen, setWasOpen] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const isMac = useIsMac();
+  const markSaved = useEntryOutcome("quick_capture", quickCaptureOpen, text);
 
   const mod = isMac ? "⌘" : "Ctrl+";
 
@@ -110,6 +112,7 @@ export function QuickCapture() {
         domainId: domainId || null,
         projectId: projectId || null,
       });
+      markSaved();
       resetForm();
       notify.success("Đã lưu ý tưởng vào hộp thư");
     } catch (e) {
@@ -134,6 +137,7 @@ export function QuickCapture() {
         domainId: domainId || null,
         projectId: projectId || null,
       });
+      markSaved();
       resetForm();
       notify.success("Đã lưu cam kết");
     } catch (e) {
@@ -245,6 +249,8 @@ export function QuickCapture() {
           <button
             type="button"
             onClick={() => {
+              // The draft moves to the editor, which counts the entry; this opening is not abandoned.
+              setText("");
               setQuickCaptureOpen(false);
               openItemEditor({
                 title: text,

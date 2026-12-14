@@ -36,6 +36,7 @@ import { Route as ApiSearchRouteImport } from './routes/api/search'
 import { Route as ApiSeedRouteImport } from './routes/api/seed'
 import { Route as ApiStatsRouteImport } from './routes/api/stats'
 import { Route as ApiTagsRouteImport } from './routes/api/tags'
+import { Route as ApiUsageEventsRouteImport } from './routes/api/usage-events'
 import { Route as ApiActionsIndexRouteImport } from './routes/api/actions/index'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAiProposeRouteImport } from './routes/api/ai/propose'
@@ -213,6 +214,11 @@ const ApiStatsRoute = ApiStatsRouteImport.update({
 const ApiTagsRoute = ApiTagsRouteImport.update({
   id: '/api/tags',
   path: '/api/tags',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUsageEventsRoute = ApiUsageEventsRouteImport.update({
+  id: '/api/usage-events',
+  path: '/api/usage-events',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiActionsIndexRoute = ApiActionsIndexRouteImport.update({
@@ -466,6 +472,7 @@ export interface FileRoutesByFullPath {
   '/api/seed': typeof ApiSeedRoute
   '/api/stats': typeof ApiStatsRoute
   '/api/tags': typeof ApiTagsRoute
+  '/api/usage-events': typeof ApiUsageEventsRoute
   '/api/': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
@@ -538,6 +545,7 @@ export interface FileRoutesByTo {
   '/api/seed': typeof ApiSeedRoute
   '/api/stats': typeof ApiStatsRoute
   '/api/tags': typeof ApiTagsRoute
+  '/api/usage-events': typeof ApiUsageEventsRoute
   '/api': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
@@ -611,6 +619,7 @@ export interface FileRoutesById {
   '/api/seed': typeof ApiSeedRoute
   '/api/stats': typeof ApiStatsRoute
   '/api/tags': typeof ApiTagsRoute
+  '/api/usage-events': typeof ApiUsageEventsRoute
   '/api/': typeof ApiIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/ai/propose': typeof ApiAiProposeRoute
@@ -685,6 +694,7 @@ export interface FileRouteTypes {
     | '/api/seed'
     | '/api/stats'
     | '/api/tags'
+    | '/api/usage-events'
     | '/api/'
     | '/api/ai/chat'
     | '/api/ai/propose'
@@ -757,6 +767,7 @@ export interface FileRouteTypes {
     | '/api/seed'
     | '/api/stats'
     | '/api/tags'
+    | '/api/usage-events'
     | '/api'
     | '/api/ai/chat'
     | '/api/ai/propose'
@@ -829,6 +840,7 @@ export interface FileRouteTypes {
     | '/api/seed'
     | '/api/stats'
     | '/api/tags'
+    | '/api/usage-events'
     | '/api/'
     | '/api/ai/chat'
     | '/api/ai/propose'
@@ -902,6 +914,7 @@ export interface RootRouteChildren {
   ApiSeedRoute: typeof ApiSeedRoute
   ApiStatsRoute: typeof ApiStatsRoute
   ApiTagsRoute: typeof ApiTagsRoute
+  ApiUsageEventsRoute: typeof ApiUsageEventsRoute
   ApiIndexRoute: typeof ApiIndexRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAiProposeRoute: typeof ApiAiProposeRoute
@@ -1137,6 +1150,13 @@ declare module '@tanstack/react-router' {
       path: '/api/tags'
       fullPath: '/api/tags'
       preLoaderRoute: typeof ApiTagsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/usage-events': {
+      id: '/api/usage-events'
+      path: '/api/usage-events'
+      fullPath: '/api/usage-events'
+      preLoaderRoute: typeof ApiUsageEventsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/actions/': {
@@ -1470,6 +1490,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSeedRoute: ApiSeedRoute,
   ApiStatsRoute: ApiStatsRoute,
   ApiTagsRoute: ApiTagsRoute,
+  ApiUsageEventsRoute: ApiUsageEventsRoute,
   ApiIndexRoute: ApiIndexRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAiProposeRoute: ApiAiProposeRoute,

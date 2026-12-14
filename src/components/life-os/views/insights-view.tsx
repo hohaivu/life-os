@@ -5,6 +5,7 @@ import { notify } from "@/lib/toast";
 import { useLifeOS } from "@/store/life-os";
 import { Icon } from "../icon";
 import { PageHeader, SectionCard } from "../layout";
+import { SystemCostCard } from "../system-cost-card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import {
@@ -382,6 +383,8 @@ export function InsightsView() {
             </div>
           )}
         </SectionCard>
+
+        <SystemCostCard data={data.systemCost} />
       </div>
 
       {/* Project health */}

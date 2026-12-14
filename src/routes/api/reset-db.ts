@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/reset-db")({
         }
 
         try {
-          // Keep User, ApiToken, CalendarSyncState, QrLoginToken, NotificationLog (auth, connected integrations, cron idempotency log).
+          // Keep User, ApiToken, CalendarSyncState, QrLoginToken, NotificationLog, UsageEvent (auth, connected integrations, cron idempotency log, internal metrics).
           await db.$transaction([
             ...CORE_DATA_DELETE_ORDER.map((model) => deleteModelRows(db, model)),
             ...EXTENDED_DATA_DELETE_ORDER.map((model) => deleteModelRows(db, model)),

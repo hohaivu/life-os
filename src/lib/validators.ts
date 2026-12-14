@@ -276,6 +276,26 @@ export const createCheckInSchema = z.object({
   valence: z.number().int().min(-2).max(2).nullable().optional(),
 });
 
+export const UPKEEP_SURFACES = ["check_in", "inbox", "proposals", "fix_data"] as const;
+export const ENTRY_SURFACES = ["quick_capture", "item_editor"] as const;
+export type UpkeepSurface = (typeof UPKEEP_SURFACES)[number];
+export type EntrySurface = (typeof ENTRY_SURFACES)[number];
+export const MAX_UPKEEP_SPAN_MS = 600_000;
+
+const entryEventSchema = z.object({ surface: z.enum(ENTRY_SURFACES) }).strict();
+export const usageEventSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("upkeep"),
+      surface: z.enum(UPKEEP_SURFACES),
+      durationMs: z.number().int().min(1).max(MAX_UPKEEP_SPAN_MS),
+    })
+    .strict(),
+  entryEventSchema.extend({ kind: z.literal("entry_saved") }),
+  entryEventSchema.extend({ kind: z.literal("entry_abandoned") }),
+]);
+export type UsageEventInput = z.infer<typeof usageEventSchema>;
+
 export const createFocusSessionSchema = z.object({
   itemId: z.string().min(1).nullable().optional(),
   durationMinutes: z.number().int().min(1).max(180),
