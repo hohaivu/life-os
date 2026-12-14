@@ -21,7 +21,11 @@ import {
   serializeProject,
 } from "@/lib/services/life";
 import { CANONICAL_DOMAIN_ENUM, ITEM_STATUS_ENUM, PROJECT_STATUS_ENUM } from "@/lib/validators";
-import { manageItemOutputSchema, manageProjectOutputSchema } from "./output-schemas/life";
+import {
+  manageItemOutputSchema,
+  manageProjectOutputSchema,
+  recallLearningOutputSchema,
+} from "./output-schemas/life";
 
 // Fixed retrieval-practice prompt (report §6.4).
 const RECALL_QUESTION = "Không nhìn lại bài, bạn còn nhớ ý nào dùng được cho việc hiện tại?";
@@ -370,7 +374,8 @@ export function buildItemTools() {
       inputSchema: z.object({
         topic: z.string().trim().min(1).max(200),
       }),
-      execute: async ({ topic }) => {
+      outputSchema: recallLearningOutputSchema,
+      execute: async ({ topic }): Promise<z.infer<typeof recallLearningOutputSchema>> => {
         const items = await db.item.findMany({
           where: {
             type: { in: ["note", "bookmark"] },

@@ -332,6 +332,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
         "getTodayContext",
         "listGoalsAndProjects",
         "listPendingActions",
+        "recallLearning",
         "searchItems",
         "suggestNextTask",
       ].sort(),

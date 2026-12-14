@@ -254,3 +254,15 @@ export const listGoalsAndProjectsOutputSchema = z.object({
     }),
   ),
 });
+
+export const recallLearningOutputSchema = z.object({
+  question: z.string(),
+  notes: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      type: z.string(),
+      takeaway: z.string().nullable(),
+    }),
+  ),
+});
