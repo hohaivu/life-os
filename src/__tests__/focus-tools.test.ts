@@ -27,6 +27,10 @@ const { mockDb } = vi.hoisted(() => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    checkIn: {
+      findFirst: vi.fn(async (): Promise<{ energy: number } | null> => null),
+      create: vi.fn(),
+    },
   },
 }));
 
@@ -239,6 +243,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         note: expect.stringContaining("nếu hôm nay hơi đuối"),
         freeMinutes: null,
         nextEvent: null,
+        energy: null,
+        energySource: null,
       });
 
       expect(lowEnergyRes.main).toEqual(normalRes.main);
@@ -249,6 +255,15 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
       expect(highEnergyRes.main).toEqual(normalRes.main);
       expect(highEnergyRes.light).toEqual(normalRes.light);
       expect(highEnergyRes.intensity).toBe("normal");
+      expect(lowEnergyRes).toMatchObject({ energy: 1, energySource: "input" });
+
+      // Today's check-in fills in a missing energy; an explicit energy still wins.
+      mockDb.checkIn.findFirst.mockResolvedValueOnce({ energy: 1 });
+      const fromCheckIn = await runSuggestNextTask(tools, {});
+      const inputWins = await runSuggestNextTask(tools, { energy: 3 });
+      expect(fromCheckIn).toEqual({ ...lowEnergyRes, energySource: "checkIn" });
+      expect(inputWins).toEqual({ ...highEnergyRes, energy: 3, energySource: "input" });
+      expect(mockDb.checkIn.create).not.toHaveBeenCalled();
     });
 
     it("returns { main: null, light: null } on empty tasks and validates energy schema", async () => {
@@ -269,6 +284,8 @@ describe("focus tools (suggestNextTask & unstickMe)", () => {
         note: expect.stringContaining("Không có việc nào đang mở"),
         freeMinutes: null,
         nextEvent: null,
+        energy: null,
+        energySource: null,
       });
     });
 

@@ -26,6 +26,7 @@ The Habits domain records daily habit completions and computes the 7-day consist
 | Morning and evening Slack habit checks | `src/routes/api/cron/$job.ts`            | Marks the habits done today and lists the habits left today.                                         |
 | `GET` and `PATCH /api/preferences`     | `src/routes/api/preferences.ts`          | Reads and saves the user preferences, including `timezone`.                                          |
 | Toggle helper                          | `src/lib/services/life.ts`               | `toggleHabitLogForDayKey` toggles the rows for one day key. The Web route and `toggleHabit` call it. |
+| Log-only helper                        | `src/lib/services/life.ts`               | `logHabitForDayKey` logs one day only when that day has no log. `logFrictionless` calls it.          |
 | Timezone helpers                       | `src/lib/ai/timezone.ts`                 | Defines the day rule. `src/lib/services/life.ts` re-exports three helpers.                           |
 
 ## Day rule
@@ -97,6 +98,16 @@ The stored day range is `[dayUtc, dayUtc + 24 hours)`. A row at any UTC time in 
   - Reason: the `toggleHabitLogForDayKey` comment states the Web route and the AI tool share one rule.
 - The tool returns `itemId`, `date`, `logged`, `value` and `consistency7d`. `value` is 0 when `logged` is false.
   - Reason: not stated in the code.
+
+### logHabitForDayKey
+
+- `logHabitForDayKey` (`src/lib/services/life.ts`) takes `itemId`, `dateKey`, and an optional `value`. The `value` defaults to 1.
+- It creates one HabitLog at the stored day when that day has no row.
+- When the day already has a row, it writes nothing and returns `alreadyLogged: true`.
+  - Reason: a repeated call must not add a second log for one day.
+- It never deletes a row. The toggle helper does delete rows on uncheck.
+- `logFrictionless` calls it for each habit that its call resolves.
+- It uses the same stored-day range as the toggle helper, so both read one day the same way.
 
 ### getTodayContext
 

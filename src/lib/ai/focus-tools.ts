@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { toIsoOrNull } from "@/lib/dates";
 import { db } from "@/lib/db";
+import { getTodayCheckIn } from "@/lib/services/check-ins";
 import {
   applyCleanSlate,
   DEFAULT_IDLE_DAYS,
@@ -180,7 +181,7 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
   return {
     suggestNextTask: tool({
       description:
-        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Reads today's Calendar: returns free minutes until the next event and the event itself. Optional energy (1) or fewer than 30 free minutes makes intensity light without changing the main task.",
+        "Pick exactly one main active task and at most one light alternative (<= 15m or energy 1). Reads today's Calendar: returns free minutes until the next event and the event itself. Optional energy (1) or fewer than 30 free minutes makes intensity light without changing the main task. Without energy, today's latest check-in energy is used (`energySource`).",
       inputSchema: z.object({
         energy: z
           .number()
@@ -193,16 +194,22 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           ),
       }),
       outputSchema: suggestNextTaskOutputSchema,
-      execute: async ({ energy }): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
+      execute: async (input): Promise<z.infer<typeof suggestNextTaskOutputSchema>> => {
         const now = new Date();
-        const [{ candidates, todayStart, todayEnd }, calendar] = await Promise.all([
+        const [{ candidates, todayStart, todayEnd }, calendar, checkInEnergy] = await Promise.all([
           loadNextTaskCandidates(db, { now, timezone }),
           loadFreeMinutes(db, { now, timezone }),
+          input.energy === undefined
+            ? getTodayCheckIn(timezone, now).then((c) => toEnergyLevel(c?.energy))
+            : undefined,
         ]);
+        const energy = toEnergyLevel(input.energy) ?? checkInEnergy;
+        const energySource =
+          input.energy !== undefined ? "input" : checkInEnergy !== undefined ? "checkIn" : null;
         const picked = pickMainAndLight(candidates, {
           todayStart,
           todayEnd,
-          energy: toEnergyLevel(energy),
+          energy,
           freeMinutes: calendar.freeMinutes,
         });
 
@@ -216,6 +223,8 @@ export function buildFocusTools({ timezone }: { timezone: string }) {
           intensity: picked.intensity,
           note,
           ...calendar,
+          energy: energy ?? null,
+          energySource,
         };
       },
     }),

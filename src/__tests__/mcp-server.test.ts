@@ -53,6 +53,7 @@ const { mockDb, mockRequireAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    checkIn: { findFirst: vi.fn(), create: vi.fn() },
     $transaction: vi.fn(),
   };
 
@@ -230,7 +231,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
     expect(json.result.instructions).toContain("PendingAction");
   });
 
-  it("lists all 33 tools via tools/list", async () => {
+  it("lists all 35 tools via tools/list", async () => {
     const res = await POST(makeJsonRpcPost({ id: 2, method: "tools/list", params: {} }));
     const json = await res.json();
 
@@ -240,12 +241,14 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       inputSchema?: { properties?: { kind?: { enum?: string[] } } };
     }>;
     const toolNames = tools.map((t) => t.name);
-    expect(toolNames).toHaveLength(33);
+    expect(toolNames).toHaveLength(35);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "getTodayContext",
         "searchItems",
         "quickCaptureItem",
+        "triageChaos",
+        "logFrictionless",
         "logFinanceTransaction",
         "findFinanceTransactions",
         "manageFinanceTransaction",
@@ -417,6 +420,7 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
 
   it("reads lifeos://context/now with time, timezone and the calendar-aware suggestion", async () => {
     mockDb.item.findMany.mockResolvedValue([]);
+    mockDb.checkIn.findFirst.mockResolvedValueOnce({ id: "c1", energy: 1, valence: null });
     const res = await POST(
       makeJsonRpcPost({ id: 5, method: "resources/read", params: { uri: "lifeos://context/now" } }),
     );
@@ -429,11 +433,14 @@ describe("Life OS MCP HTTP endpoint (/api/mcp)", () => {
       timezone: "Asia/Ho_Chi_Minh",
       main: null,
       light: null,
-      intensity: "normal",
+      intensity: "light",
       freeMinutes: null,
       nextEvent: null,
+      energy: 1,
+      energySource: "checkIn",
     });
     expect(Number.isNaN(Date.parse(payload.now))).toBe(false);
+    expect(mockDb.checkIn.create).not.toHaveBeenCalled();
   });
 
   it("reads lifeos://goals/north-star: top 3 goals and the projects in their domains", async () => {

@@ -39,6 +39,7 @@ import {
   searchItemsOutputSchema,
   toggleHabitOutputSchema,
 } from "./output-schemas/core";
+import { buildCaptureTools } from "./capture-tools";
 import { buildFocusTools } from "./focus-tools";
 import { buildItemTools } from "./item-tools";
 import { buildLifeTools } from "./life-tools";
@@ -486,6 +487,7 @@ export function buildManagerTools(opts: BuildManagerToolsOptions) {
     ...buildReminderTools({ timezone }),
     ...buildItemTools(),
     ...buildFocusTools({ timezone }),
+    ...buildCaptureTools({ timezone }),
 
     saveUserMemory: tool({
       description:

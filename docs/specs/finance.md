@@ -576,7 +576,9 @@ Commitments are finance Items. The database holds no commitment table. See `docs
 - `updateSettings` calls `updateStoredPrefs`. It changes only the keys it receives.
 - A BNPL balance is not an account. The tool description sends BNPL to `manageInstallment`.
 - `findFinanceTransactions` (`src/lib/ai/finance-transaction-tools.ts`) is read-only. It matches `query` against note and category, ignoring case. It filters by `kind` and `sinceDays`, which defaults to 30 and has a maximum of 90. `limit` defaults to 10 and has a maximum of 20. It returns the newest rows first.
-- The MCP server exposes 32 tools. The MCP test checks this count.
+- `triageChaos` (`src/lib/ai/capture-tools.ts`) logs an expense only for a `sure` amount. It logs in VND with the default category `Khác`. An unsure amount becomes an inbox idea and a `needsConfirm` row. Reason: an unsure amount is never logged as money.
+- `logFrictionless` (`src/lib/ai/capture-tools.ts`) applies the same expense rule to its `expenses` part.
+- The MCP server exposes 34 tools. The MCP test checks this count.
 
 ### Bill split and repayment
 
