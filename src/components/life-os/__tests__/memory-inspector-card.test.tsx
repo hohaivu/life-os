@@ -34,7 +34,7 @@ function renderCard(initial: MemoryDto[], opts: { failPatch?: boolean; failGet?:
     });
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     calls.push({ method, url, body });
@@ -159,7 +159,9 @@ describe("MemoryInspectorCard", () => {
     await waitFor(() =>
       expect(writes()).toEqual([{ method: "DELETE", url: "/api/memories/d", body: undefined }]),
     );
-    expect(await screen.findByText("Chưa có ghi nhớ nào. AI sẽ tự ghi khi có đủ quan sát.")).toBeTruthy();
+    expect(
+      await screen.findByText("Chưa có ghi nhớ nào. AI sẽ tự ghi khi có đủ quan sát."),
+    ).toBeTruthy();
   });
 
   it("creates address_form once with POST, then updates it with PATCH", async () => {
